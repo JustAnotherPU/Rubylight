@@ -3645,3 +3645,5 @@
 ["Overlay & diagnostics", "Оверлей і діагностика"]
 ["Zoom", "Масштаб"]
 ["The games you played last show at the top of the Home Screen while Nightjar is selected in the top row. Selecting one opens its page. Their names and covers stay on this device.", "Останні ігри, у які ви грали, показуються вгорі початкового екрана, коли у верхньому ряду вибрано Nightjar. Якщо вибрати гру, відкриється її сторінка. Їхні назви й обкладинки залишаються на цьому пристрої."]
+["HDR white level", "Рівень білого HDR"]
+["How many nits of an HDR picture show as normal white. Lower is brighter but blends bright detail together. Leave it on 203 unless HDR looks too dark.", "Скільки ніт HDR-зображення показується як звичайний білий. Що нижче, то яскравіше, але світлі деталі зливаються. Залиште 203, якщо HDR не надто темний."]

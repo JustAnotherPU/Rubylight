@@ -3645,3 +3645,5 @@
 ["Overlay & diagnostics", "Lớp phủ và chẩn đoán"]
 ["Zoom", "Thu phóng"]
 ["The games you played last show at the top of the Home Screen while Nightjar is selected in the top row. Selecting one opens its page. Their names and covers stay on this device.", "Các trò chơi bạn chơi gần đây hiện ở đầu Màn hình chính khi Nightjar được chọn ở hàng trên cùng. Chọn một trò chơi để mở trang của nó. Tên và ảnh bìa chỉ nằm trên thiết bị này."]
+["HDR white level", "Mức trắng HDR"]
+["How many nits of an HDR picture show as normal white. Lower is brighter but blends bright detail together. Leave it on 203 unless HDR looks too dark.", "Số nit của hình ảnh HDR hiển thị thành màu trắng thông thường. Thấp hơn thì sáng hơn nhưng làm mờ chi tiết vùng sáng. Giữ 203 trừ khi HDR trông quá tối."]

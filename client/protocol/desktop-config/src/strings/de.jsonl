@@ -3645,3 +3645,5 @@
 ["Overlay & diagnostics", "Overlay und Diagnose"]
 ["Zoom", "Zoom"]
 ["The games you played last show at the top of the Home Screen while Nightjar is selected in the top row. Selecting one opens its page. Their names and covers stay on this device.", "Die zuletzt gespielten Spiele erscheinen oben auf dem Home-Bildschirm, solange Nightjar in der obersten Reihe ausgewählt ist. Wählst du eines aus, öffnet sich seine Seite. Namen und Cover bleiben auf diesem Gerät."]
+["HDR white level", "HDR-Weißpegel"]
+["How many nits of an HDR picture show as normal white. Lower is brighter but blends bright detail together. Leave it on 203 unless HDR looks too dark.", "Wie viele Nits eines HDR-Bildes als normales Weiß erscheinen. Niedriger ist heller, lässt aber helle Details verschwimmen. Auf 203 lassen, außer HDR wirkt zu dunkel."]

@@ -3645,3 +3645,5 @@
 ["Overlay & diagnostics", "叠加层和诊断"]
 ["Zoom", "缩放"]
 ["The games you played last show at the top of the Home Screen while Nightjar is selected in the top row. Selecting one opens its page. Their names and covers stay on this device.", "在顶行选中 Nightjar 时，你最近玩的游戏会显示在主屏幕顶部。选择其中一个即可打开它的页面。游戏名称和封面只留在此设备上。"]
+["HDR white level", "HDR 白电平"]
+["How many nits of an HDR picture show as normal white. Lower is brighter but blends bright detail together. Leave it on 203 unless HDR looks too dark.", "设置 HDR 画面中多少尼特显示为普通白色。数值越低画面越亮，但亮部细节会混在一起。除非 HDR 看起来太暗，否则请保持 203。"]

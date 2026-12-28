@@ -1091,6 +1091,14 @@ fn ios_settings_hides_desktop_rows_and_shows_mobile_rows() {
     assert!(shows(&f, "Touch mode"), "{:?}", f.drawn);
     assert!(shows(&f, "Pinch to zoom"), "{:?}", f.drawn);
 
+    f.l.settings_view.section = "Video";
+    for hdr in [false, true] {
+        f.l.settings.hdr = hdr;
+        f.settle();
+        open_folds(&mut f);
+        assert_eq!(shows(&f, "HDR white level"), hdr, "{:?}", f.drawn);
+    }
+
     f.l.settings_view.section = "Controller";
     f.settle();
     open_folds(&mut f);

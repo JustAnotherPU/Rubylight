@@ -3645,3 +3645,5 @@
 ["Overlay & diagnostics", "Katman ve tanılama"]
 ["Zoom", "Yakınlaştırma"]
 ["The games you played last show at the top of the Home Screen while Nightjar is selected in the top row. Selecting one opens its page. Their names and covers stay on this device.", "Üst sırada Nightjar seçiliyken son oynadığınız oyunlar Ana Ekran’ın üst kısmında görünür. Birini seçince sayfası açılır. Adları ve kapakları bu cihazda kalır."]
+["HDR white level", "HDR beyaz seviyesi"]
+["How many nits of an HDR picture show as normal white. Lower is brighter but blends bright detail together. Leave it on 203 unless HDR looks too dark.", "HDR görüntüde kaç nitin normal beyaz görüneceğini belirler. Düşük değer daha parlaktır ama parlak ayrıntıları birbirine karıştırır. HDR çok karanlık değilse 203’te bırakın."]

@@ -3645,3 +3645,5 @@
 ["Overlay & diagnostics", "オーバーレイと診断"]
 ["Zoom", "ズーム"]
 ["The games you played last show at the top of the Home Screen while Nightjar is selected in the top row. Selecting one opens its page. Their names and covers stay on this device.", "最上段で Nightjar を選択している間、最近プレイしたゲームがホーム画面の上部に表示されます。選択するとそのゲームのページが開きます。ゲーム名とカバーがこのデバイスから出ることはありません。"]
+["HDR white level", "HDR の白レベル"]
+["How many nits of an HDR picture show as normal white. Lower is brighter but blends bright detail together. Leave it on 203 unless HDR looks too dark.", "HDR 映像の何ニトを通常の白として表示するかを決めます。下げると明るくなりますが、明るい部分の細部が見えにくくなります。HDR が暗すぎる場合以外は 203 のままにしてください。"]

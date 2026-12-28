@@ -3645,3 +3645,5 @@
 ["Overlay & diagnostics", "오버레이 및 진단"]
 ["Zoom", "확대/축소"]
 ["The games you played last show at the top of the Home Screen while Nightjar is selected in the top row. Selecting one opens its page. Their names and covers stay on this device.", "맨 윗줄에서 Nightjar를 선택하면 최근에 플레이한 게임이 홈 화면 상단에 표시됩니다. 게임을 선택하면 해당 게임 페이지가 열립니다. 게임 이름과 표지는 이 기기에만 남습니다."]
+["HDR white level", "HDR 흰색 수준"]
+["How many nits of an HDR picture show as normal white. Lower is brighter but blends bright detail together. Leave it on 203 unless HDR looks too dark.", "HDR 화면에서 몇 니트를 일반 흰색으로 표시할지 정합니다. 낮추면 더 밝아지지만 밝은 부분의 세부가 뭉개집니다. HDR이 너무 어둡지 않다면 203으로 두세요."]

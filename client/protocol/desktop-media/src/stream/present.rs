@@ -45,7 +45,8 @@ pub(in crate::stream) use color::{
     SDL_COLORSPACE_BT2020_SDR_FULL, SDL_COLORSPACE_BT2020_SDR_LIMITED,
 };
 pub(super) use color::{
-    hdr_white_level, interleaved_flags, planar_hlg, planar_parameters, vulkan_flags,
+    hdr_white_level, interleaved_flags, planar_hlg, planar_parameters, set_hdr_white_nits,
+    vulkan_flags,
 };
 // Both Linux and macOS route HLG hardware surfaces through the plane shader (tested everywhere).
 #[cfg(any(unix, test))]

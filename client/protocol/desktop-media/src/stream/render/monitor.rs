@@ -154,6 +154,10 @@ impl Streaming {
             }
         }
         self.follow_brightness(window);
+        // SAFETY: The live renderer belongs to the presenting thread.
+        unsafe {
+            super::super::present::set_hdr_white_nits(renderer, self.settings.hdr_white_nits)
+        };
         let setting = self.settings.external_display;
         if !setting {
             // Switched on again, a buried monitor gets another chance.
