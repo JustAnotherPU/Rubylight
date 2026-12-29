@@ -3645,3 +3645,8 @@
 ["Overlay & diagnostics", "Katman ve tanılama"]
 ["Zoom", "Yakınlaştırma"]
 ["The games you played last show at the top of the Home Screen while Nightjar is selected in the top row. Selecting one opens its page. Their names and covers stay on this device.", "Üst sırada Nightjar seçiliyken son oynadığınız oyunlar Ana Ekran’ın üst kısmında görünür. Birini seçince sayfası açılır. Adları ve kapakları bu cihazda kalır."]
+["Show games", "Oyunları göster"]
+["Show PCs", "Bilgisayarları göster"]
+["Continue my last game in {}", "{} ile son oyunuma devam et"]
+["Show games in {}", "{} ile oyunları göster"]
+["Show PCs in {}", "{} ile bilgisayarları göster"]

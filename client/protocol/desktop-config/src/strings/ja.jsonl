@@ -3645,3 +3645,8 @@
 ["Overlay & diagnostics", "オーバーレイと診断"]
 ["Zoom", "ズーム"]
 ["The games you played last show at the top of the Home Screen while Nightjar is selected in the top row. Selecting one opens its page. Their names and covers stay on this device.", "最上段で Nightjar を選択している間、最近プレイしたゲームがホーム画面の上部に表示されます。選択するとそのゲームのページが開きます。ゲーム名とカバーがこのデバイスから出ることはありません。"]
+["Show games", "ゲームを表示"]
+["Show PCs", "PCを表示"]
+["Continue my last game in {}", "{}で前回のゲームを続ける"]
+["Show games in {}", "{}でゲームを表示"]
+["Show PCs in {}", "{}でPCを表示"]

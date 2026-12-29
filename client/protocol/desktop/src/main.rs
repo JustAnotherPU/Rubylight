@@ -627,6 +627,7 @@ mod ios_main {
         if app.apple_page_link_blocked() {
             app.pending_ios_events
                 .retain(|event| !event.is_apple_page_link());
+            app.take_shortcut();
         }
         app.step();
         #[cfg(target_os = "tvos")]

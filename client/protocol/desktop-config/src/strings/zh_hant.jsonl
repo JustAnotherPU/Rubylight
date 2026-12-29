@@ -3645,3 +3645,8 @@
 ["Overlay & diagnostics", "覆蓋層和診斷"]
 ["Zoom", "縮放"]
 ["The games you played last show at the top of the Home Screen while Nightjar is selected in the top row. Selecting one opens its page. Their names and covers stay on this device.", "在頂列選取 Nightjar 時，你最近玩的遊戲會顯示在主畫面頂端。選取其中一個即可開啟它的頁面。遊戲名稱和封面只留在此裝置上。"]
+["Show games", "顯示遊戲"]
+["Show PCs", "顯示電腦"]
+["Continue my last game in {}", "在{}中繼續上次的遊戲"]
+["Show games in {}", "在{}中顯示遊戲"]
+["Show PCs in {}", "在{}中顯示電腦"]

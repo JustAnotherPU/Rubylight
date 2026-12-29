@@ -3645,3 +3645,8 @@
 ["Overlay & diagnostics", "Оверлей и диагностика"]
 ["Zoom", "Масштаб"]
 ["The games you played last show at the top of the Home Screen while Nightjar is selected in the top row. Selecting one opens its page. Their names and covers stay on this device.", "Последние игры, в которые вы играли, показываются вверху экрана «Домой», когда в верхнем ряду выбран Nightjar. При выборе игры открывается её страница. Названия и обложки остаются на этом устройстве."]
+["Show games", "Показать игры"]
+["Show PCs", "Показать ПК"]
+["Continue my last game in {}", "Продолжить последнюю игру в {}"]
+["Show games in {}", "Показать игры в {}"]
+["Show PCs in {}", "Показать ПК в {}"]

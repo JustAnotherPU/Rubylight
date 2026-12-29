@@ -167,6 +167,9 @@ pub struct Run {
     phase: Phase,
     /// Started by the system at sign-in, which may be ahead of the network and of the PC.
     at_sign_in: bool,
+    /// Asked for by the player, through Siri or a shortcut: a failure says nothing about the game
+    /// chosen for Nightjar's start, so the guard stays as it is.
+    asked: bool,
     network_down_since: Option<Instant>,
     /// Deadline and last poll already requested when the network came back.
     settling: Option<(Instant, u64)>,
@@ -180,6 +183,7 @@ impl Run {
             target,
             phase: Phase::Hold,
             at_sign_in: false,
+            asked: false,
             network_down_since: None,
             settling: None,
             session_reads_before: 0,
@@ -505,6 +509,26 @@ pub fn at_start(
     }
 }
 
+/// The game that Siri or a shortcut continues: the one the Continue page shows.
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", test))]
+pub(crate) fn last_shown(
+    sources: &[console::Source<'_>],
+    recents: &[Recent],
+    hidden: &[crate::config::Favourite],
+) -> Option<Target> {
+    let game = console::recently_shown(sources, recents, &[], hidden, 1).pop()?;
+    Some(Target {
+        host: game.host,
+        pc: game.host_name,
+        game: OpenGame {
+            host: game.host_uid,
+            install_id: game.install_id,
+            app_id: game.app_id,
+            title: game.title,
+        },
+    })
+}
+
 /// What the command line said about who started this copy.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Started {
@@ -716,6 +740,31 @@ impl crate::App {
         }
     }
 
+    /// The player asked Siri or a shortcut to continue the last game. It takes the automatic start's
+    /// way: a countdown with Cancel, and no game closed or taken from another device.
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+    pub(crate) fn continue_last_game(&mut self) {
+        if self.open_play.run.is_some() {
+            return;
+        }
+        let hosts: Vec<_> = self
+            .hosts
+            .list
+            .iter()
+            .map(crate::hosts::Host::ui_view)
+            .collect();
+        let sources: Vec<_> = hosts.iter().map(console::Source::of).collect();
+        self.open_play.run = last_shown(
+            &sources,
+            &self.launcher.recents,
+            &self.launcher.hidden_games,
+        )
+        .map(|target| Run {
+            asked: true,
+            ..Run::new(target)
+        });
+    }
+
     fn close_countdown(&mut self) {
         if matches!(self.launcher.dialog, Dialog::OpenPlay { .. }) {
             self.launcher.dialog = Dialog::None;
@@ -845,9 +894,12 @@ impl crate::App {
 
     fn open_play_stop(&mut self, why: String) {
         self.close_countdown();
-        self.open_play.run = None;
+        let title = match self.open_play.run.take() {
+            Some(run) if run.asked => tr("The stream could not start"),
+            _ => tr("Automatic start skipped"),
+        };
         self.open_play_armed(false);
-        self.launcher.message(tr("Automatic start skipped"), why);
+        self.launcher.message(title, why);
     }
 
     /// The launch of an automatic start met another game: it stops with one message. False when no
@@ -892,6 +944,7 @@ impl crate::App {
         let Some(run) = self.open_play.run.as_mut() else {
             return;
         };
+        let asked = run.asked;
         match run.next(&seen, Instant::now()) {
             Step::Wait => {}
             Step::Repoll => self.hosts.poll_one(host),
@@ -910,7 +963,9 @@ impl crate::App {
                     *left = 0;
                 }
                 // Armed before anything can go wrong: only a good ending clears it.
-                self.open_play_armed(true);
+                if !asked {
+                    self.open_play_armed(true);
+                }
             }
             Step::Wake => {
                 self.close_countdown();

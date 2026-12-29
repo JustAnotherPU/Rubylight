@@ -2,9 +2,15 @@
 
 use crate::{console, ui::Screen};
 
+/// What Siri or a shortcut asks when it continues the last game. This is not a link, so nothing
+/// outside Nightjar can send it.
+const PLAY: &str = "continue the last game";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Destination {
     Continue,
+    /// [`Self::Continue`]'s page, then its game after the countdown.
+    Play,
     Games,
     Pcs,
 }
@@ -15,6 +21,7 @@ impl Destination {
             "rubylight://nightjar/continue" => Some(Self::Continue),
             "rubylight://nightjar/games" => Some(Self::Games),
             "rubylight://nightjar/pcs" => Some(Self::Pcs),
+            PLAY => Some(Self::Play),
             _ => None,
         }
     }
@@ -51,7 +58,7 @@ impl Destination {
             }
             Self::Games => root,
             // A game still running on a PC belongs here too, so exclude only hidden games.
-            Self::Continue => console::recently_shown(sources, recents, &[], hidden, 1)
+            Self::Continue | Self::Play => console::recently_shown(sources, recents, &[], hidden, 1)
                 .first()
                 .map_or(root, |game| Screen::Game {
                     host: game.host,
@@ -81,8 +88,22 @@ pub(crate) fn take_page_link(
     true
 }
 
+/// What [`crate::ios_bridge::take_shortcut`] says, as the inbox holds it.
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", test))]
+fn shortcut(number: i32) -> Option<&'static str> {
+    match number {
+        1 => Some(PLAY),
+        2 => Some("rubylight://nightjar/games"),
+        3 => Some("rubylight://nightjar/pcs"),
+        _ => None,
+    }
+}
+
 /// Recognize the reserved host even when the URL is malformed.
 pub(crate) fn is_page_link(text: &str) -> bool {
+    if text == PLAY {
+        return true;
+    }
     let Some((scheme, rest)) = text.split_once(':') else {
         return false;
     };
@@ -111,6 +132,19 @@ fn in_session(streaming: bool, reconnecting: bool, device_reconnect: bool, phone
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
 impl crate::App {
+    /// Takes over what Siri or a shortcut asked for. During play it is dropped, like a page link.
+    pub(crate) fn take_shortcut(&mut self) {
+        if let Some(text) = shortcut(crate::ios_bridge::take_shortcut()) {
+            take_page_link(
+                text,
+                self.apple_page_link_blocked(),
+                &self.links,
+                &mut self.open_play,
+                &mut self.launcher.dialog,
+            );
+        }
+    }
+
     pub(crate) fn apple_page_link_blocked(&self) -> bool {
         #[cfg(target_os = "ios")]
         let phone = self.iphone.in_stream;
@@ -131,6 +165,33 @@ impl crate::App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_siri_and_shortcuts_ask_for_a_game_to_start() {
+        let asked = |number| shortcut(number).and_then(Destination::parse);
+        assert_eq!(asked(1), Some(Destination::Play));
+        assert_eq!(asked(2), Some(Destination::Games));
+        assert_eq!(asked(3), Some(Destination::Pcs));
+        assert_eq!(asked(0), None);
+        // Whatever comes from outside has to be a link first.
+        assert!(!crate::cli::is_link(PLAY));
+
+        let links = crate::link_channel::Inbox::default();
+        let mut play = crate::open_play::OpenPlay::default();
+        let mut dialog = crate::ui::Dialog::None;
+        assert!(take_page_link(PLAY, true, &links, &mut play, &mut dialog));
+        assert_eq!(links.take(), None, "a request during play is not for later");
+        assert!(take_page_link(PLAY, false, &links, &mut play, &mut dialog));
+        // A stream started by hand meanwhile discards it, and a newer page link replaces it.
+        links.discard_if(is_page_link);
+        assert_eq!(links.take(), None);
+        links.put(PLAY.into());
+        links.put("rubylight://nightjar/continue".into());
+        assert_eq!(
+            links.take().as_deref().and_then(Destination::parse),
+            Some(Destination::Continue)
+        );
+    }
 
     #[test]
     fn only_fixed_widget_pages_open_and_an_empty_library_falls_back_to_home() {
@@ -328,6 +389,16 @@ mod tests {
                 app: 9
             }
         );
+        // Siri continues the game this page shows, and none when it shows none.
+        let siri = |host: &crate::hosts::Host, hidden: &[Favourite]| {
+            let view = host.ui_view();
+            crate::open_play::last_shown(&[console::Source::of(&view)], &recent, hidden)
+                .map(|target| (target.host, target.game.host, target.game.title))
+        };
+        assert_eq!(
+            siri(host, &hidden),
+            Some((host.id, "pc".into(), "Game 9".into()))
+        );
         let games = |host: &crate::hosts::Host, hidden: &[Favourite]| {
             let view = host.ui_view();
             let sources = [console::Source::of(&view)];
@@ -344,6 +415,7 @@ mod tests {
             },
         ];
         assert_eq!(games(host, &all_hidden), Screen::Hosts);
+        assert_eq!(siri(host, &all_hidden), None);
         let view = host.ui_view();
         let mut sources = [console::Source::of(&view)];
         sources[0].classic = false;

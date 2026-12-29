@@ -3645,3 +3645,8 @@
 ["Overlay & diagnostics", "Superposición y diagnóstico"]
 ["Zoom", "Zoom"]
 ["The games you played last show at the top of the Home Screen while Nightjar is selected in the top row. Selecting one opens its page. Their names and covers stay on this device.", "Los últimos juegos a los que jugaste aparecen en la parte superior de la pantalla de inicio mientras Nightjar está seleccionado en la fila de arriba. Al seleccionar uno se abre su página. Sus nombres y portadas se quedan en este dispositivo."]
+["Show games", "Mostrar juegos"]
+["Show PCs", "Mostrar los PC"]
+["Continue my last game in {}", "Continuar mi último juego en {}"]
+["Show games in {}", "Mostrar juegos en {}"]
+["Show PCs in {}", "Mostrar los PC en {}"]

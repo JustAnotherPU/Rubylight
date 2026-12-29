@@ -153,6 +153,8 @@ mod ffi {
         pub fn nj_ios_take_pencil_taps() -> u32;
         pub fn nj_ios_search_show(games: *const c_char);
         pub fn nj_ios_search_take_press(buf: *mut c_char, cap: usize) -> usize;
+        #[cfg(target_os = "ios")]
+        pub fn nj_ios_take_shortcut() -> i32;
         pub fn nj_ios_qr_scan_start(cancel: *const c_char) -> bool;
         pub fn nj_ios_qr_scan_problem() -> i32;
         pub fn nj_ios_qr_scan_take(buf: *mut c_char, cap: usize) -> usize;
@@ -1288,6 +1290,18 @@ pub fn take_search_press() -> Option<String> {
     {
         None
     }
+}
+
+/// What Siri or a shortcut asked for since the last call: 1 to continue the last game, 2 for the
+/// games, 3 for the PCs, 0 for nothing. Main thread only.
+pub fn take_shortcut() -> i32 {
+    #[cfg(target_os = "ios")]
+    // SAFETY: a call without arguments, on the main thread.
+    unsafe {
+        ffi::nj_ios_take_shortcut()
+    }
+    #[cfg(not(target_os = "ios"))]
+    0
 }
 
 /// Opens the camera to scan a pairing or invite code, with `cancel` on the button that closes it.

@@ -586,6 +586,9 @@ impl App {
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
         if let Some(destination) = crate::apple_page_link::Destination::parse(&link) {
             self.open_apple_page(destination);
+            if destination == crate::apple_page_link::Destination::Play {
+                self.continue_last_game();
+            }
             return;
         }
         if rubylight_protocol::play_uri::PlayUri::is_link(&link) {
