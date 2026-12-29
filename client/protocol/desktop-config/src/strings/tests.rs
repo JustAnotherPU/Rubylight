@@ -108,6 +108,9 @@ fn the_language_setting_follows_the_system_only_on_auto() {
 mod sources;
 use sources::{MARKED_ONLY, SOURCES};
 
+/// Names the strings only iOS shows, such as what Siri listens for.
+const IOS_PACKAGE: &str = include_str!("../../../desktop/package-ios.py");
+
 /// The source before its test module: a `#[cfg(test)]` on a single item (a test-only helper)
 /// does not end it, or the production code after the helper would go unscanned.
 fn production(source: &str) -> &str {
@@ -695,7 +698,7 @@ fn every_table_is_clean() {
         let unused: Vec<&str> = lang
             .entries()
             .map(|(e, _)| e)
-            .filter(|e| !used.contains(*e))
+            .filter(|e| !used.contains(*e) && !IOS_PACKAGE.contains(&format!("\"{e}\"")))
             .collect();
         assert!(
             unused.is_empty(),
