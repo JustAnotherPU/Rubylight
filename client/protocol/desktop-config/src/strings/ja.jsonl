@@ -181,6 +181,7 @@
 ["Quit {}?", "{}を終了しますか？"]
 ["Resume {}", "{} を再開"]
 ["Home", "ホーム"]
+["Home Screen", "ホーム画面"]
 ["PCs", "PC"]
 ["Video", "映像"]
 ["Display & image", "ディスプレイと画質"]

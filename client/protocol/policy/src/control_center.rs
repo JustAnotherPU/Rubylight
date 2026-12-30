@@ -91,6 +91,8 @@ pub fn module_of(tile: &str) -> Option<Module> {
         "keyboard" | "controller_mouse" | "overlay" | "shortcuts" | "touch_mode" | "help" => {
             Module::Quick
         }
+        // Beside the everyday actions: a game is left for a moment, not ended.
+        "home_screen" => Module::Quick,
         "bitrate"
         | "rate_change"
         | "video_output"
@@ -285,6 +287,7 @@ fn primary(pages: &[Page]) -> Vec<Cell> {
     let keyboard = card("keyboard").or_else(|| card("pc_keyboard"));
     let mut actions: Vec<_> = [
         keyboard.or_else(|| card("overlay")),
+        card("home_screen"),
         card("rate_change").or_else(|| card("bitrate")),
         pause,
         keyboard.and_then(|_| card("overlay")),
@@ -757,10 +760,11 @@ mod tests {
                     "controller_mouse",
                     "overlay",
                     "shortcuts",
-                    "touch_mode"
+                    "touch_mode",
+                    "home_screen"
                 ]
             );
-            assert_eq!(quick.cards.len(), 5);
+            assert_eq!(quick.cards.len(), 6);
             assert_eq!(quick.rows, ["help"]);
             assert_eq!(dock.hotkey(Hotkey::Lb), Some((Module::Quick, 3)));
         }

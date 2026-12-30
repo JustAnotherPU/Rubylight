@@ -287,6 +287,15 @@ fn stick_clicks_held_together_reach_the_host_and_are_no_action() {
         std::thread::sleep(std::time::Duration::from_secs(2));
         assert!(!pads.update_mouse(None, &mut queue));
         assert_eq!(pads.pads[0].buttons, button::LS_CLK | button::RS_CLK);
+        // Where the hold has a use here, the PC sees them go up before its own menu's second.
+        let since = pads.pads[0].sticks_since.expect("both are held");
+        let after = |ms| since + std::time::Duration::from_millis(ms);
+        assert!(!pads.sticks_held(after(700), &mut queue));
+        assert_eq!(pads.pads[0].buttons, button::LS_CLK | button::RS_CLK);
+        assert!(!pads.sticks_held(after(900), &mut queue));
+        assert_eq!(pads.pads[0].buttons, 0);
+        assert!(pads.sticks_held(after(2000), &mut queue));
+        assert!(!pads.sticks_held(after(4000), &mut queue), "once");
         for stick in [
             SDL_GAMEPAD_BUTTON_LEFT_STICK,
             SDL_GAMEPAD_BUTTON_RIGHT_STICK,
@@ -299,6 +308,17 @@ fn stick_clicks_held_together_reach_the_host_and_are_no_action() {
         }
         assert_eq!(pads.pads[0].buttons, 0);
         assert!(!pads.take_stick_clicks(), "nor by letting go");
+        // Let go early, the hold is over.
+        for down in [true, false] {
+            for stick in [
+                SDL_GAMEPAD_BUTTON_LEFT_STICK,
+                SDL_GAMEPAD_BUTTON_RIGHT_STICK,
+            ] {
+                press_button(&mut pads, &mut queue, id, stick.0, down);
+            }
+            assert_eq!(pads.sticks_down(), down);
+        }
+        assert!(pads.take_stick_clicks());
         // One stick alone, or both with another button held, is the game's.
         let (left, right) = (
             SDL_GAMEPAD_BUTTON_LEFT_STICK.0,

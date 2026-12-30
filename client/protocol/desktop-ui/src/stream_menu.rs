@@ -109,6 +109,8 @@ pub struct Available {
     pub flip_screen: Option<bool>,
     /// iPhone and iPad with a monitor connected: whether the picture is on it.
     pub video_output: Option<bool>,
+    /// iPhone and iPad: the Home Screen can be shown.
+    pub home_screen: bool,
     /// Live Audio-to-Haptics toggle (`Some(enabled)` on touch devices).
     pub audio_haptics: Option<bool>,
     /// The controller mouse, and whether it is on.
@@ -167,6 +169,9 @@ pub fn offers(a: &Available) -> Vec<Offer> {
     }
     if let Some(to_pc) = a.system_keys {
         offers.push(Offer::switch("system_keys", to_pc));
+    }
+    if a.home_screen {
+        offers.push(Offer::action("home_screen"));
     }
     if a.touch_mode {
         offers.push(Offer::action("touch_mode"));
@@ -329,6 +334,7 @@ pub fn label(id: &str) -> &'static str {
         "controls_layout" => tr("Controls layout"),
         "flip_screen" => tr("Flip screen"),
         "video_output" => tr("Video output"),
+        "home_screen" => tr("Home Screen"),
         "audio_haptics" => tr("Audio-to-haptics"),
         "controller_mouse" => tr("Mouse"),
         "overlay" => tr("Overlay"),
@@ -373,7 +379,7 @@ pub fn icon(id: &str) -> Icon {
         "save_clip" => Icon::Download,
         "record" => Icon::Record,
         "party_mix" => Icon::Speaker,
-        "disconnect" | "quit_game" => Icon::Leave,
+        "disconnect" | "quit_game" | "home_screen" => Icon::Leave,
         "overlay_page" => Icon::Pulse,
         _ => Icon::More,
     }

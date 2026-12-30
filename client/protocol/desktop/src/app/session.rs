@@ -1656,6 +1656,20 @@ impl App {
         if self.pads.take_stick_clicks() && (cfg!(target_os = "ios") || self.overlay.finger) {
             self.turn_floating_button("L3+R3");
         }
+        if cfg!(target_os = "ios") && self.pads.sticks_down() {
+            let now = Instant::now();
+            let mut home = false;
+            if let Some((streaming, _)) = self.streaming.as_ref() {
+                streaming
+                    .session
+                    .input(|q| home = self.pads.sticks_held(now, q));
+            }
+            if home {
+                // The press that began the hold turned it.
+                self.turn_floating_button("the L3+R3 hold");
+                crate::ios_bridge::go_home();
+            }
+        }
         let Some((streaming, _)) = self.streaming.as_mut() else {
             return;
         };

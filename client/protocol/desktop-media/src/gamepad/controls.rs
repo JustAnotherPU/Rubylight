@@ -13,6 +13,11 @@ use super::pad::{GUIDE_TAP, Guide, gate_ms};
 use super::protocol::send_state;
 use super::{Action, Gamepads, quit_mask};
 
+/// How long both stick clicks are held for [`Gamepads::sticks_held`].
+const STICKS_HOLD: std::time::Duration = std::time::Duration::from_secs(2);
+/// When the PC sees them go up: its Couch menu opens after a second (`couch_menu_hold_ms`).
+const STICKS_LET_GO: std::time::Duration = std::time::Duration::from_millis(800);
+
 impl Gamepads {
     pub fn release(&mut self, queue: &mut InputQueue) {
         self.set_deck_imu_sending(false);
@@ -27,6 +32,7 @@ impl Gamepads {
             pad.raw_axes = [0; 6];
             pad.clickpad_swallowed = 0;
             pad.back_waiting = false;
+            pad.sticks_since = None;
             pad.guide = Guide::Up;
             pad.shortcut_gate = None;
             pad.buttons = 0;
@@ -374,6 +380,7 @@ impl Gamepads {
             clickpad_swallowed: 0,
             back_waiting: false,
             sticks_clicked: false,
+            sticks_since: None,
             guide: Guide::Up,
             guide_bit: 1 << SDL_GAMEPAD_BUTTON_GUIDE.0,
             shortcut_gate: None,
@@ -390,6 +397,38 @@ impl Gamepads {
             pad.sticks_clicked = false;
         }
         clicked
+    }
+
+    /// Whether [`Self::sticks_held`] has a hold to follow.
+    pub fn sticks_down(&self) -> bool {
+        self.pads.iter().any(|pad| pad.sticks_since.is_some())
+    }
+
+    /// Both stick clicks held, on the stream loop's tick: true once, when they were held for
+    /// [`STICKS_HOLD`]. The PC sees them go up before its own menu would open on them.
+    pub fn sticks_held(&mut self, now: std::time::Instant, queue: &mut InputQueue) -> bool {
+        let (settings, forced_ctype, mask) =
+            (self.pad_settings(), self.forced_ctype, self.active_mask());
+        let mut fired = false;
+        for i in 0..self.pads.len() {
+            let pad = &mut self.pads[i];
+            let Some(since) = pad.sticks_since else {
+                continue;
+            };
+            let held = now.saturating_duration_since(since);
+            if held >= STICKS_LET_GO && pad.raw_buttons & super::pad::STICK_CLICKS != 0 {
+                pad.raw_buttons &= !super::pad::STICK_CLICKS;
+                pad.update_with(settings, forced_ctype);
+                let pad = &self.pads[i];
+                let peers = self.peers(pad.id, queue.controller_identity());
+                send_state(pad, peers, mask, queue);
+            }
+            if held >= STICKS_HOLD {
+                self.pads[i].sticks_since = None;
+                fired = true;
+            }
+        }
+        fired
     }
 
     /// What the user chose for the controller's buttons in the stream menu.
