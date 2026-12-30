@@ -915,6 +915,7 @@ impl App {
         let stopped_host = streaming.host_id;
         let closes_app = streaming.closes_app;
         self.overlay.floating_orb_finger = None;
+        self.overlay.floating_orb.called = false;
         if let Some(saved) = self.overlay.magnifier.unsaved()
             && let Err(e) = self.store.save_magnifier(&saved)
         {
@@ -1127,6 +1128,11 @@ impl App {
         let Some((streaming, _)) = self.streaming.as_mut() else {
             return;
         };
+        let clicked = self.pads.take_stick_clicks();
+        streaming.needs_redraw |= self
+            .overlay
+            .floating_orb
+            .follow_sticks(clicked, streaming.menu_visible);
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         if let Some(info) = ios_info {
             let safe = nightjar_policy::panel_follow::Insets {

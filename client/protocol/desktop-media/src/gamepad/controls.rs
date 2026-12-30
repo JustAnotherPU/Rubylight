@@ -361,6 +361,7 @@ impl Gamepads {
             has_touchpad_click: false,
             clickpad_swallowed: 0,
             back_waiting: false,
+            sticks_clicked: false,
             guide: Guide::Up,
             guide_bit: 1 << SDL_GAMEPAD_BUTTON_GUIDE.0,
             shortcut_gate: None,
@@ -368,6 +369,13 @@ impl Gamepads {
             deck_imu: None,
             rumble_failed: false,
         });
+    }
+
+    /// Whether a controller's sticks were clicked together, and nothing else, since the last call.
+    pub fn take_stick_clicks(&mut self) -> bool {
+        self.pads.iter_mut().fold(false, |clicked, pad| {
+            std::mem::take(&mut pad.sticks_clicked) || clicked
+        })
     }
 
     /// What the user chose for the controller's buttons in the stream menu.

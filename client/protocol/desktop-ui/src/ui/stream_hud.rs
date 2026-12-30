@@ -1086,6 +1086,8 @@ pub struct FloatingOrbState {
     pub drag_distance: f32,
     /// Last rendered screen-space rect for mouse hit-testing in the stream event loop.
     pub last_rect: Option<Rect>,
+    /// Clicking both sticks shows the orb while its setting is off ([`Self::follow_sticks`]).
+    pub called: bool,
 }
 
 impl Default for FloatingOrbState {
@@ -1100,11 +1102,19 @@ impl Default for FloatingOrbState {
             clear_hover_after_snap: false,
             drag_distance: 0.0,
             last_rect: None,
+            called: false,
         }
     }
 }
 
 impl FloatingOrbState {
+    /// Both sticks clicked together show the orb, and hide it again; so does the Control Center
+    /// once it is open. True when that changed.
+    pub fn follow_sticks(&mut self, clicked: bool, menu_visible: bool) -> bool {
+        let called = !menu_visible && (self.called ^ clicked);
+        std::mem::replace(&mut self.called, called) != called
+    }
+
     /// Computes the orb's clamped screen rect inside `viewport`.
     pub fn rect_in(&self, viewport: Rect) -> Rect {
         let min_x = viewport.left() + FLOATING_ORB_MARGIN;
@@ -2055,6 +2065,20 @@ mod tests {
             !floating_button_visible(true, false, true, false, false, true),
             "mic only"
         );
+    }
+
+    #[test]
+    fn both_sticks_show_the_orb_and_the_menu_or_both_again_hide_it() {
+        let mut orb = FloatingOrbState::default();
+        assert!(!orb.follow_sticks(false, false) && !orb.called);
+        assert!(orb.follow_sticks(true, false) && orb.called);
+        assert!(!orb.follow_sticks(false, false) && orb.called, "it stays");
+        orb.reset_interaction();
+        assert!(orb.called, "leaving the orb keeps it");
+        assert!(orb.follow_sticks(true, false) && !orb.called);
+        orb.follow_sticks(true, false);
+        assert!(orb.follow_sticks(false, true) && !orb.called, "menu open");
+        assert!(!orb.follow_sticks(true, true) && !orb.called, "under it");
     }
 
     /// Held sideways, open or folded, the orb clears the on-screen controller's right bumper above
