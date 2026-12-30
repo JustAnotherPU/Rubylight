@@ -1133,6 +1133,14 @@ impl App {
             .overlay
             .floating_orb
             .follow_sticks(clicked, streaming.menu_visible);
+        if clicked {
+            let on = streaming.floating_button_enabled();
+            eprintln!(
+                "nightjar: L3+R3: floating button {} (setting {on}, menu open {})",
+                if self.overlay.floating_orb.shows(on) { "shown" } else { "hidden" },
+                streaming.menu_visible
+            );
+        }
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         if let Some(info) = ios_info {
             let safe = nightjar_policy::panel_follow::Insets {

@@ -1086,7 +1086,7 @@ pub struct FloatingOrbState {
     pub drag_distance: f32,
     /// Last rendered screen-space rect for mouse hit-testing in the stream event loop.
     pub last_rect: Option<Rect>,
-    /// Clicking both sticks shows the orb while its setting is off ([`Self::follow_sticks`]).
+    /// Clicking both sticks turned its setting around for now ([`Self::follow_sticks`]).
     pub called: bool,
 }
 
@@ -1108,11 +1108,16 @@ impl Default for FloatingOrbState {
 }
 
 impl FloatingOrbState {
-    /// Both sticks clicked together show the orb, and hide it again; so does the Control Center
-    /// once it is open. True when that changed.
+    /// Both sticks clicked together turn the orb's setting around, and back again; the Control
+    /// Center brings it back once it is open. True when that changed.
     pub fn follow_sticks(&mut self, clicked: bool, menu_visible: bool) -> bool {
         let called = !menu_visible && (self.called ^ clicked);
         std::mem::replace(&mut self.called, called) != called
+    }
+
+    /// Whether the orb shows with its setting `enabled` or not.
+    pub fn shows(&self, enabled: bool) -> bool {
+        enabled != self.called
     }
 
     /// Computes the orb's clamped screen rect inside `viewport`.
@@ -2071,7 +2076,9 @@ mod tests {
     fn both_sticks_show_the_orb_and_the_menu_or_both_again_hide_it() {
         let mut orb = FloatingOrbState::default();
         assert!(!orb.follow_sticks(false, false) && !orb.called);
+        assert!(!orb.shows(false) && orb.shows(true), "the setting alone");
         assert!(orb.follow_sticks(true, false) && orb.called);
+        assert!(orb.shows(false) && !orb.shows(true), "turned around");
         assert!(!orb.follow_sticks(false, false) && orb.called, "it stays");
         orb.reset_interaction();
         assert!(orb.called, "leaving the orb keeps it");
