@@ -1131,9 +1131,11 @@ client/app/src/main/java/com/limelight/binding/video/: VendorLowLatencyKeys.java
 
 2026-12-31 — Nightjar picks a display mode among those that show HDR, after
 qiin2333's commit ff50acee in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/502,
-GPL-3.0). Under client/app/src/main/java/com/limelight/: binding/video/DisplayModeChoice.java,
-GameVideoRefresh.java, GameStreamUiSetup.java and preferences/{PreferenceConfiguration,
-PreferenceReader,StreamSettingsDisplayOptions}.java (Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
+GPL-3.0). Under client/app/src/main/java/com/limelight/:
+binding/video/{DisplayModeChoice,HdrPolicy,MediaCodecDecoderRenderer}.java,
+GameVideoRefresh.java, GameStreamUiSetup.java, GameLifecycle.java and
+preferences/{HdrFormatChoice,HostStreamSettings,PreferenceConfiguration,PreferenceReader,
+SimpleProfile,StreamSettingsDisplayOptions}.java (Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
 
 2026-12-31 — Nightjar plays HDR10 through decoders that name only Main10, after the
 commit df405b64 by Yundi339 and qiin2333 in Moonlight V+
@@ -1163,7 +1165,8 @@ receivers, after ghjkllasdf-fake's commit 0ff7da58 in Moonlight V+
 (https://github.com/qiin2333/moonlight-vplus/pull/617, GPL-3.0). Under
 client/app/src/main/java/com/limelight/: binding/audio/{Spdif,AudioPassthrough,
 AudioEncodedOutput}.java, and binding/audio/AndroidAudioRenderer.java, GameConnection.java,
-nvstream/NvConnectionPreflight.java and preferences/{PreferenceConfiguration,PreferenceReader}.java
+GameRecovery.java, nvstream/NvConnectionPreflight.java and preferences/{FoldedChoice,
+PreferenceConfiguration,PreferenceReader,StreamSettingsRowBindings}.java
 (Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
 
 2026-12-30 — Nightjar adapted the XRing HEVC options and fallback reported
