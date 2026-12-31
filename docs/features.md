@@ -164,7 +164,7 @@ Each of these needs its permission on the device. The clipboard comes with **Eve
 - **Clipboard.** Text copied on either side is sent to the other as you copy it, and images can be copied in both directions. In Nightjar, turn on **Clipboard sync**, which is off by default ([Configuration](configuration.md#clipboard-files-and-usb)).
 - **Shared folders.** Folders you share with a device can be browsed and downloaded from, and with a write grant uploaded to ([Configuration](configuration.md#shared-folders)).
 - **File transfer** (off by default). Devices send files to the PC and fetch them back, into the signed-in user's `Downloads\Rubylight` or a folder you choose, paced while a stream runs ([Configuration](configuration.md#file-transfer)).
-- **USB forwarding** (off by default). A USB device plugged into the client is attached to the PC during a stream, over USB/IP inside the stream's TLS connection ([USB forwarding](usb-forwarding.md)).
+- **USB devices.** A wheel, a joystick or a drive plugged into the client works on the PC during a stream. Press **Set up** once, in the console or in Nightjar; the traffic stays inside the stream's TLS connection ([USB devices](usb-forwarding.md)).
 
 ## Browsers and TVs
 
@@ -194,7 +194,7 @@ Each of these needs its permission on the device. The clipboard comes with **Eve
 
 ## Installation and updates
 
-- **One installer** sets up the service, drivers, firewall rule and shortcuts, and upgrades in place. It offers usbip-win2 for Steam Deck controllers, DualSense USB audio and haptics, and USB forwarding, and can turn on Wake-on-LAN. It imports an existing Sunshine, Apollo or Vibepollo installation with its settings, paired devices, apps and covers, so your devices stay paired, or installs alongside the other host with its own service and ports ([Getting started](getting-started.md#install-or-run-portable)).
+- **One installer** sets up the service, drivers, firewall rule and shortcuts, and upgrades in place. It offers usbip-win2 for Steam Deck controllers, DualSense USB audio and haptics, and USB devices such as wheels, joysticks and drives, and can turn on Wake-on-LAN. It imports an existing Sunshine, Apollo or Vibepollo installation with its settings, paired devices, apps and covers, so your devices stay paired, or installs alongside the other host with its own service and ports ([Getting started](getting-started.md#install-or-run-portable)).
 - **Updates.** New versions are offered, not forced; automatic installation is opt-in, at an interval or a time of day you choose. The host downloads the installer from the official release, verifies its size and SHA-256 digest, waits for an idle minute and upgrades through the service. A failed copy or start restores the previous files ([Updates](configuration.md#updates)).
 - **Crash recovery and repair.** The service restarts the host after a crash, and sets the virtual display or gamepad driver up again when one has been missing for a minute (at most once a day each, never during a stream). If the gamepad driver still doesn't work, Home says why and sets it up again with a click. `--repair` on the installer starts a stopped service again, sets both drivers up again and puts back the firewall rule and the Start menu shortcut ([A driver is missing](troubleshooting.md#a-driver-is-missing-or-out-of-date)).
 - **Separate instances** with their own profile folders and base ports ([Multiple instances](configuration.md#multiple-instances)).

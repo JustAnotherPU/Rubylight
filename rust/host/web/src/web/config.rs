@@ -367,12 +367,18 @@ pub(super) fn save_setting_tx<P, T>(
     Ok(())
 }
 
-/// USB forwarding is a permission: turning it off detaches every device now,
-/// as taking USB from one device does, not when each stream ends.
+/// USB devices are a permission: turning them off, or network adapters among them, detaches
+/// what is attached now, as taking USB from one device does, not when each stream ends.
 fn refresh_permissions(h: &Shared) {
     butterpollo_stream::internet_play::refresh_networks(h);
-    if !h.config.read().unwrap().usb_forwarding() {
+    let (usb, network_adapters) = {
+        let config = h.config.read().unwrap();
+        (config.usb_forwarding(), config.usb_network_adapters())
+    };
+    if !usb {
         h.usb.disable();
+    } else if !network_adapters {
+        h.usb.disable_network_adapters();
     }
     #[cfg(target_os = "macos")]
     butterpollo_win_io::tray::settings_saved(&h.config.read().unwrap());

@@ -128,12 +128,12 @@ Work uses your signed-in Windows account. Grant access only to trusted devices. 
 
 ## Sharing with a device
 
-Each needs a permission you give the device on **Devices** (**Settings** beside the device), and those marked off by default also a switch in **Settings**:
+The clipboard, files and folders need a permission you give the device on **Devices** (**Settings** beside the device), and file transfer also a switch in **Settings**:
 
 - **Clipboard**: text and images copied on either side reach the other.
 - **File transfer** (off by default): send files to the PC and fetch them back ([File transfer](configuration.md#file-transfer)).
 - **Shared folders**: browse and download from folders you share, and upload with a write grant ([Shared folders](configuration.md#shared-folders)).
-- **USB devices** (off by default): a USB device plugged into the device appears on the PC during a stream ([USB forwarding](usb-forwarding.md)).
+- **USB devices** (off until you press **Set up** once under **Devices**): a wheel, a joystick or a drive plugged into the device works on the PC during a stream. Your own devices with **Keyboard** and **Mouse** may use it then ([USB devices](usb-forwarding.md)).
 
 [Privacy](privacy.md#your-own-devices) says what each permission lets a device read or change.
 

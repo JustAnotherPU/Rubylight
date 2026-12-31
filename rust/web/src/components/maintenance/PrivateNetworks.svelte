@@ -190,6 +190,9 @@
           </div>
         </div>
       {/each}
+      {#if snapshot.tailscale && snapshot.ipv6Only}
+        <p role="status">This PC listens on IPv6 only, so devices can’t reach it at its Tailscale address. Set IP protocol to IPv4 and IPv6, or clear Listen address.</p>
+      {/if}
       {#if supported && snapshot.loopbackOnly}
         <p role="status"><span>Listen address</span> · <span>This PC only</span></p>
       {:else if supported && !ready}

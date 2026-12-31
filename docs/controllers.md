@@ -62,6 +62,6 @@ See [Keyboard, touch, pen and cursor](configuration.md#keyboard-touch-pen-and-cu
 ## Microphone and USB devices
 
 - **Microphone.** Turn on the microphone in the client; the PC hears it through the Steam Streaming Microphone. Nightjar can also be the PC's microphone with no stream running ([Microphone](microphone.md)).
-- **USB devices.** A USB device plugged into the device, such as a flash drive, a USB gamepad or a dongle, can appear on the PC during a stream, with the USB driver installed, **USB forwarding** on and the device's permission. Nightjar for Windows, Linux and Android forwards them ([USB forwarding](usb-forwarding.md)).
+- **USB devices.** A USB device plugged into the device, such as a wheel, a joystick or a flash drive, can appear on the PC during a stream. Press **Set up** once under **Devices** on the PC; Nightjar for Windows, macOS, Linux and Android hands them over ([USB devices](usb-forwarding.md)).
 - **Controller settings in Nightjar.** Nightjar's own controller settings (sticks, triggers, motion, vibration, buttons and on-screen controls, with an on-screen layout per controller) are on its Settings page **Controller** ([Nightjar controls](../client/docs/controls.md)).
 - **Steam Deck with MoonDeck.** MoonDeck starts Steam games on the PC from a Steam Deck's Game Mode ([MoonDeck](configuration.md#moondeck)).

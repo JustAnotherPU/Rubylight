@@ -14,7 +14,8 @@ fn config_default_snapshot_covers_all_generated_typed_accessors() {
     assert!(!c.webrtc_server());
     assert!(!c.file_transfer());
     assert!(!c.usb_forwarding());
-    assert_eq!(c.usb_max_devices(), 4);
+    assert_eq!(c.usb_max_devices(), 8);
+    assert!(!c.usb_network_adapters());
     assert!(c.couch_menu());
     assert_eq!(c.file_transfer_dir(), None);
     assert_eq!(c.file_transfer_max_bytes(), 4096 * 1024 * 1024);

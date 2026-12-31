@@ -40,6 +40,7 @@
 // SHOT_SET="PC name=Den;Stream audio=off" edits labelled controls first (text, a menu's words, on or off), before SHOT_CLICK.
 // SHOT_FAIL=/api/tokens,/api/config answers those with an error, SHOT_HANG=... never answers them, and
 // SHOT_DOWN=1 stops the host once the page is up (reconnecting), SHOT_DOWN=start before it (cannot connect).
+// SHOT_USB_DEVICES=needs_setup, setting_up, needs_restart, needs_administrator, ready or off is where the PC stands (/devices).
 // SHOT_LOGS=1 fills the log and its findings, SHOT_TOKENS=1 or many the API tokens, SHOT_UPDATE=1 offers a release,
 // SHOT_BROWSERS=many signs in more browsers, SHOT_NVIDIA=missing, download, ready or failed is an NVIDIA PC,
 // SHOT_MEDIA=contrast, forced or still emulates more contrast, forced colours or reduced motion.
@@ -92,6 +93,17 @@ const metadata = {
   gpus: [{ name: 'AMD Radeon RX 7900 XT', vendor: 0x1002, dedicated_memory: 20 << 30, luid: [1, 0], pnp_id: null }],
   virtual_display: { capable: true, ready: true }, audio_enabled: true, features: {},
 };
+/** The USB devices on this PC: with SHOT_USB_DEVICES=ready a wheel, a drive and a stick. */
+function usbList(state) {
+  const device = { class: 0, speed: 3, busid: '1-2', state: 'attached', since_unix_ms: 0, error: null };
+  return {
+    status: true, state, error: null, devices: state !== 'ready' ? [] : [
+      { ...device, id: 1, client: 'Laptop', name: 'Logitech G29', vid: 0x046d, pid: 0xc24f, port: 1 },
+      { ...device, id: 2, client: 'Laptop', name: 'SanDisk Ultra', vid: 0x0781, pid: 0x5581, port: 2 },
+      { ...device, id: 3, client: 'Pixel 9', name: 'Thrustmaster T.16000M', vid: 0x044f, pid: 0xb10a, port: 3 },
+    ],
+  };
+}
 /** The USB/IP driver check: healthy, or `SHOT_USB=repair` with something to put right. */
 function usbDoctor(state) {
   const repair = state === 'repair';
@@ -118,8 +130,8 @@ const replies = {
   '/api/metadata': metadata,
   '/api/clients/pending': { requests: [] },
   '/api/clients/list': { clients: [
-    { uuid: 'phone', name: 'Pixel 9', enabled: true, connected: true, perm: 0x071f1f00 },
-    { uuid: 'tv', name: 'Living room TV', enabled: true, connected: false, perm: 0x071f1f00, output_name_override: '{d1}',
+    { uuid: 'phone', name: 'Pixel 9', enabled: true, connected: true, own_device: true, perm: 0x071f1f00 },
+    { uuid: 'tv', name: 'Living room TV', enabled: true, own_device: true, connected: false, perm: 0x071f1f00, output_name_override: '{d1}',
       config_overrides: { max_bitrate: 40000, dd_hdr_option: 'force_off' } },
   ] },
   '/api/workstations': {
@@ -183,7 +195,7 @@ const replies = {
     { path: '/api/apps', methods: ['GET', 'POST'] }, { path: '/api/session/status', methods: ['GET'] },
     { path: '/api/clients/list', methods: ['GET'] }, { path: '/api/logs/tail', methods: ['GET'] },
   ] },
-  '/api/usb': { status: true, devices: [] },
+  '/api/usb': usbList(process.env.SHOT_USB_DEVICES ?? 'needs_setup'),
   '/api/usb/doctor': { status: true, diagnosis: usbDoctor(process.env.SHOT_USB) },
   '/api/webhooks': { status: true, max: 8, error: null,
     events: ['pairing.paired', 'pairing.unpaired', 'app.started', 'app.stopped', 'session.started', 'session.ended'],
