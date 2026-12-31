@@ -10,6 +10,10 @@ use std::thread::JoinHandle;
 /// A PC whose co-op games never open by themselves, and the entry of one for two players.
 fn coop(f: &Fixture) -> (Arc<fake::Pc>, CoopApp) {
     f.host.set_reconnect_fixture(Default::default());
+    let fixture = f.host.reconnect_fixture().unwrap();
+    fixture
+        .coop_waits_for_window
+        .store(true, std::sync::atomic::Ordering::Release);
     let pc = Arc::new(fake::Pc::installed());
     f.host.nucleus.use_pc(pc.clone());
     let mut app = f.host.apps.read().unwrap()[0].clone();

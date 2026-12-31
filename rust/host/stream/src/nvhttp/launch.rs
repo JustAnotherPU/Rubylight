@@ -874,7 +874,10 @@ fn launch_back_half(
     if role != Role::InputOnly {
         #[cfg(any(test, feature = "test-support"))]
         if let Some(fixture) = h.reconnect_fixture()
-            && launch.nucleus.is_none()
+            && (launch.nucleus.is_none()
+                || !fixture
+                    .coop_waits_for_window
+                    .load(std::sync::atomic::Ordering::Acquire))
         {
             let output = crate::display_session::launch_monitor::fixture_output(h, &launch);
             fixture.prepare(&launch);
