@@ -1117,6 +1117,13 @@ broadcast alone, after qiin2333's commit a90ddfa3 in Moonlight V+
 utils/UiHelper.java (Moonlight Android, Cameron Gutman and contributors, GPL-3.0) and
 ui/StreamMenuLinePage.java under client/app/src/main/java/com/limelight/.
 
+2026-12-31 — Nightjar keeps HDR10+ data on newer Snapdragon decoders by leaving out
+their output fence, after qiin2333's commit 83e7c81e in Moonlight V+
+(https://github.com/qiin2333/moonlight-vplus/pull/507, GPL-3.0). Under
+client/app/src/main/java/com/limelight/binding/video/: VendorLowLatencyKeys.java and
+{MediaCodecSession,MediaCodecCodecSelector,MediaCodecDecoderRenderer}.java
+(Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
+
 2026-12-30 — Nightjar adapted the XRing HEVC options and fallback reported
 by KafuuChino657 in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/1062,
 qiin2333 and contributors, GPL-3.0). Under client/app/src/main/java/com/limelight/
