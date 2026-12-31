@@ -270,6 +270,7 @@ interface HostWarning {
 const NOTES = new Set([
   'host_crashed', 'encoder_crash_focus', 'encoder_crash_codec', 'settings_retired', 'nvidia_limiter_retired',
   'display_layout_learned', 'codec_support', 'pyrowave_check', 'automatic_gpu', 'games_uncapped', 'network_cover',
+  'firewall_part',
 ]);
 
 const WARNING_TITLES: Record<string, string> = {
@@ -287,6 +288,7 @@ const WARNING_TITLES: Record<string, string> = {
   pyrowave_check: 'Codecs missing',
   firewall_blocked: posixHost ? 'A firewall blocks Rubylight' : 'Windows Firewall blocks Rubylight',
   firewall_rules: 'Windows Firewall blocks Rubylight',
+  firewall_part: 'A firewall rule blocks some connections',
   webrtc_server: 'Browser streaming can’t start',
   update_failed: 'The automatic update failed',
   display_driver_not_updated: 'The virtual display driver is not set up for this version',

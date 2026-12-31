@@ -94,7 +94,9 @@ export async function applyFix(check: Check, after?: (power: PowerStatus | null)
     if (fix.kind === 'driver') {
       await driver();
     } else if (fix.kind === 'firewall') {
-      await api.allowThroughFirewall();
+      // The rules are still there, only off: their names are how somebody undoes it.
+      const names = (await api.allowThroughFirewall()).turned_off.join(', ');
+      if (names) notify(`Turned off in Windows Firewall: ${names}`, 'ok', 0);
     } else if (fix.kind === 'retry') {
       await api.retryWarning(fix.code);
     } else {

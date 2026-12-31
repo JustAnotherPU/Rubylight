@@ -851,12 +851,20 @@ async fn run_logged(
             };
             #[cfg(windows)]
             let administrator = butterpollo_win_io::process::elevated().unwrap_or(false);
-            #[cfg(not(windows))]
-            let administrator = false;
             host_warnings::watch_firewall(
                 &h.warnings,
-                administrator,
-                || butterpollo_win_io::firewall::problems(&program, ports.http),
+                || {
+                    let found = butterpollo_win_io::firewall::problems(&program, ports.http)?;
+                    #[cfg(windows)]
+                    let warnings = host_warnings::firewall(
+                        found.blocked.as_slice(),
+                        administrator && found.allowable,
+                        found.narrower.as_slice(),
+                    );
+                    #[cfg(not(windows))]
+                    let warnings = host_warnings::firewall(&found, false, &[]);
+                    Ok(warnings)
+                },
                 || {
                     std::thread::sleep(Duration::from_secs(60));
                     !h.stop.load(Ordering::Acquire)

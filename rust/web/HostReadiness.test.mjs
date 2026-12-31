@@ -189,6 +189,20 @@ test('a firewall rule in the way is solved by a click where the host may change 
   assert.equal(blocked.fix, undefined);
 });
 
+test('a firewall rule for some connections only is named without a button, and Home stays ready', () => {
+  const part = { code: 'firewall_part', message: 'Windows Firewall rule "No TV" blocks some connections that streams need.' };
+  const noted = { ...ready, warnings: [part] };
+  assert.deepEqual(problems(noted), []);
+  assert.equal(needsAttention(noted), false);
+  const [found] = notes(noted);
+  assert.equal(found.headline, 'A firewall rule blocks some connections');
+  assert.equal(found.fix, undefined);
+  const shown = html(noted);
+  assert.match(shown, /"No TV" blocks some connections/);
+  assert.match(shown, />Dismiss</);
+  assert.doesNotMatch(shown, /Allow Rubylight|Needs attention/);
+});
+
 test('a gamepad driver that is gone is set up again by a click, one that waits for Windows is not', () => {
   const gone = { code: 'gamepad_driver_broken', message: "The virtual gamepad driver is missing on this PC, so controllers don't work in games." };
   const [found] = problems({ ...ready, warnings: [gone] });

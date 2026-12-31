@@ -1979,7 +1979,7 @@ test('Home lets devices through Windows Firewall after one question, then goes o
     api: (method, path) => {
       if (method !== 'POST' || path !== '/api/firewall/allow') return null;
       metadata.warnings = [];
-      return { json: { status: true } };
+      return { json: { status: true, turned_off: ['butterpollo.exe'] } };
     } });
   const asked = () => writes.filter(path => path === '/api/firewall/allow').length;
   await page.goto(base + '/');
@@ -1990,13 +1990,14 @@ test('Home lets devices through Windows Firewall after one question, then goes o
   const allow = hero.getByRole('button', { name: 'Allow Rubylight' });
   await allow.click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByText(/on every network this PC is on.*All other rules stay/).waitFor();
+  await dialog.getByText(/on every network this PC is on.*completely are turned off\. All other rules stay/).waitFor();
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(asked(), 0);
   await allow.press('Enter');
   await dialog.getByRole('button', { name: 'Allow Rubylight' }).click();
   await code.waitFor();
+  await page.getByText('Turned off in Windows Firewall: butterpollo.exe', { exact: true }).waitFor();
   assert.equal(asked(), 1);
 });
 
