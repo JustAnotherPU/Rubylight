@@ -25,6 +25,7 @@ import argparse, datetime, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 NOTES_D = 'client/notes.d'
+HEADLINE = 'headline.md'  # The opening of the next beta's text (rust/release/beta.py), no fragment.
 CHANGELOGS = 'client/fastlane/metadata/android/{locale}/changelogs/{code}.txt'
 METAINFO = 'client/protocol/desktop/packaging/linux/io.github.ramazankara.nightjar.metainfo.xml'
 LANGUAGES = {'en': 'en-US'}
@@ -65,7 +66,7 @@ def parse(text, path):
 def read(directory):
     """{language or DESKTOP: [bullet, ...]} over every fragment in file name order, and the files."""
     files = sorted(p for p in pathlib.Path(directory).glob('*.md') if p.name.lower() != 'readme.md')
-    every = [parse(path.read_text(encoding='utf-8'), path) for path in files]
+    every = [parse(path.read_text(encoding='utf-8'), path) for path in files if path.name != HEADLINE]
     return {section: [bullet for bullets in every for bullet in bullets[section]] for section in (*LANGUAGES, DESKTOP)}, files
 
 
