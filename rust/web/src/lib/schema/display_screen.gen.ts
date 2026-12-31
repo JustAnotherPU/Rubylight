@@ -52,7 +52,7 @@ export const settings: Setting[] = [
     key: 'virtual_display_sizes',
     label: 'Your own virtual display sizes',
     description: 'Add sizes a game can choose on the virtual display, such as 1280 × 1024 for an older game. They count from the next stream.',
-    details: "Choose the size in the game's own display settings. The picture keeps its shape, with black bars where it does not fill your screen. A stream leaves out sizes larger than its own picture, so games still start in the size of your device. Up to 8 sizes; without a refresh rate a size runs at 60 Hz, and never faster than the stream.",
+    details: "Choose the size in the game's own display settings. The picture keeps its shape, with black bars where it does not fill your screen. A stream leaves out sizes larger than its own picture, so games still start in the size of your device. Up to 8 sizes. Leave the refresh rate empty unless the game needs a certain one: the size then runs as fast as the virtual display.",
     category: 'display',
     group: 'Streamed display',
     control: { kind: 'display-sizes' },

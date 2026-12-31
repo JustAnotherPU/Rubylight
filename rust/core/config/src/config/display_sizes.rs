@@ -7,6 +7,10 @@ use anyhow::{Result, bail, ensure};
 /// How many the setting and the display driver take.
 const MAX_DISPLAY_SIZES: usize = 8;
 
+/// A size without a rate. The driver brings it down to the display's own refresh: at 60 Hz a
+/// 60 fps stream would lose pictures every few seconds (issue #460).
+const AS_THE_DISPLAY: &str = "1000";
+
 /// One size at a refresh rate in millihertz.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisplaySize {
@@ -53,7 +57,7 @@ fn same(a: &DisplaySize, b: &DisplaySize) -> bool {
 }
 
 fn parse(entry: &str) -> Result<DisplaySize> {
-    let (size, rate) = entry.split_once('@').unwrap_or((entry, "60"));
+    let (size, rate) = entry.split_once('@').unwrap_or((entry, AS_THE_DISPLAY));
     let refresh = rate.trim().parse::<f64>().ok();
     match (parse_resolution(size), refresh) {
         (Some((width, height)), Some(refresh))
@@ -100,7 +104,7 @@ mod tests {
             serde_json::json!(["1280x1024", "640x480@59.94"]),
         )
         .unwrap();
-        let saved = [(1280, 1024, 60_000), (640, 480, 59_940)];
+        let saved = [(1280, 1024, 1_000_000), (640, 480, 59_940)];
         assert_eq!(read(&config), saved);
         for refused in [
             serde_json::json!(["1281x1024"]),

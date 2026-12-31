@@ -41,6 +41,16 @@ thread_local! {
     static DRIVER_GUARDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static LAYOUT_WRITES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
+/// Submits a layout as it is, and only where Windows refuses that lets it adjust the modes. With
+/// `SDC_ALLOW_CHANGES` it retimes displays nobody asked it to: a monitor that only made room for
+/// the virtual display fell from 120 to 60 Hz for the whole stream.
+fn exactly_or_adjusted(submit: &mut dyn FnMut(SET_DISPLAY_CONFIG_FLAGS) -> i32) -> i32 {
+    let exact = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG;
+    match submit(exact) {
+        0 => 0,
+        _ => submit(exact | SDC_ALLOW_CHANGES),
+    }
+}
 impl Topology {
     /// A query, fallback or positioning failure cannot undo an earlier CCD
     /// commit. Finish verification even on error, retaining the layout error.
@@ -310,31 +320,9 @@ impl Topology {
         if !moved {
             return Ok(());
         }
-        self.commit_positions(|paths, modes, flags| {
-            // SAFETY: The path and compacted mode slices live through this synchronous call.
-            unsafe { SetDisplayConfig(Some(paths), Some(modes), flags) }
-        })
-        .with_context(|| format!("placing {placed:?}"))?;
+        self.submit(exactly_or_adjusted)
+            .with_context(|| format!("placing {placed:?}"))?;
         super::end_trace::committed("positions", false);
-        Ok(())
-    }
-    /// Only positions changed, so ask Windows for the running timings first. Allowed to change
-    /// them, it retimes displays that stay on: a TV at 1080p120 fell to 60 Hz, at a stream's
-    /// start for as long as it lasted.
-    fn commit_positions(
-        &self,
-        mut submit: impl FnMut(
-            &[DISPLAYCONFIG_PATH_INFO],
-            &[DISPLAYCONFIG_MODE_INFO],
-            SET_DISPLAY_CONFIG_FLAGS,
-        ) -> i32,
-    ) -> Result<()> {
-        let (paths, modes) = super::hotplug::referenced_modes(&self.paths, &self.modes)?;
-        let exactly = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG;
-        if submit(&paths, &modes, exactly) != 0 {
-            check(submit(&paths, &modes, exactly | SDC_ALLOW_CHANGES))?;
-        }
-        Self::layout_written();
         Ok(())
     }
     pub fn query() -> Result<Self> {
@@ -394,16 +382,21 @@ impl Topology {
         bail!("display topology is changing")
     }
     pub fn restore(&self) -> Result<()> {
+        self.submit(|submit| {
+            submit(SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES)
+        })
+    }
+    /// Has Windows take this layout in the way `how` asks for it.
+    fn submit(
+        &self,
+        how: impl FnOnce(&mut dyn FnMut(SET_DISPLAY_CONFIG_FLAGS) -> i32) -> i32,
+    ) -> Result<()> {
         let (paths, modes) = super::hotplug::referenced_modes(&self.paths, &self.modes)?;
         let modes = (!modes.is_empty()).then_some(modes.as_slice());
-        // SAFETY: The owned path and compacted mode slices remain valid for this synchronous display configuration call.
-        unsafe {
-            check(SetDisplayConfig(
-                Some(&paths),
-                modes,
-                SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES,
-            ))
-        }?;
+        check(how(&mut |flags| {
+            // SAFETY: The owned path and compacted mode slices remain valid for this synchronous display configuration call.
+            unsafe { SetDisplayConfig(Some(&paths), modes, flags) }
+        }))?;
         // Position, rotation, clone and mode changes can all renegotiate
         // other paths because Windows is allowed to adjust this layout.
         Self::layout_written();
