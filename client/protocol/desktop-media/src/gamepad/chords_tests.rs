@@ -250,10 +250,10 @@ fn virtual_gamepad_round_trip() {
     }
 }
 
-/// On an iPhone or iPad a short press of the home button is for the Home Screen and the PC never has
-/// it. A hold still opens the menu, and a chord or another device's press is the PC's.
+/// On an iPhone or iPad a double press of the home button is for the Home Screen and the PC never has
+/// it. A single press is the PC's a moment later, and a hold still opens the menu.
 #[test]
-fn a_short_home_button_press_is_for_the_home_screen() {
+fn a_double_home_button_press_is_for_the_home_screen() {
     let _sdl = crate::sdl::TEST_LOCK.lock().unwrap();
     // SAFETY: SDL calls on this test's thread; the descriptor outlives the attach.
     unsafe {
@@ -272,11 +272,24 @@ fn a_short_home_button_press_is_for_the_home_screen() {
 
         let queued = queue.len();
         press_button(&mut pads, &mut queue, id, home, true);
-        assert!(!pads.take_home_press(), "not before it is let go");
         press_button(&mut pads, &mut queue, id, home, false);
-        assert_eq!(queue.len(), queued, "the PC never has it");
+        assert!(!pads.take_home_press(), "once is not enough");
+        press_button(&mut pads, &mut queue, id, home, true);
         assert!(pads.take_home_press());
         assert!(!pads.take_home_press(), "once");
+        press_button(&mut pads, &mut queue, id, home, false);
+        assert!(!pads.guide_tick(std::time::Instant::now() + hold, &mut queue));
+        assert_eq!(queue.len(), queued, "the PC never has it");
+
+        press_button(&mut pads, &mut queue, id, home, true);
+        press_button(&mut pads, &mut queue, id, home, false);
+        assert!(pads.guide_waiting(), "the stream loop keeps ticking for it");
+        let later = std::time::Instant::now() + super::pad::GUIDE_TWICE;
+        assert!(!pads.guide_tick(later, &mut queue));
+        assert_eq!(pads.pads[0].buttons, button::SPECIAL, "a single press");
+        assert!(!pads.guide_tick(later + super::pad::GUIDE_TAP, &mut queue));
+        assert_eq!(pads.pads[0].buttons, 0);
+        assert!(!pads.take_home_press());
 
         press_button(&mut pads, &mut queue, id, home, true);
         assert!(pads.guide_tick(std::time::Instant::now() + hold, &mut queue));
