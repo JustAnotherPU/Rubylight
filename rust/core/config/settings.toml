@@ -5117,7 +5117,8 @@ settings_30_default = "4"
 category = "library"
 group = "Play together"
 label = "Max co-op players"
-description = "Maximum players in a multi-instance co-op session (1 to 4). Actual limit depends on the game handler and available controllers."
+description = "Maximum players in a co-op session (1 to 4). The PC starts one copy of the game per player, even if fewer devices join, so choose as many as play."
+details = "The game handler and the available controllers can lower this number."
 control = { kind = "number", min = 1, max = 4, step = 1 }
 rust_accessor = { kind = "ranged_int", method = "nucleus_coop_players", ret = "u32", min = 1, max = 4, doc = "The most players a co-op session gets (1 to 4, 4 by default)." }
 validate = { kind = "int_range", min = 1, max = 4, error = "nucleus_coop_players must be between 1 and 4" }
