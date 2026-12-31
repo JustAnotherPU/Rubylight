@@ -1581,6 +1581,10 @@ impl App {
                     }
                     _ => {}
                 }
+                // The hold's two moments come while nothing else may wake the loop.
+                if cfg!(target_os = "ios") && self.pads.sticks_down() {
+                    d = d.min(Duration::from_millis(50));
+                }
                 if self.pads.has_sc26() && (pad_active || menu_visible) {
                     d = d.min(Duration::from_millis(16));
                 }

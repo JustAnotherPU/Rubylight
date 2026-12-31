@@ -379,7 +379,8 @@ pub fn icon(id: &str) -> Icon {
         "save_clip" => Icon::Download,
         "record" => Icon::Record,
         "party_mix" => Icon::Speaker,
-        "disconnect" | "quit_game" | "home_screen" => Icon::Leave,
+        "disconnect" | "quit_game" => Icon::Leave,
+        "home_screen" => Icon::Apps,
         "overlay_page" => Icon::Pulse,
         _ => Icon::More,
     }
@@ -778,7 +779,8 @@ pub fn row<'a>(
     let more = Item::new(MORE, Icon::More, tr("More"));
     let (left, mut right) = if prefs.automatic {
         let mut right = vec![picture];
-        right.extend(tile("clipboard_send", 5));
+        // One more tile would push the keyboard off an iPhone; the clipboard is under More too.
+        right.extend(tile("home_screen", 1).or_else(|| tile("clipboard_send", 5)));
         (defaults.into_iter().flatten().collect(), right)
     } else {
         let mut pins: Vec<_> = prefs

@@ -12,6 +12,80 @@ use sdl3_sys::everything::*;
 pub(super) const STICK_CLICKS: u32 =
     1 << SDL_GAMEPAD_BUTTON_LEFT_STICK.0 | 1 << SDL_GAMEPAD_BUTTON_RIGHT_STICK.0;
 
+/// One stick click may come up this long without ending the hold: a thumb's pressure wavers.
+const STICK_WAVER: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// How long both stick clicks are held. Apart from [`Pad::raw_buttons`], where they go up for the PC
+/// before the thumbs do.
+#[derive(Default)]
+pub(super) struct StickHold {
+    since: Option<std::time::Instant>,
+    down: u32,
+    /// Since when one of them is up.
+    up: Option<std::time::Instant>,
+}
+
+impl StickHold {
+    /// A button's event. True when it completes the pair; `alone`: only the two are held.
+    pub(super) fn step(
+        &mut self,
+        flag: u32,
+        down: bool,
+        alone: bool,
+        now: std::time::Instant,
+    ) -> bool {
+        if self.held(now).is_none() {
+            if down && alone {
+                *self = Self {
+                    since: Some(now),
+                    down: STICK_CLICKS,
+                    up: None,
+                };
+            }
+            return down && alone;
+        }
+        if flag & STICK_CLICKS == 0 {
+            if down {
+                self.end(now, "another button");
+            }
+        } else if down {
+            self.down |= flag;
+            if self.down == STICK_CLICKS {
+                self.up = None;
+            }
+        } else {
+            self.down &= !flag;
+            self.up.get_or_insert(now);
+            if self.down == 0 {
+                self.end(now, "letting go");
+            }
+        }
+        false
+    }
+
+    /// How long they are held by `now`, and whether both are down at this moment.
+    pub(super) fn held(&mut self, now: std::time::Instant) -> Option<(std::time::Duration, bool)> {
+        if let Some(up) = self.up
+            && now.saturating_duration_since(up) >= STICK_WAVER
+        {
+            self.end(up, "letting go");
+        }
+        let since = self.since?;
+        Some((now.saturating_duration_since(since), self.up.is_none()))
+    }
+
+    pub(super) fn is_held(&self) -> bool {
+        self.since.is_some()
+    }
+
+    pub(super) fn end(&mut self, now: std::time::Instant, by: &str) {
+        if let Some(since) = std::mem::take(self).since {
+            let held = now.saturating_duration_since(since).as_millis();
+            eprintln!("nightjar: L3+R3 held for {held} ms, ended by {by}");
+        }
+    }
+}
+
 pub struct Pad {
     pub audio: Option<crate::controller_audio::Audio>,
     /// A DualSense on Bluetooth playing speaker and haptics PCM in its audio reports.
@@ -63,8 +137,8 @@ pub struct Pad {
     pub(super) back_waiting: bool,
     /// Both sticks were clicked together, until [`super::Gamepads::take_stick_clicks`] reads it.
     pub(super) sticks_clicked: bool,
-    /// Since when both stick clicks are held, and nothing else ([`super::Gamepads::sticks_held`]).
-    pub(super) sticks_since: Option<std::time::Instant>,
+    /// Both stick clicks held, and nothing else ([`super::Gamepads::sticks_held`]).
+    pub(super) stick_hold: StickHold,
     /// Physical button bitmask SDL expects `set_motion` not to churn redundantly on repeated state.
     pub(super) motion_rates: [std::cell::Cell<u16>; 2],
     /// A game chose the light's colour ([`super::Gamepads::set_led`]).

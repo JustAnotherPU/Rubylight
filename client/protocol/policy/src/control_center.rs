@@ -287,7 +287,6 @@ fn primary(pages: &[Page]) -> Vec<Cell> {
     let keyboard = card("keyboard").or_else(|| card("pc_keyboard"));
     let mut actions: Vec<_> = [
         keyboard.or_else(|| card("overlay")),
-        card("home_screen"),
         card("rate_change").or_else(|| card("bitrate")),
         pause,
         keyboard.and_then(|_| card("overlay")),

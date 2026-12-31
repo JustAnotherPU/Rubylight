@@ -32,7 +32,10 @@ impl Gamepads {
             pad.raw_axes = [0; 6];
             pad.clickpad_swallowed = 0;
             pad.back_waiting = false;
-            pad.sticks_since = None;
+            pad.stick_hold.end(
+                std::time::Instant::now(),
+                "the stream taking its controllers back",
+            );
             pad.guide = Guide::Up;
             pad.shortcut_gate = None;
             pad.buttons = 0;
@@ -380,7 +383,7 @@ impl Gamepads {
             clickpad_swallowed: 0,
             back_waiting: false,
             sticks_clicked: false,
-            sticks_since: None,
+            stick_hold: super::pad::StickHold::default(),
             guide: Guide::Up,
             guide_bit: 1 << SDL_GAMEPAD_BUTTON_GUIDE.0,
             shortcut_gate: None,
@@ -401,7 +404,7 @@ impl Gamepads {
 
     /// Whether [`Self::sticks_held`] has a hold to follow.
     pub fn sticks_down(&self) -> bool {
-        self.pads.iter().any(|pad| pad.sticks_since.is_some())
+        self.pads.iter().any(|pad| pad.stick_hold.is_held())
     }
 
     /// Both stick clicks held, on the stream loop's tick: true once, when they were held for
@@ -412,10 +415,9 @@ impl Gamepads {
         let mut fired = false;
         for i in 0..self.pads.len() {
             let pad = &mut self.pads[i];
-            let Some(since) = pad.sticks_since else {
+            let Some((held, both)) = pad.stick_hold.held(now) else {
                 continue;
             };
-            let held = now.saturating_duration_since(since);
             if held >= STICKS_LET_GO && pad.raw_buttons & super::pad::STICK_CLICKS != 0 {
                 pad.raw_buttons &= !super::pad::STICK_CLICKS;
                 pad.update_with(settings, forced_ctype);
@@ -423,8 +425,8 @@ impl Gamepads {
                 let peers = self.peers(pad.id, queue.controller_identity());
                 send_state(pad, peers, mask, queue);
             }
-            if held >= STICKS_HOLD {
-                self.pads[i].sticks_since = None;
+            if both && held >= STICKS_HOLD {
+                self.pads[i].stick_hold.end(now, "going to the Home Screen");
                 fired = true;
             }
         }

@@ -288,14 +288,38 @@ fn stick_clicks_held_together_reach_the_host_and_are_no_action() {
         assert!(!pads.update_mouse(None, &mut queue));
         assert_eq!(pads.pads[0].buttons, button::LS_CLK | button::RS_CLK);
         // Where the hold has a use here, the PC sees them go up before its own menu's second.
-        let since = pads.pads[0].sticks_since.expect("both are held");
+        let since = std::time::Instant::now() - std::time::Duration::from_secs(2);
+        pads.pads[0].stick_hold = Default::default();
+        assert!(pads.pads[0].stick_hold.step(0, true, true, since));
         let after = |ms| since + std::time::Duration::from_millis(ms);
         assert!(!pads.sticks_held(after(700), &mut queue));
         assert_eq!(pads.pads[0].buttons, button::LS_CLK | button::RS_CLK);
         assert!(!pads.sticks_held(after(900), &mut queue));
         assert_eq!(pads.pads[0].buttons, 0);
-        assert!(pads.sticks_held(after(2000), &mut queue));
+        // Neither a wavering thumb nor another button's release ends it, also after the PC saw
+        // the clicks go up; a stick that is up when the time comes only delays it.
+        let left = 1 << SDL_GAMEPAD_BUTTON_LEFT_STICK.0;
+        let hold = &mut pads.pads[0].stick_hold;
+        assert!(!hold.step(left, false, false, after(1000)));
+        assert!(!hold.step(left, true, false, after(1100)), "no new press");
+        assert!(!hold.step(1, false, false, after(1200)));
+        assert!(!hold.step(left, false, false, after(1950)));
+        assert!(!pads.sticks_held(after(2000), &mut queue));
+        let hold = &mut pads.pads[0].stick_hold;
+        assert!(!hold.step(left, true, false, after(2050)));
+        assert!(pads.sticks_held(after(2060), &mut queue));
         assert!(!pads.sticks_held(after(4000), &mut queue), "once");
+        // Let go and pressed again at once, or one stick clicked again later: a new press.
+        let right = 1 << SDL_GAMEPAD_BUTTON_RIGHT_STICK.0;
+        let hold = &mut pads.pads[0].stick_hold;
+        assert!(hold.step(right, true, true, after(5000)));
+        assert!(!hold.step(left, false, false, after(5050)));
+        assert!(!hold.step(right, false, false, after(5060)));
+        assert!(!hold.step(left, true, false, after(5080)));
+        assert!(hold.step(right, true, true, after(5090)));
+        assert!(!hold.step(right, false, false, after(5200)));
+        assert!(hold.step(right, true, true, after(5400)));
+        hold.end(after(5400), "the test");
         for stick in [
             SDL_GAMEPAD_BUTTON_LEFT_STICK,
             SDL_GAMEPAD_BUTTON_RIGHT_STICK,
@@ -316,6 +340,8 @@ fn stick_clicks_held_together_reach_the_host_and_are_no_action() {
             ] {
                 press_button(&mut pads, &mut queue, id, stick.0, down);
             }
+            let soon = std::time::Instant::now() + std::time::Duration::from_millis(200);
+            assert!(!pads.sticks_held(soon, &mut queue));
             assert_eq!(pads.sticks_down(), down);
         }
         assert!(pads.take_stick_clicks());
