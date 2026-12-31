@@ -9,7 +9,7 @@ use crate::gamepad_types::*;
 use nightjar_policy::controller::pad_shortcut::Gate;
 use nightjar_policy::stick_pointer::StickPointer;
 
-use super::pad::{GUIDE_TAP, GUIDE_TWICE, Guide, gate_ms};
+use super::pad::{GUIDE_TAP, Guide, gate_ms};
 use super::protocol::send_state;
 use super::{Action, Gamepads, quit_mask};
 
@@ -166,14 +166,6 @@ impl Gamepads {
                     pad.guide = Guide::Opened;
                     open = true;
                 }
-                Guide::Waiting(_) if suppress_host => pad.guide = Guide::Up,
-                Guide::Waiting(at) if now.duration_since(at) >= GUIDE_TWICE => {
-                    // Pressed once: the PC gets it now.
-                    pad.raw_buttons |= pad.guide_bit;
-                    pad.guide = Guide::Tapped(now);
-                    pad.update_with(pad_settings, forced_ctype);
-                    changed = true;
-                }
                 Guide::Tapped(at) if suppress_host || now.duration_since(at) >= GUIDE_TAP => {
                     pad.raw_buttons &= !pad.guide_bit;
                     pad.guide = Guide::Up;
@@ -272,7 +264,7 @@ impl Gamepads {
     /// the stream loop wakes often until it is settled.
     pub fn guide_waiting(&self) -> bool {
         let waits = |guide: Guide, gate: Option<Gate>| {
-            matches!(guide, Guide::Held(_) | Guide::Waiting(_) | Guide::Tapped(_))
+            matches!(guide, Guide::Held(_) | Guide::Tapped(_))
                 || gate.is_some_and(|gate| gate.due_in(0).is_some())
         };
         self.pads
@@ -401,7 +393,7 @@ impl Gamepads {
         clicked
     }
 
-    /// Whether a double press of a controller's home button asked for the Home Screen since the last call.
+    /// Whether a controller's home button asked for the Home Screen since the last call.
     pub fn take_home_press(&mut self) -> bool {
         let pressed = self.pads.iter().any(|pad| pad.home_pressed);
         for pad in &mut self.pads {
@@ -588,7 +580,7 @@ fn step_curtain_chord(
                 *guide_state = Guide::Up;
                 return None;
             }
-            (false, Guide::Up | Guide::Passed | Guide::Waiting(_)) => *guide_state = Guide::Up,
+            (false, Guide::Up | Guide::Passed) => *guide_state = Guide::Up,
         }
     } else if down && matches!(*guide_state, Guide::Held(_)) {
         *raw_buttons |= *guide_bit;

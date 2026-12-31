@@ -63,7 +63,7 @@ pub struct Pad {
     pub(super) back_waiting: bool,
     /// Both sticks were clicked together, until [`super::Gamepads::take_stick_clicks`] reads it.
     pub(super) sticks_clicked: bool,
-    /// Its home button was pressed twice for the Home Screen, until [`super::Gamepads::take_home_press`]
+    /// Its home button was pressed for the Home Screen, until [`super::Gamepads::take_home_press`]
     /// reads it.
     pub(super) home_pressed: bool,
     /// Physical button bitmask SDL expects `set_motion` not to churn redundantly on repeated state.
@@ -98,9 +98,6 @@ pub(crate) enum Guide {
     Held(std::time::Instant),
     /// A short press, sent to the PC as down at this time; it goes up after [`GUIDE_TAP`].
     Tapped(std::time::Instant),
-    /// A short press let go then, not sent yet: a second one within [`GUIDE_TWICE`] makes it a
-    /// double press, which is not the PC's.
-    Waiting(std::time::Instant),
     /// Down with another button: the PC has it like any button.
     Passed,
     /// Held long enough: it opened the menu, and its release is the menu's too.
@@ -128,9 +125,6 @@ pub(super) fn watch(gate: &mut Option<Gate>, rules: ShortcutRules, held: u32) {
         *gate = Some(Gate::holding(&SDL, held));
     }
 }
-
-/// How soon after a short Guide press a second one makes it a double press.
-pub(crate) const GUIDE_TWICE: std::time::Duration = std::time::Duration::from_millis(350);
 
 /// How long the PC sees a short Guide press held: long enough for games and the system to notice it
 /// (moonlight-android's minimum is 25 ms).

@@ -846,9 +846,7 @@ impl Gamepads {
                                 }
                                 continue;
                             }
-                            Guide::Up | Guide::Passed | Guide::Waiting(_) => {
-                                c.chord.guide = Guide::Up;
-                            }
+                            Guide::Up | Guide::Passed => c.chord.guide = Guide::Up,
                         }
                     }
 

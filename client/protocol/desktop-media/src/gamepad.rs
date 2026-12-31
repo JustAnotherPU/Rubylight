@@ -149,7 +149,7 @@ pub struct Gamepads {
     rumble_feel: nightjar_policy::rumble::RumbleFeel,
     /// How long Guide is held to open the stream menu; None: Guide always goes to the PC.
     guide_hold: Option<std::time::Duration>,
-    /// iPhone and iPad: a double press of the controller's home button is for the Home Screen, not
+    /// iPhone and iPad: a short press of the controller's home button is for the Home Screen, not
     /// the PC ([`Self::take_home_press`]). Only beside `guide_hold`, which tells it from a hold.
     guide_goes_home: bool,
     /// Split Screen routes the other side straight to its gamepads, outside the wheel.
@@ -1362,11 +1362,6 @@ impl Gamepads {
                                     pad.update_with(pad_settings, forced_ctype);
                                     send_state(pad, peers, mask, queue);
                                 }
-                                if matches!(held, Guide::Waiting(_)) && pad.raw_buttons == 0 {
-                                    pad.guide = Guide::Opened;
-                                    pad.home_pressed = true;
-                                    return None;
-                                }
                                 if pad.raw_buttons != 0 {
                                     // Guide joining held buttons is a chord (a quit combo with Guide): it goes through.
                                     pad.guide = Guide::Passed;
@@ -1380,8 +1375,8 @@ impl Gamepads {
                                 if guide_goes_home
                                     && i32::from(b.button) == SDL_GAMEPAD_BUTTON_GUIDE.0 =>
                             {
-                                pad.guide_bit = flag;
-                                pad.guide = Guide::Waiting(now);
+                                pad.guide = Guide::Up;
+                                pad.home_pressed = true;
                                 return None;
                             }
                             (false, Guide::Held(_)) => {
@@ -1400,9 +1395,7 @@ impl Gamepads {
                                 return None;
                             }
                             // Passed with a chord: released below like any button.
-                            (false, Guide::Up | Guide::Passed | Guide::Waiting(_)) => {
-                                pad.guide = Guide::Up;
-                            }
+                            (false, Guide::Up | Guide::Passed) => pad.guide = Guide::Up,
                         }
                     } else if b.down && matches!(pad.guide, Guide::Held(_)) {
                         // Another button while Guide is held: a chord for the PC (Steam's Guide chords), Guide first.
