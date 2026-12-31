@@ -1,5 +1,5 @@
 import hashlib
-import contextlib, http.server, importlib.util, io, json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile, threading, tomllib, unittest, zipfile
+import contextlib, http.server, io, json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile, threading, tomllib, unittest, zipfile
 from unittest import mock
 
 import yaml
@@ -1313,14 +1313,13 @@ class MirrorAndReleaseWorkflows(unittest.TestCase):
             self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", gate)
         run = dict(id=42, workflow_id=99, event='workflow_dispatch' if release_build else 'push',
                    head_branch='main', run_attempt=1, status='completed', path='.github/workflows/release-apple.yml',
-                   conclusion='failure', html_url='https://example.org/run',
-                   display_title='Apple packages for v8.0.3', head_commit=dict(message='fix: a thing'))
+                   conclusion='failure', html_url='https://example.org/run', head_commit=dict(message='fix: a thing'))
         mac = dict(id=7, name='desktop-macos-universal', conclusion='cancelled',
                    runner_name='', steps=[], labels=['macos-26'])
         ios = dict(mac, id=8, name='ios', labels=['xcode-27'])
         message = 'The job was not acquired by Runner of type hosted even after multiple attempts'
 
-        def replay(*jobs, annotation=message, stale=False, latest=42, busy=0, others=(), **changes):
+        def replay(*jobs, annotation=message, stale=False, latest=42, busy=0, **changes):
             event = dict(run, **changes)
             jobs = [*jobs, dict(name='desktop', conclusion='success')]
             responses = {
@@ -1329,11 +1328,6 @@ class MirrorAndReleaseWorkflows(unittest.TestCase):
                 'check-runs/7/annotations': [dict(message=annotation)],
                 'check-runs/8/annotations': [dict(message=annotation)],
                 'actions/runs/42/rerun-failed-jobs': {},
-                'actions/workflows/release-apple.yml/runs?per_page=100': dict(workflow_runs=[
-                    event, *(dict(id=number, display_title=title, status=status, html_url='') for number, title, status, _ in others)]),
-                **{f'actions/runs/{number}/jobs?per_page=100': dict(jobs=[
-                    dict(name='plan', status='completed', conclusion='success'), dict(name='mac', status=state, conclusion=result)])
-                   for number, _, _, (state, result) in others},
             }
 
             # The release's retry asks for the run first, and until it has ended.
@@ -1378,34 +1372,6 @@ class MirrorAndReleaseWorkflows(unittest.TestCase):
         self.assertEqual(replay(mac, dict(name='publish', conclusion='failure', runner_name='x', steps=[{}],
                                           labels=['ubuntu-latest'])), [])
 
-    def test_a_candidate_that_was_replaced_gets_no_other_try(self):
-        replay, mac, retry = self._apple_retry('client/.github/workflows/retry-apple-runner.yml', release_build=True, attempts=10)
-        ours = 'Apple packages for v8.3.1-rc.4'
-        busy, built, skipped = ('in_progress', None), ('completed', 'success'), ('completed', 'skipped')
-
-        def other(number, title, macs, status='in_progress', own=ours):
-            return replay(mac, display_title=own, others=[(number, title, status, macs)])
-
-        self.assertEqual(replay(mac, display_title=ours), retry)
-        # What came later and took Macs has replaced it, whether it still builds or not.
-        self.assertEqual(other(50, 'Apple packages for v8.3.1-rc.5', busy), [])
-        self.assertEqual(other(50, 'Apple packages for v8.3.1-rc.5', built, 'completed'), [])
-        self.assertEqual(other(50, 'Apple packages for v8.3.1', busy), [])
-        # One that waits for its tests has not.
-        self.assertEqual(other(50, 'Apple packages for v8.3.1-rc.5', skipped, 'completed'), retry)
-        self.assertEqual(other(50, 'Build the Apple packages of main', busy), retry)
-        # A full release from before may still build; an older candidate or a finished release is no matter.
-        self.assertEqual(other(30, 'Apple packages for v8.3.0', busy), [])
-        self.assertEqual(other(30, 'Apple packages for v8.3.0', built), retry)
-        self.assertEqual(other(30, 'Apple packages for v8.3.0', built, 'completed'), retry)
-        self.assertEqual(other(30, 'Apple packages for v8.3.1-rc.3', busy), retry)
-        # Nothing keeps a full release from its next try, nor does a job that only serves candidates.
-        for name in ('replace', 'candidate'):
-            helper = dict(name=name, conclusion='failure', runner_name='x', steps=[{}], labels=['ubuntu-latest'])
-            self.assertEqual(replay(mac, helper), retry, name)
-            self.assertEqual(replay(helper), [], name)
-        self.assertEqual(other(50, 'Apple packages for v8.3.2-rc.1', busy, own='Apple packages for v8.3.1'), retry)
-
     @unittest.skipUnless(os.name == 'posix' and shutil.which('bash'), 'runs the step with a stand-in for gh')
     def test_a_release_asks_for_its_own_retry_when_it_got_no_mac(self):
         # GitHub sends no workflow_run event for a run that was started with GITHUB_TOKEN, as release.yml
@@ -1431,7 +1397,7 @@ class MirrorAndReleaseWorkflows(unittest.TestCase):
                 gh = pathlib.Path(tmp) / 'gh'
                 gh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$(dirname "$0")/asked"\n', encoding='utf-8')
                 gh.chmod(0o755)
-                env = dict(os.environ, PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}", RESULTS=results, TAG='v8.3.1',
+                env = dict(os.environ, PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}", RESULTS=results,
                            GITHUB_REPOSITORY='example/nightjar', GITHUB_RUN_ID='42')
                 run = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', step['run']], env=env,
                                      capture_output=True, text=True, timeout=30)
@@ -1446,8 +1412,7 @@ class MirrorAndReleaseWorkflows(unittest.TestCase):
             command = asked(unwell)
             self.assertEqual(command[:3], ['workflow', 'run', 'retry-apple-runner.yml'], unwell)
             given = dict(value.split('=') for flag, value in zip(command, command[1:]) if flag == '-f')
-            self.assertEqual(given, dict(run='42', tag='v8.3.1'))
-            self.assertEqual(set(given), set(triggers['workflow_dispatch']['inputs']))
+            self.assertEqual(given, dict.fromkeys(triggers['workflow_dispatch']['inputs'], '42'))
         for well in ('success success success', 'skipped success success', 'skipped skipped skipped'):
             self.assertIsNone(asked(well), well)
 
@@ -2220,36 +2185,36 @@ else ostree --repo="$repo" summary -u "${sign[@]}"; fi
         self.assertIn('flags+=(--notes-file candidate.md)', candidate)
         self.assertLess(publish.index('gh release download --pattern nightjar-source.json'), publish.index('gh release create'))
 
-    def test_candidates_get_apple_packages_without_holding_up_a_release(self):
+    @unittest.skipUnless(os.name == 'posix' and shutil.which('bash') and shutil.which('jq'), 'runs the step with a stand-in for gh')
+    def test_candidates_get_apple_packages_beside_a_release(self):
         apple = yaml.safe_load((ci.ROOT / 'client/.github/workflows/release-apple.yml').read_text(encoding='utf-8'))
-        retry = yaml.safe_load((ci.ROOT / 'client/.github/workflows/retry-apple-runner.yml').read_text(encoding='utf-8'))
-        spec = importlib.util.spec_from_file_location('apple_release', ci.ROOT / 'client/scripts/apple_release.py')
-        script = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(script)
-        jobs = apple['jobs']
-        # The script and the retry find runs by these names.
-        self.assertIn(f"format('{script.RUNS['release-apple.yml']} for {{0}}', inputs.tag || 'the latest release')", apple['run-name'])
-        self.assertIn(f"format('{script.RUNS['release-apple.yml']} after ", apple['run-name'])
-        self.assertIn("inputs.build_only && 'Build ", apple['run-name'])
-        self.assertTrue(retry['run-name'].startswith(f"{script.RUNS['retry-apple-runner.yml']} ${{{{ inputs.tag"))
-        self.assertEqual(jobs['retry']['steps'][0]['env']['TAG'], '${{ inputs.tag }}')
-        self.assertEqual(set(script.packages('')), {name for name, job in jobs.items() if re.match('macos|xcode', job['runs-on'])})
-        # No build waits for the older ones to be cancelled, so a failure there costs a release nothing.
-        for name, job in jobs.items():
-            if name not in ('replace', 'candidate'):
-                needs = job.get('needs', [])
-                self.assertFalse({'replace', 'candidate'} & set([needs] if isinstance(needs, str) else needs), name)
-        # The next candidate starts once this run needs no Mac any more, and a candidate's run starts none.
-        self.assertTrue({'mac', 'ios', 'tvos', 'publish'} <= set(jobs['candidate']['needs']))
-        self.assertIn("!contains(inputs.tag, '-')", jobs['candidate']['if'])
-        self.assertIn('!cancelled()', jobs['candidate']['if'])
-        self.assertEqual(jobs['plan']['permissions'], {'contents': 'write', 'actions': 'read'})
-        for name in ('replace', 'candidate'):
-            self.assertEqual(jobs[name]['permissions'], {'contents': 'read', 'actions': 'write'})
-            self.assertNotIn('secrets.', str(jobs[name]))
-        # A run that publishes must not be cancelled by GitHub either.
+        script = (ci.ROOT / 'client/scripts/apple_release.py').read_text(encoding='utf-8')
+        # The script finds a candidate's earlier runs by this name.
+        self.assertIn("format('Apple packages for {0}', inputs.tag)", apple['run-name'])
+        self.assertIn('f"Apple packages for {tag}"', script)
+        # One candidate at a time, the newest waits, and nothing is cancelled while it builds or publishes.
+        self.assertIn("contains(inputs.tag, '-rc.') && 'candidate' || inputs.tag", apple['concurrency']['group'])
         self.assertIs(apple['concurrency']['cancel-in-progress'], False)
-        self.assertIs(jobs['publish']['concurrency']['cancel-in-progress'], False)
+        self.assertEqual(apple['jobs']['plan']['permissions'], {'contents': 'write', 'actions': 'read'})
+        # Each Mac test that ends starts the newest candidate's run, and no release waits for that.
+        job = apple['jobs']['candidate']
+        self.assertEqual(job['if'], "github.event_name == 'repository_dispatch'")
+        self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'write'})
+        for name, other in apple['jobs'].items():
+            self.assertNotIn('candidate', other.get('needs', []), name)
+
+        def started(*tags):
+            with tempfile.TemporaryDirectory() as tmp:
+                gh = pathlib.Path(tmp) / 'gh'
+                gh.write_text('#!/bin/bash\nif [ "$1" = release ]; then echo "$RELEASES" | jq -r "${@: -1}"; else echo "$@"; fi\n', encoding='utf-8')
+                gh.chmod(0o755)
+                env = dict(os.environ, PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}", RELEASES=json.dumps([dict(tagName=tag) for tag in tags]))
+                return subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', job['steps'][0]['run']], env=env,
+                                      capture_output=True, text=True, timeout=30, check=True).stdout.strip()
+
+        self.assertEqual(started('v8.3.1-rc.9', 'v8.3.1-rc.4', 'v8.3.0'),
+                         'workflow run release-apple.yml --ref main -f tag=v8.3.1-rc.9 -f wait_for_tests=true')
+        self.assertEqual(started('v8.3.0', 'v8.2.1'), '')
 
     def test_main_takes_over_what_a_branch_already_tested(self):
         for name in ('android', 'ios', 'macos', 'webos', 'windows'):
