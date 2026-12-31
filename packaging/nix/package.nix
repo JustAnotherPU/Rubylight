@@ -5,6 +5,7 @@
   rustPlatform,
   callPackage,
   autoPatchelfHook,
+  getent,
   git,
   glslang,
   jq,
@@ -106,6 +107,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
     cp -r root/usr/. $out/
     substituteInPlace $out/lib/systemd/user/rubylight.service $out/share/applications/*.desktop \
       --replace-quiet /usr/ $out/
+    substituteInPlace $out/lib/udev/rules.d/*-rubylight-early-*.rules \
+      --replace-fail /usr/bin/getent ${getent}/bin/getent
     substituteInPlace $out/share/vulkan/implicit_layer.d/VkLayer_rubylight_limiter.json \
       --replace-quiet '"librubylight' "\"$out/lib/librubylight"
     runHook postInstall

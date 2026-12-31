@@ -1,7 +1,7 @@
 //! Controllers of private games before anybody signs in at the PC.
 //!
 //! logind gives devices to whoever sits at the PC, so a host without a sign-in has none. The
-//! package brings an empty group instead (`packaging/linux/60-rubylight-early-input.rules`). Only
+//! package brings an empty group instead (`packaging/linux/45-rubylight-early-input.rules`). Only
 //! an administrator can add this user to it, and only then does such a host make controllers.
 //! Keyboards, mice and touch stay with Gamescope's own input either way.
 use super::{boot, session::uid};
@@ -29,14 +29,58 @@ fn group() -> Option<u32> {
     }
 }
 
-/// Whether this process has the group: it counts from the sign-in or start after joining.
-fn joined(group: u32) -> bool {
+/// This process's groups. A new one counts from the sign-in or start after joining.
+fn groups() -> Vec<u32> {
     let mut groups = vec![0 as libc::gid_t; 64 * 1024];
     // SAFETY: the list is live and has the length given.
     let count = unsafe { libc::getgroups(groups.len() as _, groups.as_mut_ptr()) };
-    usize::try_from(count).is_ok_and(|count| groups[..count].contains(&group))
-        // SAFETY: the call has no arguments and cannot fail.
-        || unsafe { libc::getegid() } == group
+    groups.truncate(usize::try_from(count).unwrap_or(0));
+    // SAFETY: the call has no arguments and cannot fail.
+    groups.push(unsafe { libc::getegid() });
+    groups
+}
+
+/// Whether `path` opens for one of `groups`, whoever sits at the PC. Opening it says nothing
+/// while this user does: logind then gives them access of their own, which ends with the sign-in.
+fn opens_for(path: &str, groups: &[u32]) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    let mut list = [0; 4096];
+    let list = rustix::fs::getxattr(path, "system.posix_acl_access", &mut list[..])
+        .map_or(&[][..], |length| &list[..length]);
+    granted(meta.mode(), meta.gid(), list, groups)
+}
+/// `list` is the file's access list as the kernel stores it: a version, then a tag, the rights
+/// and an id for each entry. With one, `mode` shows its limit in place of the group's rights.
+fn granted(mode: u32, owner: u32, list: &[u8], groups: &[u32]) -> bool {
+    const BOTH: u32 = 0o6;
+    let entries: Vec<(u16, u32, u32)> = list
+        .get(4..)
+        .unwrap_or_default()
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&[a, b, c, d, id @ ..]: &[u8; 8]| {
+            let rights = u16::from_le_bytes([c, d]);
+            (
+                u16::from_le_bytes([a, b]),
+                rights.into(),
+                u32::from_le_bytes(id),
+            )
+        })
+        .collect();
+    let limit = mode >> 3;
+    let allows = |rights: u32| rights & limit & BOTH == BOTH;
+    mode & BOTH == BOTH
+        || entries.is_empty() && groups.contains(&owner) && allows(limit)
+        || entries.iter().any(|&(tag, rights, id)| match tag {
+            // The file's own group, and another one by its number.
+            0x04 => groups.contains(&owner) && allows(rights),
+            0x08 => groups.contains(&id) && allows(rights),
+            _ => false,
+        })
 }
 
 /// Whether the system lists `user` in the group, which a running process doesn't notice.
@@ -56,7 +100,8 @@ fn listed(user: &str, group: u32) -> bool {
 /// Whether this host runs without a sign-in and its user was let in.
 pub(super) fn allowed() -> bool {
     static JOINED: OnceLock<bool> = OnceLock::new();
-    boot::private_only() && *JOINED.get_or_init(|| group().is_some_and(joined))
+    boot::private_only()
+        && *JOINED.get_or_init(|| group().is_some_and(|group| groups().contains(&group)))
 }
 
 /// The path a virtual controller names. The package's rules give one of a host without a sign-in
@@ -77,11 +122,11 @@ pub(super) fn state(user: &str) -> &'static str {
     let Some(group) = group() else {
         return "package";
     };
-    // SAFETY: the paths are terminated.
-    let open = [c"/dev/uinput", c"/dev/uhid"]
+    let groups = groups();
+    let open = ["/dev/uinput", "/dev/uhid"]
         .iter()
-        .all(|path| unsafe { libc::access(path.as_ptr(), libc::R_OK | libc::W_OK) } == 0);
-    state_of(listed(user, group), joined(group), open)
+        .all(|path| opens_for(path, &groups));
+    state_of(listed(user, group), groups.contains(&group), open)
 }
 fn state_of(listed: bool, joined: bool, open: bool) -> &'static str {
     match (listed, joined, open) {
@@ -106,7 +151,6 @@ pub(super) fn join(user: &str) -> String {
 #[test]
 fn the_console_names_the_first_thing_that_is_missing() {
     assert_eq!(state_of(false, false, false), "group");
-    // At the PC logind's access hides that the group is still missing.
     assert_eq!(state_of(false, false, true), "group");
     assert_eq!(state_of(true, false, true), "restart");
     assert_eq!(state_of(true, true, false), "devices");
@@ -116,6 +160,45 @@ fn the_console_names_the_first_thing_that_is_missing() {
         join("a b';reboot"),
         r"sudo usermod -aG rubylight-input 'a b'\'';reboot'"
     );
+}
+
+#[test]
+fn access_from_signing_in_does_not_count_before_sign_in() {
+    let list = |entries: &[(u16, u16, u32)]| {
+        let mut list = 2u32.to_le_bytes().to_vec();
+        for (tag, rights, id) in entries {
+            list.extend(tag.to_le_bytes());
+            list.extend(rights.to_le_bytes());
+            list.extend(id.to_le_bytes());
+        }
+        list
+    };
+    let none = u32::MAX;
+    // The user at the PC, with what the file's group gets, and the limit `mode` then shows.
+    let seat = |group| {
+        list(&[
+            (1, 6, none),
+            (2, 6, 1000),
+            (4, group, none),
+            (0x10, 6, none),
+            (0x20, 0, none),
+        ])
+    };
+    const OURS: u32 = 970;
+    const INPUT: u32 = 995;
+    let mine = [1000, OURS];
+    assert!(granted(0o660, OURS, &[], &mine));
+    assert!(granted(0o660, OURS, &seat(6), &mine));
+    // A rule of the player's own gives it to a group they aren't in, or none does.
+    assert!(!granted(0o660, INPUT, &seat(6), &mine));
+    assert!(!granted(0o660, 0, &seat(0), &[0, 1000, OURS]));
+    assert!(!granted(0o600, OURS, &[], &mine));
+    // Another group of theirs opens it as well, and so does an entry for one.
+    assert!(granted(0o660, INPUT, &seat(6), &[1000, OURS, INPUT]));
+    let entry = list(&[(4, 0, none), (8, 6, OURS), (0x10, 6, none)]);
+    assert!(granted(0o660, 0, &entry, &mine));
+    assert!(!granted(0o640, 0, &entry, &mine));
+    assert!(granted(0o666, 0, &[], &mine));
 }
 
 #[test]
@@ -136,7 +219,7 @@ fn the_packages_rules_know_the_controllers_of_a_host_without_a_sign_in() {
     }
     let group = GROUP.to_str().unwrap();
     assert!(file("sysusers.conf").contains(&format!("\ng {group} -\n")));
-    for rules in [rules, file("60-rubylight-early-input.rules")] {
+    for rules in [rules, file("45-rubylight-early-input.rules")] {
         assert!(rules.contains(&format!("GROUP=\"{group}\", MODE=\"0660\"")));
     }
 }

@@ -71,7 +71,8 @@ module:
         desktop.succeed("stat -c '%G %a' /dev/rubylight-vdisplay | grep -x 'rubylight 660'")
 
     with subtest("the seat's user may create controllers, without the group"):
-        desktop.succeed("stat -c %G /dev/uinput | grep -x rubylight-input")
+        # Nobody is in it, so the devices stay as the system has them.
+        desktop.succeed("stat -c %G /dev/uinput /dev/uhid | sort -u | grep -x root")
         desktop.succeed("getent group rubylight-input | grep -x 'rubylight-input:x:[0-9]*:'")
         desktop.succeed("runuser -u player -- test -w /dev/uinput -a -w /dev/uhid")
 
@@ -79,6 +80,7 @@ module:
         headless.wait_until_succeeds("systemctl --user -M player@ is-active rubylight.service", timeout=120)
         headless.wait_until_succeeds(f"{console} | grep -q '<html'", timeout=60)
         headless.succeed("runuser -u player -- test -w /dev/uinput -a -w /dev/uhid")
+        headless.succeed("stat -c '%G %a' /dev/uinput /dev/uhid | sort -u | grep -x 'rubylight-input 660'")
         headless.fail("runuser -u other -- test -w /dev/uinput")
         # Steam and Gamescope are found the way the user's own terminal finds them.
         headless.succeed("tr '\\0' '\\n' < /proc/$(pgrep -xo butterpollo)/environ | grep ^PATH= | grep -q /run/current-system/sw/bin")

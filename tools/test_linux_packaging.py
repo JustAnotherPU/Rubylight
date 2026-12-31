@@ -59,17 +59,33 @@ class LinuxPackaging(unittest.TestCase):
         # Nobody is a member from the start, and the ordinary rule works without the group.
         self.assertNotRegex((ROOT / 'sysusers.conf').read_text(encoding='utf-8'), r'(?m)^m ')
         self.assertNotIn(group[1], (ROOT / '60-rubylight-input.rules').read_text(encoding='utf-8'))
-        for name in ('60-rubylight-early-input', '71-rubylight-early-controllers'):
+        for name in ('45-rubylight-early-input', '71-rubylight-early-controllers'):
             self.assertIn(name, stage)
             rules = (ROOT / f'{name}.rules').read_text(encoding='utf-8')
             for line in rules.splitlines():
                 if 'MODE=' in line:
                     self.assertIn(f'GROUP="{group[1]}", MODE="0660"', line)
+                    # On a PC that doesn't use this, the devices stay as they are. Only the host
+                    # makes the early ones. udev applies a static node's line without its conditions.
+                    if 'RUBYLIGHT_EARLY' not in line:
+                        members = f'PROGRAM=="/usr/bin/getent group {group[1]}", RESULT=="{group[1]}:*:*:?*", '
+                        self.assertIn(members + 'GROUP=', line)
+                    self.assertNotIn('static_node=', line)
+            if udevadm := shutil.which('udevadm'):
+                verify = subprocess.run([udevadm, 'verify', '--no-style', '--resolve-names=never', str(ROOT / f'{name}.rules')], capture_output=True, text=True)
+                # Older systems have no such command.
+                self.assertTrue(verify.returncode == 0 or 'verify' in verify.stderr.split('.rules')[0], verify.stderr)
+        # Programs that open the devices for a group of their own come from 50 on.
+        self.assertEqual([path.name for path in ROOT.glob('*early-input.rules')], ['45-rubylight-early-input.rules'])
 
     def test_nix_builds_the_pinned_pyrowave(self):
         pinned = re.search(r'^PINNED_COMMIT=(\w+)$', (ROOT.parent.parent / 'rust/tools/build_pyrowave.sh').read_text(encoding='utf-8'), re.MULTILINE)
         nix = (ROOT.parent / 'nix/pyrowave.nix').read_text(encoding='utf-8')
         self.assertIn(f'commit = "{pinned[1]}";', nix, 'update the commit and the hashes in packaging/nix/pyrowave.nix')
+
+    def test_nix_runs_its_own_getent_in_the_rules(self):
+        package = (ROOT.parent / 'nix/package.nix').read_text(encoding='utf-8')
+        self.assertIn('--replace-fail /usr/bin/getent ${getent}/bin/getent', package)
 
     def test_rpm_recommends_setcap_and_libpsx_across_fedora_and_opensuse(self):
         script = ROOT / 'package.sh'
