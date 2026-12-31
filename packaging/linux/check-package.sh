@@ -69,6 +69,9 @@ done
 [[ $page == *'<html'* ]] || { tail -n 40 /tmp/host.log; echo "error: the console did not answer" >&2; exit 1; }
 kill %1
 wait %1 || true
+# Without the package, its group doesn't keep a device it had. A container has none of its own.
+[[ -e /dev/uinput ]] || install -m660 -g rubylight-input /dev/null /dev/uinput
 "${remove[@]}"
+[[ $(stat -c %G /dev/uinput) != rubylight-input ]]
 [[ ! -e /usr/lib/rubylight && ! -e /usr/bin/rubylight ]]
 echo "installed, started and removed on $(. /etc/os-release && echo "$PRETTY_NAME")"

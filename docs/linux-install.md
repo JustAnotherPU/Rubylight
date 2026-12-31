@@ -186,8 +186,8 @@ Then restart the PC. **Do this only on a PC of your own, for a user you trust.**
 A udev rule of your own or of another program that gives `/dev/uinput` or `/dev/uhid` to another group
 wins over this one. The console then says that Rubylight cannot open them.
 
-`sudo gpasswd -d "$USER" rubylight-input` and a restart take it back. The step needs the .deb, .rpm or
-Arch package.
+`sudo gpasswd -d "$USER" rubylight-input` and a restart take it back. Removing the package
+takes it back at once. The step needs the .deb, .rpm or Arch package.
 
 Turning the switch off, or `systemctl --user disable --now rubylight-boot.target`, leaves the current
 host running until you stop the service or log out. If no other service of yours needs lingering,

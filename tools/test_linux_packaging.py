@@ -5,6 +5,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent / 'packaging/linux'
@@ -77,6 +78,48 @@ class LinuxPackaging(unittest.TestCase):
                 self.assertTrue(verify.returncode == 0 or 'verify' in verify.stderr.split('.rules')[0], verify.stderr)
         # Programs that open the devices for a group of their own come from 50 on.
         self.assertEqual([path.name for path in ROOT.glob('*early-input.rules')], ['45-rubylight-early-input.rules'])
+
+    def test_removing_the_package_takes_the_devices_back_and_an_upgrade_never_does(self):
+        self.assertIn('  postremove: packaging/linux/postremove.sh\n', (ROOT / 'package.sh').read_text(encoding='utf-8'))
+        sh, bash = _posix_shell('sh'), _posix_shell('bash')
+        if not sh or not bash or os.name == 'nt':
+            self.skipTest('needs a POSIX shell')
+        reset = [
+            f'{command} /dev/{device}' if command.startswith('ch') else command.format(device)
+            for device in ('uinput', 'uhid')
+            for command in ('chown root:root', 'chmod 0600', 'udevadm control --reload', 'udevadm trigger --settle --action=add --name-match={}')
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            folder = pathlib.Path(folder)
+            log = folder / 'log'
+            for name in ('chown', 'chmod', 'udevadm', 'modprobe', 'setcap', 'systemd-sysusers', 'groupadd', 'stat'):
+                answer = 'echo "$GROUP_NOW"' if name == 'stat' else f'echo "{name} $*" >>"$LOG"'
+                (folder / name).write_text(f'#!/bin/sh\n{answer}\n', encoding='utf-8')
+                (folder / name).chmod(0o755)
+
+            def ran(command, group='rubylight-input'):
+                log.write_text('', encoding='utf-8')
+                environment = os.environ | {'PATH': f'{folder}:{os.environ["PATH"]}', 'LOG': str(log), 'GROUP_NOW': group}
+                subprocess.run(command, env=environment, check=True, capture_output=True, text=True)
+                return log.read_text(encoding='utf-8').splitlines()
+
+            script, debian = str(ROOT / 'postremove.sh'), str(ROOT.parent / 'debian/postrm')
+            arch = lambda hook, version: [bash, '-c', f'. "$0"; {hook} {version}', str(ROOT.parent / 'arch/rubylight.install')]
+            # dpkg, rpm's count of versions that stay, and pacman's version.
+            removes = [[sh, script, how] for how in ('remove', 'purge', '0', '8.4.0-1', '8.4.0beta.1-1')]
+            removes += [[sh, debian, how] for how in ('remove', 'purge')] + [arch('post_remove', '8.4.0-1')]
+            for command in removes:
+                self.assertEqual(ran(command), reset, command)
+                for other in ('root', 'input', ''):
+                    self.assertEqual(ran(command, other), [], (command, other))
+            stays = ('upgrade 8.5.0', 'failed-upgrade 8.3.0', 'abort-install', 'abort-upgrade 8.3.0', 'disappear', '1', '2', '')
+            for how in stays:
+                self.assertEqual(ran([sh, script, *how.split()]), [], how)
+                self.assertEqual(ran([sh, debian, *how.split()]), [], how)
+            upgrades = [arch(hook, '8.5.0-1 8.4.0-1') for hook in ('pre_upgrade', 'post_upgrade')]
+            upgrades += [[sh, str(ROOT / name)] for name in ('preinstall.sh', 'postinstall.sh')]
+            for command in upgrades:
+                self.assertFalse([line for line in ran(command) if line.startswith('ch')], command)
 
     def test_nix_builds_the_pinned_pyrowave(self):
         pinned = re.search(r'^PINNED_COMMIT=(\w+)$', (ROOT.parent.parent / 'rust/tools/build_pyrowave.sh').read_text(encoding='utf-8'), re.MULTILINE)

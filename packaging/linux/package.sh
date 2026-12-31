@@ -65,6 +65,7 @@ description: Game streaming host for Nightjar, Moonlight and web browsers
 scripts:
   preinstall: packaging/linux/preinstall.sh
   postinstall: packaging/linux/postinstall.sh
+  postremove: packaging/linux/postremove.sh
 overrides:
   deb:
     depends: ["libc6 (>= $glibc)", libdrm2, libgbm1, libgcc-s1, libopus0, "libpipewire-0.3-0t64 | libpipewire-0.3-0", libsqlite3-0, libstdc++6, libva2, libva-drm2, libvulkan1, libwayland-client0, libxkbcommon0, pipewire, systemd, udev, wireplumber, xdg-utils]
