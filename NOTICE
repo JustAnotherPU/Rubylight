@@ -1136,6 +1136,12 @@ commit df405b64 by Yundi339 and qiin2333 in Moonlight V+
 client/app/src/main/java/com/limelight/binding/video/MediaCodecCodecSelector.java
 (Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
 
+2026-12-31 — Nightjar captures the touchpad of a keyboard cover that also reports a
+touchscreen, after Yundi339's commit 10efaffc in Moonlight V+
+(https://github.com/qiin2333/moonlight-vplus/pull/1117, GPL-3.0):
+client/app/src/main/java/com/limelight/binding/input/capture/AndroidNativePointerCaptureProvider.java
+(Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
+
 2026-12-30 — Nightjar adapted the XRing HEVC options and fallback reported
 by KafuuChino657 in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/1062,
 qiin2333 and contributors, GPL-3.0). Under client/app/src/main/java/com/limelight/
