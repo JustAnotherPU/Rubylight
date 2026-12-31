@@ -134,7 +134,11 @@ fn client_in(key: Option<&str>, processes: &[Process]) -> Client {
 pub fn running_app() -> Option<u32> {
     let app = running_app_in(&key().ok()?)?;
     // The value outlives a Steam that crashed.
-    Some(if app == 0 || super::is_running() { app } else { 0 })
+    Some(if app == 0 || super::is_running() {
+        app
+    } else {
+        0
+    })
 }
 /// Whether the running Steam names a game that runs. Reads one value, so it may be asked often:
 /// the marks that [`game_runs`] looks at too are one for each game the user has.
