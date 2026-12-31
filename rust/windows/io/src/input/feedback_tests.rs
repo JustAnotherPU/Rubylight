@@ -279,3 +279,44 @@ fn stack_built_vhf_packets_match_wire_layout() {
 #[cfg(windows)]
 #[path = "feedback_tests/hardware.rs"]
 mod hardware;
+
+/// nightjar#535: a slot whose XInput pad didn't come or has left is the VHF driver's again, so
+/// what an earlier stream left there is really unplugged and the next pad finds it free.
+#[cfg(windows)]
+#[test]
+fn a_slot_goes_back_to_the_vhf_driver_after_a_failed_or_ended_xinput_pad() {
+    let mut mixed = Mixed {
+        vhf: Backend::Fake(fake::Driver::default()),
+        xinput: Backend::Fake(fake::Driver::default()),
+        slots: 0,
+    };
+    let calls = |backend: &mut Backend| {
+        let Backend::Fake(driver) = backend else {
+            unreachable!("a scripted driver")
+        };
+        std::mem::take(&mut driver.calls)
+    };
+    let Backend::Fake(xinput) = &mut mixed.xinput else {
+        unreachable!("a scripted driver")
+    };
+    xinput.plugs.push_back(Err(anyhow::anyhow!("no place")));
+    mixed.plug(2, XINPUT_X360).unwrap_err();
+    assert_eq!(calls(&mut mixed.xinput), ["plug 2"]);
+    mixed.unplug(2).unwrap();
+    assert_eq!(
+        calls(&mut mixed.vhf),
+        ["unplug 2"],
+        "the failed one never had it"
+    );
+
+    mixed.plug(2, XINPUT_X360).unwrap();
+    mixed.unplug(2).unwrap();
+    assert_eq!(calls(&mut mixed.xinput), ["plug 2", "unplug 2"]);
+    mixed.unplug(2).unwrap();
+    mixed
+        .plug(2, butterpollo_input_policy::input_policy::VHF_XBOX_SERIES)
+        .unwrap();
+    mixed.of(2).feedback(2).unwrap();
+    assert_eq!(calls(&mut mixed.vhf), ["unplug 2", "plug 2", "feedback 2"]);
+    assert!(calls(&mut mixed.xinput).is_empty());
+}

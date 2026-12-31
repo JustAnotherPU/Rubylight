@@ -43,6 +43,12 @@ impl PrivatePads {
         Self::ask(KEPT).is_ok()
     }
 
+    /// Whether one of the four places XInput has for such pads is free, over all streams and
+    /// background games.
+    pub fn place_free() -> bool {
+        super::xinput_pad::place_free()
+    }
+
     fn ask(kept: Duration) -> Result<(), Refusal> {
         static LAST: Mutex<Option<Answer>> = Mutex::new(None);
         let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);

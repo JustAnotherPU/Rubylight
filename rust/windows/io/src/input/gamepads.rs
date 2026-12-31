@@ -158,6 +158,9 @@ pub struct Gamepads {
     /// DualShock 4. They keep it until they leave, so no pad changes in the middle of a game
     /// because another one left.
     past_xinput: BTreeSet<u16>,
+    /// Which of these pads games can't see, and which got another pad for that.
+    #[cfg(windows)]
+    sight: super::unseen_pads::Sight,
     /// [`Gamepads::steam_at_arrival`] of the pads before, closed after the
     /// driver refused their handle: each controller's replayed arrival keeps
     /// its answer instead of asking again (#138).
@@ -310,6 +313,8 @@ impl Gamepads {
         if !self.past_xinput.is_empty() {
             self.tell_past_xinput();
         }
+        #[cfg(windows)]
+        self.sight.tell(&self.warnings);
     }
     pub(super) fn preserves_native_paddles(&self, id: u16) -> bool {
         self.decks.contains_key(&id)
@@ -423,6 +428,10 @@ impl Gamepads {
             xinput: Box::leak(Box::new(XinputPlayers::new())),
             xinput_players: BTreeMap::new(),
             past_xinput: BTreeSet::new(),
+            #[cfg(windows)]
+            sight: super::unseen_pads::Sight::new(
+                available & (1 << (butterpollo_input_policy::input_policy::XINPUT_X360 - 1)) != 0,
+            ),
             carried_steam: BTreeMap::new(),
             dualsenses: BTreeMap::new(),
             dualsense_failed: BTreeSet::new(),

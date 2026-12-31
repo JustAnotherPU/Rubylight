@@ -312,6 +312,9 @@ pub struct Policy {
     /// ([`crate::xinput_players`]): not when the type was chosen for this device or game
     /// ([`GAMEPAD_CHOSEN_KEY`]), and never in a co-op session, whose game reads only XInput.
     pub stand_in_past_xinput: bool,
+    /// Whether this stream's player asked for the XInput pad in place of an Xbox One or Series pad
+    /// that games can't see ([`crate::unseen_pads`]). [`Policy::resolve`] leaves it off.
+    pub xinput_instead: bool,
     /// Whether the stream's app starts through Steam (`steam::launched_through_steam`),
     /// whose games read a virtual Steam Controller through Steam Input. The host sets it from
     /// the launch; [`Policy::resolve`] leaves it off.
@@ -399,6 +402,7 @@ impl Policy {
             keybindings,
             guide_button_hotkey: crate::guide_hotkey::GuideHotkey::resolve(config),
             stand_in_past_xinput: !config.boolean(GAMEPAD_CHOSEN_KEY, false),
+            xinput_instead: false,
             steam_app: false,
             mice_left_out: false,
         })
