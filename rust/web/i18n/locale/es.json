@@ -5559,6 +5559,7 @@
 "This PC is already opening to guests.": "Este PC ya se está abriendo a invitados.",
 "This PC is busy starting or stopping another stream.": "Este PC está ocupado iniciando o deteniendo otra transmisión.",
 "This PC lets browsers play on its local network and Tailscale only.": "Este PC solo permite jugar en el navegador desde su red local y Tailscale.",
+"This PC listens on IPv6 only, so devices can’t reach it at its Tailscale address. Set IP protocol to IPv4 and IPv6, or clear Listen address.": "Este PC solo escucha por IPv6, así que los dispositivos no pueden acceder a él en su dirección de Tailscale. Pon Protocolo IP en «IPv4 e IPv6» o borra la Dirección de escucha.",
 "This PC offers no format this browser receives over WebRTC (this browser: {names}).": "Este PC no ofrece ningún formato que este navegador reciba por WebRTC (este navegador: {names}).",
 "This PC only": "Solo este PC",
 "This PC passed its streaming checks.": "Este PC superó las comprobaciones para transmitir.",

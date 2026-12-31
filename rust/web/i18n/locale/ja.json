@@ -5559,6 +5559,7 @@
 "This PC is already opening to guests.": "この PC はすでにゲストへの公開を準備中です。",
 "This PC is busy starting or stopping another stream.": "この PC は別のストリームの開始または停止を処理中です。",
 "This PC lets browsers play on its local network and Tailscale only.": "この PC でブラウザーからプレイできるのは、ローカルネットワークと Tailscale だけです。",
+"This PC listens on IPv6 only, so devices can’t reach it at its Tailscale address. Set IP protocol to IPv4 and IPv6, or clear Listen address.": "このPCはIPv6でのみ待ち受けているため、デバイスはTailscaleのアドレスから接続できません。「IP プロトコル」を「IPv4 と IPv6」にするか、「待ち受けアドレス」を空にしてください。",
 "This PC offers no format this browser receives over WebRTC (this browser: {names}).": "この PC には、このブラウザーが WebRTC で受信できる形式がありません（このブラウザー: {names}）。",
 "This PC only": "この PC のみ",
 "This PC passed its streaming checks.": "この PC は、ストリーミングの確認項目をすべて満たしています。",

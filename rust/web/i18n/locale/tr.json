@@ -5559,6 +5559,7 @@
 "This PC is already opening to guests.": "Bu bilgisayar zaten konuklara açılıyor.",
 "This PC is busy starting or stopping another stream.": "Bu bilgisayar başka bir yayını başlatmakla veya durdurmakla meşgul.",
 "This PC lets browsers play on its local network and Tailscale only.": "Bu bilgisayar, tarayıcıların yalnızca yerel ağında ve Tailscale’de oynamasına izin veriyor.",
+"This PC listens on IPv6 only, so devices can’t reach it at its Tailscale address. Set IP protocol to IPv4 and IPv6, or clear Listen address.": "Bu PC yalnızca IPv6 üzerinden dinliyor, bu yüzden cihazlar ona Tailscale adresinden ulaşamaz. IP protokolü ayarını “IPv4 ve IPv6” yapın veya Dinleme adresi alanını boşaltın.",
 "This PC offers no format this browser receives over WebRTC (this browser: {names}).": "Bu bilgisayar, bu tarayıcının WebRTC ile alabildiği bir biçim sunmuyor (bu tarayıcı: {names}).",
 "This PC only": "Yalnızca bu bilgisayar",
 "This PC passed its streaming checks.": "Bu bilgisayar yayın denetimlerini geçti.",

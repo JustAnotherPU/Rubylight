@@ -5559,6 +5559,7 @@
 "This PC is already opening to guests.": "此电脑正在向访客开放。",
 "This PC is busy starting or stopping another stream.": "此电脑正忙于启动或停止另一个串流。",
 "This PC lets browsers play on its local network and Tailscale only.": "此电脑仅允许浏览器在其本地网络和 Tailscale 中玩。",
+"This PC listens on IPv6 only, so devices can’t reach it at its Tailscale address. Set IP protocol to IPv4 and IPv6, or clear Listen address.": "这台电脑仅监听 IPv6，因此设备无法通过其 Tailscale 地址连接。请将“IP 协议”设为“IPv4 和 IPv6”，或清空“监听地址”。",
 "This PC offers no format this browser receives over WebRTC (this browser: {names}).": "此电脑没有此浏览器能通过 WebRTC 接收的格式（此浏览器：{names}）。",
 "This PC only": "仅此电脑",
 "This PC passed its streaming checks.": "此电脑已通过串流检查。",

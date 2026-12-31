@@ -5559,6 +5559,7 @@
 "This PC is already opening to guests.": "이 PC를 이미 게스트에게 공개하는 중입니다.",
 "This PC is busy starting or stopping another stream.": "이 PC가 다른 스트림을 시작하거나 중지하는 중입니다.",
 "This PC lets browsers play on its local network and Tailscale only.": "이 PC는 로컬 네트워크와 Tailscale의 브라우저에서만 플레이할 수 있게 합니다.",
+"This PC listens on IPv6 only, so devices can’t reach it at its Tailscale address. Set IP protocol to IPv4 and IPv6, or clear Listen address.": "이 PC는 IPv6에서만 수신하므로 기기가 Tailscale 주소로 연결할 수 없습니다. IP 프로토콜을 ‘IPv4 및 IPv6’로 설정하거나 수신 주소를 비우세요.",
 "This PC offers no format this browser receives over WebRTC (this browser: {names}).": "이 PC가 이 브라우저에서 WebRTC로 받을 수 있는 형식을 제공하지 않습니다(이 브라우저: {names}).",
 "This PC only": "이 PC만",
 "This PC passed its streaming checks.": "이 PC가 스트리밍 확인을 모두 통과했습니다.",

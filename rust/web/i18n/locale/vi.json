@@ -5559,6 +5559,7 @@
 "This PC is already opening to guests.": "PC này đang mở cho khách.",
 "This PC is busy starting or stopping another stream.": "PC này đang bận bắt đầu hoặc dừng một stream khác.",
 "This PC lets browsers play on its local network and Tailscale only.": "PC này chỉ cho trình duyệt chơi trong mạng cục bộ và Tailscale.",
+"This PC listens on IPv6 only, so devices can’t reach it at its Tailscale address. Set IP protocol to IPv4 and IPv6, or clear Listen address.": "PC này chỉ lắng nghe qua IPv6 nên thiết bị không thể kết nối tới địa chỉ Tailscale của nó. Đặt Giao thức IP thành “IPv4 và IPv6” hoặc xóa Địa chỉ lắng nghe.",
 "This PC offers no format this browser receives over WebRTC (this browser: {names}).": "PC này không có định dạng nào mà trình duyệt này nhận được qua WebRTC (trình duyệt này: {names}).",
 "This PC only": "Chỉ PC này",
 "This PC passed its streaming checks.": "PC này đã đạt mọi mục kiểm tra cho stream.",

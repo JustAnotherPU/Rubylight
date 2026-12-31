@@ -5559,6 +5559,7 @@
 "This PC is already opening to guests.": "Этот ПК уже открывается для гостей.",
 "This PC is busy starting or stopping another stream.": "Этот ПК занят запуском или остановкой другой трансляции.",
 "This PC lets browsers play on its local network and Tailscale only.": "Этот ПК разрешает играть в браузере только в локальной сети и Tailscale.",
+"This PC listens on IPv6 only, so devices can’t reach it at its Tailscale address. Set IP protocol to IPv4 and IPv6, or clear Listen address.": "Этот ПК принимает подключения только по IPv6, поэтому устройства не могут подключиться к нему по адресу Tailscale. Выберите для «Протокол IP» значение «IPv4 и IPv6» или очистите «Адрес прослушивания».",
 "This PC offers no format this browser receives over WebRTC (this browser: {names}).": "У этого ПК нет формата, который этот браузер принимает через WebRTC (браузер: {names}).",
 "This PC only": "Только этот ПК",
 "This PC passed its streaming checks.": "Этот ПК прошёл все проверки для трансляции.",
