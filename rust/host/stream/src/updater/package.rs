@@ -7,14 +7,10 @@
 //!
 //! SteamOS takes no packages. There the Arch package is unpacked into the home folder, and its
 //! `rubylight-home` (packaging/linux/rubylight-home.sh) replaces the copy without root.
-use super::{
-    Installer, client, failed, installer, release_list, remove_download, report_failed_install,
-    verify,
-};
+use super::{Installer, client, follow, installer, release::tagged_release, verify};
 use crate::state::Shared;
 use anyhow::{Context, Result, bail, ensure};
 use butterpollo_session::version::newer;
-use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
@@ -22,7 +18,6 @@ use std::{
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc,
     time::{Duration, Instant},
 };
 
@@ -134,52 +129,15 @@ pub(super) fn start(h: &Shared, package: &Path, version: &str, _install_now: boo
             }
             format!("pkexec is missing. Install polkit, or update with: {INSTALL_COMMAND}")
         })?;
-    let (h, version) = (h.clone(), version.to_owned());
-    let download = package.parent().map(Path::to_path_buf);
-    std::thread::spawn(move || {
-        let (sender, result) = mpsc::channel();
-        std::thread::spawn(move || sender.send(child.wait_with_output()));
-        // Longer than `rubylight-update` can take. If it hangs, the next attempt is still possible.
-        let result = result.recv_timeout(Duration::from_secs(40 * 60));
-        if let Some(download) = &download {
-            remove_download(download);
-        }
-        let error = match result {
-            Ok(Ok(done)) if done.status.success() => {
-                installed(&h, &version);
-                return;
-            }
-            Ok(Ok(done)) => refusal(done.status.code(), &String::from_utf8_lossy(&done.stderr)),
-            Ok(Err(error)) => error.into(),
-            Err(_) => refusal(None, ""),
-        };
-        let reason = format!("{error:#}");
-        // Kept, so that no automatic update tries this release again after a restart.
-        record(
-            &h,
-            json!({"version": version, "phase": "failed", "error": reason}),
-        );
-        failed(&mut h.updates.lock().unwrap(), error);
-        report_failed_install(&h, Some(reason));
+    // Longer than `rubylight-update` can take.
+    let limit = Duration::from_secs(40 * 60);
+    follow(h, child, package, version, limit, refusal, || {
+        // The new version may bring a new unit, which decides how systemd starts it.
+        let _ = Command::new("systemctl")
+            .args(["--user", "daemon-reload"])
+            .status();
     });
     Ok(())
-}
-
-fn record(h: &Shared, outcome: serde_json::Value) {
-    if let Err(error) =
-        butterpollo_session::state::write_json(&h.directory.join("update-result.json"), &outcome)
-    {
-        tracing::warn!("the update's record could not be saved: {error:#}");
-    }
-}
-
-fn installed(h: &Shared, version: &str) {
-    record(h, json!({"version": version, "phase": "installed"}));
-    // The new version may bring a new unit, which decides how systemd starts it.
-    let _ = Command::new("systemctl")
-        .args(["--user", "daemon-reload"])
-        .status();
-    h.request_stop("update_installed", true);
 }
 
 /// What `rubylight-update` or pkexec said before it gave up. pkexec's own codes are 126 for a
@@ -263,14 +221,9 @@ pub fn install_as_root(version: &str) -> Result<()> {
     result
 }
 
-/// The package of the release `version` as GitHub lists it.
+/// The package of the release `version` as GitHub names it.
 async fn published(version: &str) -> Result<Installer> {
-    let releases = release_list(&client(Duration::from_secs(35))?).await?;
-    let release = releases
-        .iter()
-        .find(|release| release["tag_name"] == version && release["draft"] != true)
-        .context("GitHub lists no such release")?;
-    installer(release)
+    installer(&tagged_release(&client(Duration::from_secs(35))?, version).await?)
 }
 
 /// Reads the package and checks it. From then on only this program can change it.
@@ -319,6 +272,7 @@ fn run_package_manager(format: Format, package: &Path, lock: File) -> Result<()>
 mod tests {
     use super::*;
     use crate::updater::release::named_installer;
+    use serde_json::json;
 
     #[test]
     fn a_release_offers_each_distribution_its_own_package() {

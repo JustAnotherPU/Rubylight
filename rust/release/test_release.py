@@ -2300,7 +2300,7 @@ if (Test-Path -LiteralPath (Join-Path $Locks 'PRIORITY')) { 'left' } else { 'gon
 """
 
 
-@unittest.skipUnless(shutil.which('pwsh'), 'PowerShell 7')
+@unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'PowerShell 7 on Windows, whose processes the locks ask for')
 class CheckStreams(unittest.TestCase):
     """check.ps1's per-stream locks, quiet-CPU budget, retry and hang exit (check_streams.ps1)."""
 
