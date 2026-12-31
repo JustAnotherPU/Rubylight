@@ -2,6 +2,7 @@
 
 use butterpollo_session::input_dispatch::Key;
 use objc2_core_graphics::CGEventFlags;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // Apple Carbon/HIToolbox virtual key codes (`Events.h`).
 pub(crate) const KVK_ANSI_A: u16 = 0x00;
@@ -162,6 +163,36 @@ impl ModifierKey {
             KVK_CAPS_LOCK => Self::CapsLock,
             _ => return None,
         })
+    }
+}
+
+/// Whether the Mac's keyboard layout has its own key beside the 1 at [`KVK_ISO_SECTION`].
+static ISO_LAYOUT: AtomicBool = AtomicBool::new(false);
+
+/// Takes what [`KVK_ANSI_GRAVE`] and [`KVK_ISO_SECTION`] type in the layout in use, as Unicode
+/// numbers (`60 94` for German).
+pub(crate) fn layout_told(keys: &str) {
+    let mut typed = keys.split_whitespace().map(|key| key.parse().ok());
+    if let (Some(Some(grave)), Some(Some(section))) = (typed.next(), typed.next()) {
+        ISO_LAYOUT.store(iso_layout(grave, section), Ordering::Release);
+    }
+}
+
+/// Most layouts of Europe are made for a keyboard with a key beside the left Shift. On a Mac that
+/// one is [`KVK_ANSI_GRAVE`], and the key beside the 1 is [`KVK_ISO_SECTION`]: `<` and `^` in
+/// German. A layout from an American keyboard has the key beside the 1 at [`KVK_ANSI_GRAVE`], and
+/// Apple's `§` or nothing at the other.
+fn iso_layout(grave: u32, section: u32) -> bool {
+    let [grave, section] = [grave, section].map(|key| char::from_u32(key).unwrap_or('\0'));
+    grave == '<' || (grave != '`' && !matches!(section, '\0' | '§' | '¤'))
+}
+
+/// The two keys where the Mac's layout has them.
+pub(crate) fn in_layout(keycode: u16) -> u16 {
+    match keycode {
+        KVK_ANSI_GRAVE if ISO_LAYOUT.load(Ordering::Acquire) => KVK_ISO_SECTION,
+        KVK_ISO_SECTION if ISO_LAYOUT.load(Ordering::Acquire) => KVK_ANSI_GRAVE,
+        _ => keycode,
     }
 }
 
