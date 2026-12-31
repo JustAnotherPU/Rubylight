@@ -178,6 +178,62 @@ test('a rumble lasts until the host changes it, the pad goes or the stream ends'
   second.played.length = 0;
   pass(t, 2000);
   assert.deepEqual(second.played, []);
+
+  // Out of the game it stops at once, and nothing the host says starts it.
+  say(0, 0.5);
+  first.stopped = 0;
+  first.played.length = 0;
+  gamepad.pauseRumble(true);
+  assert.equal(first.stopped, 1);
+  say(1, 0.75);
+  pass(t, 3000);
+  assert.deepEqual([first.played, second.played], [[], []]);
+  // Back in it the current one goes on, and one that ended meanwhile does not.
+  say(0, 0);
+  gamepad.pauseRumble(false);
+  assert.deepEqual([first.played, second.played.map(([strong]) => strong)], [[], [0.75]]);
+  pass(t, 2000);
+  assert.ok(second.played.length > 2);
+
+  // A hidden tab lists no pads, also for a moment after the return. The newest level counts, and no timer runs.
+  const listed = pads.splice(0);
+  gamepad.pauseRumble(true);
+  say(1, 0.5);
+  say(1, 0.25);
+  second.played.length = 0;
+  let timers = 0;
+  const { setTimeout: mocked } = globalThis;
+  globalThis.setTimeout = (...args) => (timers++, mocked(...args));
+  pass(t, 60_000);
+  globalThis.setTimeout = mocked;
+  assert.equal(timers, 0);
+  gamepad.pauseRumble(false);
+  pads.push(...listed);
+  pass(t, 1000);
+  assert.ok(second.played.length > 0);
+  assert.ok(second.played.every(([strong]) => strong === 0.25));
+
+  // A pad that stays away is forgotten.
+  pads.length = 0;
+  pass(t, 1000);
+  pads.push(...listed);
+  second.played.length = 0;
+  pass(t, 3000);
+  assert.deepEqual(second.played, []);
+  gamepad.stopRumble();
+});
+
+test('both pages keep the pads still in the menu, behind another window and in a hidden tab', () => {
+  for (const [file, when] of [['play/Play.svelte', 'menu || isPlayGamepadPaused'], ['guest/Guest.svelte', 'isGuestGamepadPaused']]) {
+    const page = readFileSync(new URL(`./src/${file}`, import.meta.url), 'utf8');
+    assert.ok(page.includes(`pauseRumble(${when}(document.hidden, windowFocused))`), file);
+    // Whatever changes the focus says so before anything else.
+    const changes = page.match(/^ +windowFocused = .*;\n.*$/gm);
+    assert.equal(changes.length, 4, file);
+    for (const change of changes) assert.match(change, /syncRumble\(\);$/, file);
+  }
+  const player = readFileSync(new URL('./src/play/Play.svelte', import.meta.url), 'utf8');
+  assert.match(player, /\$effect\(\(\) => \{\s*void menu;\s*syncRumble\(\);/);
 });
 
 test('the Stream page offers full screen only where the browser has it', () => {

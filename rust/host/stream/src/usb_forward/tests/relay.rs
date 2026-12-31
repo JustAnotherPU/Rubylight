@@ -178,7 +178,7 @@ async fn turning_usb_forwarding_off_detaches_every_device_now() {
         served,
     } = attached().await;
     // Another client's device still waits for its tunnel.
-    forwarding.on_message("other", &client(true), true, 4, request(1, BUSID));
+    forwarding.on_message("other", &client(true), 2, rules(4), request(1, BUSID));
     token(&forwarding.take("other", Instant::now()));
     assert_eq!(forwarding.disable(), 2);
     tokio::time::timeout(Duration::from_secs(5), served)
@@ -311,7 +311,7 @@ async fn a_client_serving_another_device_is_refused() {
     let (tunnel, mut client) = tokio::io::duplex(1 << 16);
     let served = tokio::spawn({
         let forwarding = forwarding.clone();
-        async move { forwarding.serve(opened, tunnel).await }
+        async move { forwarding.serve(opened, tunnel, |_| ()).await }
     });
     serve_import(&mut client, 0x046d).await;
     tokio::time::timeout(Duration::from_secs(5), served)
@@ -430,9 +430,9 @@ async fn a_failed_attach_after_the_import_stops_the_driver() {
     let (tunnel, mut client) = tokio::io::duplex(1 << 16);
     let served = tokio::spawn({
         let forwarding = forwarding.clone();
-        async move { forwarding.serve(opened, tunnel).await }
+        async move { forwarding.serve(opened, tunnel, |_| ()).await }
     });
-    serve_import(&mut client, VID).await;
+    serve_flash_drive(&mut client).await;
     tokio::time::timeout(Duration::from_secs(5), served)
         .await
         .unwrap()
@@ -499,7 +499,7 @@ async fn a_device_the_driver_keeps_stays_listed_until_the_console_detaches_it() 
             .contains("detach --port 3")
     );
     // It holds a hub port, so it counts against the limit; its token stays spent.
-    forwarding.on_message("session-b", &client(true), true, 1, request(1, BUSID));
+    forwarding.on_message("session-b", &client(true), 2, rules(1), request(1, BUSID));
     assert_eq!(
         refusal(&forwarding.take("session-b", Instant::now())),
         Some(UsbReason::Limit)
@@ -566,9 +566,9 @@ async fn stopping_while_opening_waits_for_attach_and_tracks_failed_detach() {
     let (tunnel, mut client) = tokio::io::duplex(1 << 16);
     let served = tokio::spawn({
         let forwarding = forwarding.clone();
-        async move { forwarding.serve(opened, tunnel).await }
+        async move { forwarding.serve(opened, tunnel, |_| ()).await }
     });
-    serve_import(&mut client, VID).await;
+    serve_flash_drive(&mut client).await;
     // Wait until the driver completed its import exchange and is now finishing `attach`.
     let _driver = connections.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(forwarding.detach(id).unwrap());

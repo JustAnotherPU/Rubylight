@@ -158,7 +158,7 @@ function adapt(setting: Setting): Setting {
     case 'stream_mic':
       return { ...setting, details: 'Select Rubylight’s virtual microphone in apps that use a fixed input.' };
     case 'usb_forwarding':
-      return { ...setting, description: 'Let permitted devices attach USB peripherals during a stream. Requires access to the Linux USB/IP controller.', details: undefined };
+      return { ...setting, description: 'Your devices can use a wheel, stick or drive plugged into them on this PC while they stream. This needs the USB/IP driver of your system; Troubleshoot shows how.' };
     case 'gamepad':
       return {
         ...setting, description: 'Choose the controller a game sees. Automatic uses the device’s controller type.',

@@ -182,6 +182,45 @@ class LinuxPackaging(unittest.TestCase):
             if name != 'postinst':
                 self.assertTrue(script.read_text(encoding='utf-8').endswith('\nexit 0\n'), name)
 
+    def test_arch_builds_a_beta_and_sorts_it_before_the_release(self):
+        bash = _posix_shell('bash')
+        if not bash:
+            self.skipTest('needs bash')
+        recipe = (ROOT.parent / 'arch/PKGBUILD').read_text(encoding='utf-8')
+        # The programs name themselves by Cargo's version, so stage.sh reads that itself.
+        self.assertIn('stage.sh" "$srcdir" "$pkgdir"\n', recipe)
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            start = root / 'packaging/arch'
+            start.mkdir(parents=True)
+            (start / 'PKGBUILD').write_text(recipe, encoding='utf-8')
+            for version, expected in (('8.3.2', '8.3.2'), ('8.3.2-beta.1', '8.3.2beta.1')):
+                (root / 'Cargo.toml').write_text(f'[workspace.package]\nversion = "{version}"\n', encoding='utf-8')
+                shown = subprocess.run(
+                    [bash, '-c', 'startdir=$1; . "$1/PKGBUILD"; echo "$pkgver"', 'bash', str(start)],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+                self.assertEqual(shown, expected)
+        if vercmp := _posix_shell('vercmp'):
+            order = ['8.3.1', '8.3.2beta.9', '8.3.2beta.10', '8.3.2']
+            for older, newer in zip(order, order[1:]):
+                compared = subprocess.run([vercmp, older, newer], capture_output=True, text=True, check=True)
+                self.assertEqual(compared.stdout.strip(), '-1', f'{older} {newer}')
+
+    def test_every_package_makes_the_input_devices_usable_at_once(self):
+        shell = _posix_shell('bash')
+        if not shell:
+            self.skipTest('needs bash')
+        tools = 'modprobe() { echo modprobe "$@"; }; udevadm() { echo udevadm "$@"; }; setcap() { :; }; '
+        def run(script):
+            shown = subprocess.run([shell, '-c', tools + script], capture_output=True, text=True, check=True).stdout
+            return [line for line in shown.splitlines() if line.startswith(('modprobe', 'udevadm'))]
+        expected = run((ROOT / 'postinstall.sh').read_text(encoding='utf-8'))
+        self.assertIn('modprobe -a uinput uhid', expected)
+        install = (ROOT.parent / 'arch/rubylight.install').read_text(encoding='utf-8')
+        for hook in ('post_install', 'post_upgrade'):
+            self.assertEqual(run(f'{install}\n{hook}'), expected, hook)
+
 
 if __name__ == '__main__':
     unittest.main()

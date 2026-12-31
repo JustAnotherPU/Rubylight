@@ -86,6 +86,8 @@ pub mod tls;
 pub mod updater;
 pub mod usb_doctor;
 pub mod usb_forward;
+pub mod usb_notice;
+pub mod usb_setup;
 pub mod video_send;
 pub mod wake;
 pub mod wake_relay;

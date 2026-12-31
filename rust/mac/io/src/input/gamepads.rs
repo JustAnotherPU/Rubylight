@@ -173,6 +173,8 @@ pub struct Gamepads {
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Kind and capabilities each controller arrived with.
     arrivals: BTreeMap<u16, (u8, u16)>,
+    /// Each controller's last battery level, for a pad that attaches after it came.
+    batteries: BTreeMap<u16, Event>,
     /// Each controller's last state, and its hold-for-Guide emulation.
     states: BTreeMap<u16, (Event, BackButton)>,
     failed: BTreeMap<u16, Instant>,
@@ -201,6 +203,7 @@ impl Gamepads {
             ready: Arc::default(),
             wake: None,
             arrivals: BTreeMap::new(),
+            batteries: BTreeMap::new(),
             states: BTreeMap::new(),
             failed: BTreeMap::new(),
             motion_requests: Vec::new(),
@@ -292,6 +295,7 @@ impl Gamepads {
             remove(attached.pad);
         }
         self.states.remove(&id);
+        self.batteries.remove(&id);
         self.failed.remove(&id);
         // Also after an arrival took the failure back to try again.
         if self.failed.is_empty() {
@@ -321,6 +325,9 @@ impl Gamepads {
                 self.attaching.remove(&id);
                 match result {
                     Ok(pad) => {
+                        if let Some(battery) = self.batteries.get(&id) {
+                            pad.apply(battery);
+                        }
                         tracing::info!(
                             controller = id,
                             "a controller connected to this Mac as a DualSense"
@@ -462,6 +469,12 @@ impl Gamepads {
             Event::Motion { id, .. }
             | Event::ControllerTouch { id, .. }
             | Event::Battery { id, .. } => {
+                let known = u16::from(*id);
+                if matches!(event, Event::Battery { .. })
+                    && (self.arrivals.contains_key(&known) || self.states.contains_key(&known))
+                {
+                    self.batteries.insert(known, event.clone());
+                }
                 // Only arrival and state make a pad: these can come after it left.
                 if let Some(attached) = self.pads.get(&u16::from(*id)) {
                     attached.pad.apply(event);
@@ -630,11 +643,27 @@ impl Pads for Gamepads {
     }
     fn release_all(&mut self) -> Result<()> {
         self.guide_override = None;
-        let ids: Vec<u16> = self.states.keys().copied().collect();
-        for id in ids {
-            self.states
-                .insert(id, (neutral(id, 0), BackButton::default()));
-            self.submit(id);
+        for (id, state) in &mut self.states {
+            *state = (neutral(*id, 0), BackButton::default());
+        }
+        for (id, Attached { pad, .. }) in &self.pads {
+            pad.apply(&neutral(*id, 0));
+            // The pad repeats its last turn and its fingers in every report.
+            let id = *id as u8;
+            pad.apply(&Event::Motion {
+                id,
+                kind: 2,
+                xyz: [0.0; 3],
+            });
+            pad.apply(&Event::ControllerTouch {
+                id,
+                event: 7,
+                touchpad: 0,
+                pointer: 0,
+                x: 0.0,
+                y: 0.0,
+                pressure: 0.0,
+            });
         }
         Ok(())
     }
