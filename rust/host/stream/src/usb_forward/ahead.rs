@@ -137,9 +137,13 @@ impl UsbForwarding {
                 Vec::new()
             }
             None => {
+                let ended = !registry.ahead.starts.contains_key(&client.uuid);
                 drop(registry);
-                // Its stream may be the one that ended meanwhile: nobody else gives this one back.
-                if let Some((version, rules, request_id)) = asked {
+                if ended {
+                    // Its stream ended meanwhile: nobody else gives this one back, or reads
+                    // what the host has to say about it.
+                    drop(self.end_session(&session));
+                } else if let Some((version, rules, request_id)) = asked {
                     let back = UsbMessage::Detach { request_id };
                     self.on_message(&session, client, version, rules, back);
                 }

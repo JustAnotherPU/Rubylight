@@ -178,8 +178,12 @@ fn native_windows_gives_a_monitor_that_was_off_at_a_streams_end_its_place_and_mo
     println!("on again after {:?}: {now:?}", on.elapsed());
     std::thread::sleep(Duration::from_secs(1));
     let settled = shown();
+    // Windows remembers the turn for this display, and a stream would get it back turned.
+    let upright = crate::display::set_rotation(&own.device_id, 1);
+    let saved = Topology::save_current();
     DisplayProvider::remove(&*driver, id);
     assert_eq!(settled?, theirs);
+    upright.and(saved)?;
     Ok(())
 }
 #[test]
