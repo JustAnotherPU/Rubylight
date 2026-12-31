@@ -22,7 +22,7 @@ const pages: NavItem[] = [
   },
   { path: '/devices', label: 'Devices', icon: 'devices', keywords: 'clients phones tablets tv paired' },
   { path: '/settings', label: 'Settings', icon: 'settings', keywords: 'preferences options every setting configuration' },
-  { path: '/help', label: 'Help', icon: 'help', keywords: 'connect address log analysis findings support bundle problem' },
+  { path: '/help', label: 'Help', icon: 'help', keywords: 'connect address log analysis findings support bundle problem report bug issue' },
 ];
 
 export const primary = macHost ? pages.filter(({ path }) => path !== '/workstations') : pages;

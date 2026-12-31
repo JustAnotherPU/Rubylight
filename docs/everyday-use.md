@@ -15,7 +15,7 @@ The console is Rubylight's web page on the PC, at **https://localhost:47990**. *
 | **Work** | Set up [Work](workstation-mode.md), a second Windows desktop for work, and choose which devices may use it. |
 | **Devices** | Pair a device, choose what it can do and set its stream preferences. |
 | **Settings** | Start with **Quick settings** for **Smoothness**, **Picture**, **Sound** and **Controls**. Search once across all settings or open **Expert** for the encoder, capture and codecs. |
-| **Help** | The PC's address for a device that doesn't find it, **Log analysis**, the **Graphics card check** and the **Support bundle**. |
+| **Help** | The PC's address for a device that doesn't find it, **Log analysis**, the **Graphics card check** and **Report a problem**, with the support bundle. |
 | **Advanced → Troubleshoot** | Restart or quit Rubylight, arrange the displays and bring back the saved layout, check the Windows session, the USB/IP driver and the co-op helper, and find crash reports and **Settings backup**. |
 | **Advanced → Sessions** | What streams now and the streams that ended, with why each ended. |
 | **Advanced → Clips** | Instant replays and recordings saved on this PC, with the live replay and recording controls while a device streams ([Stream DVR and clips](configuration.md#stream-dvr-and-clips)). |
@@ -37,7 +37,7 @@ On the PC running Rubylight, keep the suggested username `admin` or change it, t
 
 1. On **Home**, check the game and connected device. **Network round trip** measures how long a message takes to reach the device and return. Capture, encoding, decoding and display add time of their own. **Network jitter** shows how much the timing varies. If it says **Waiting for PC**, wait for the next update.
 2. Select the stream health row to open **Stream details**. Compare frame rate, bitrate and host frame time over the last two minutes. The timing breakdown shows where the PC spent time capturing, converting, encoding and sending frames.
-3. Choose **Copy diagnostics** there while the problem is happening, and paste it into your report. After the stream ends, **Advanced → Sessions** shows how it ran and **How it ended**. For ongoing issues, open **Help**. **Log analysis** explains known failures and **Download support bundle** makes the file for a bug report.
+3. Choose **Copy diagnostics** there while the problem is happening, and paste it into your report. After the stream ends, **Advanced → Sessions** shows how it ran and **How it ended**. For ongoing issues, open **Help**. **Log analysis** explains known failures, **Download support bundle** makes the file for a bug report, and **Open a report** opens the form for it.
 
 ### Stream tips
 
