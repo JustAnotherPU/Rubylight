@@ -579,7 +579,9 @@ fn legacy_migrations_keep_complete_profiles_and_own_configured_files_and_covers(
                 let bytes = std::fs::read(original)?;
                 let name =
                     PathBuf::from("covers").join(format!("{:x}.png", Sha256::digest(&bytes)));
-                app["image-path"] = json!(profile.canonicalize()?.join(&name));
+                // Without `\\?\`, which the host refuses as a device path.
+                app["image-path"] =
+                    json!(system::win32_path(&profile.canonicalize()?.join(&name))?);
                 expected.insert(name, bytes);
             }
             expected.insert("apps.json".into(), serde_json::to_vec_pretty(&apps)?);
