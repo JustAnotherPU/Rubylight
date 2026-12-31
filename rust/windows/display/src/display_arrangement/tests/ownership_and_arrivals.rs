@@ -286,8 +286,16 @@ fn an_isolated_stream_that_joined_has_no_entry_to_put_back() {
     let mut state = saving_state("a");
     join_owner(&mut state, "isolated", Arrangement::Isolated, true);
     assert!(!saves(&mut state, None));
+    assert!(!release_owner(&mut state, "isolated").saved);
+    assert!(saves(&mut state, None));
+    // The same with the exclusive one leaving first.
+    join_owner(&mut state, "isolated", Arrangement::Isolated, true);
     assert!(release_owner(&mut state, "a").saved);
     assert_eq!(state.arrangement, Some(Arrangement::Isolated));
+    // The monitors are on again: a display that arrives now switches none of them off.
+    state.users = 1;
+    let off = |ids: &[String]| panic!("only {ids:?} would stay on");
+    settle_arrival(&state, "c", off, || panic!("nothing to save")).unwrap();
     // Nor does whoever joins it then start to save a layout that keeps the monitors on.
     join_owner(&mut state, "c", Arrangement::Extended, true);
     assert!(!release_owner(&mut state, "isolated").saved);
