@@ -314,6 +314,9 @@ fn user_action(h: &Shared, action: Action, web_port: u16) {
                 }
             });
         }
+        Action::Restart | Action::Quit if h.usb_setup.running() => {
+            butterpollo_win_io::tray::notify("USB devices", crate::usb_setup::RUNNING);
+        }
         Action::Restart => {
             tracing::info!("host restart requested from the tray");
             h.request_stop("tray_restart", true);

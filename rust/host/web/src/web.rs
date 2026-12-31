@@ -27,6 +27,7 @@ mod radeon;
 mod session;
 mod session_guests;
 mod tokens;
+mod usb;
 mod webhooks;
 mod webrtc_routes;
 #[path = "work_browser.rs"]
@@ -54,6 +55,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 #[cfg(test)]
 use std::time::{Duration, Instant};
+pub(crate) use usb::turn_usb_on;
 pub use webrtc_routes::GUEST_POLICY;
 #[cfg(test)]
 use webrtc_routes::{APP_POLICY, app_file};
@@ -732,19 +734,11 @@ pub(crate) async fn api(
             ("GET", "/api/rtsp/sessions") | ("GET", "/api/session/status") => {
                 session::handle(&h, method.as_str(), path)?
             }
-            ("GET", "/api/usb") => json!({"status":true,"devices":h.usb.list()}),
+            ("GET", "/api/usb") => usb::list(&h),
+            ("POST", "/api/usb/setup") => usb::set_up(&h)?,
             ("GET", "/api/usb/doctor") => butterpollo_stream::usb_doctor::status_json(&h)?,
             ("POST", "/api/usb/doctor/repair") => butterpollo_stream::usb_doctor::repair(&h)?,
-            ("POST", "/api/usb/detach") => {
-                let Some(id) = data.get("id").and_then(Value::as_u64) else {
-                    anyhow::bail!("id is missing");
-                };
-                // A device the driver kept is detached again here; its error is the answer.
-                if !h.usb.detach(id)? {
-                    anyhow::bail!("no forwarded USB device {id}");
-                }
-                json!({"status":true})
-            }
+            ("POST", "/api/usb/detach") => usb::detach(&h, &data)?,
             ("GET" | "POST", "/api/session/console") => {
                 session::console(&h, method.as_str(), &data)?
             }
