@@ -619,16 +619,13 @@ fn send_wake(reason: &str, launch: bool) -> Result<()> {
     // stay there after unlock. `on_input_desktop` runs inline when the thread is
     // already there and otherwise on a fresh scoped thread.
     crate::input::on_input_desktop(|| -> Result<()> {
-        let both = || {
-            if launch {
-                send(&[input(1), input(-1)])
-            } else {
-                send(&[input(1)])?;
-                std::thread::sleep(Duration::from_millis(10));
-                send(&[input(-1)])
-            }
-        };
-        own_input(both, Result::is_ok)
+        if launch {
+            send(&[input(1), input(-1)])
+        } else {
+            send(&[input(1)])?;
+            std::thread::sleep(Duration::from_millis(10));
+            send(&[input(-1)])
+        }
     })?;
     tracing::info!(
         reason,
@@ -660,8 +657,6 @@ pub fn wake_console_if_idle(reason: &str) -> bool {
 }
 
 mod nics;
-mod own_input;
-pub(crate) use own_input::{own_input, unchanged_since};
 
 #[cfg(test)]
 mod tests;

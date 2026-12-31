@@ -1,2 +1,2 @@
 # Windows
-- **Away from the PC, the game comes back to your stream.** After a lost connection, Windows moves a game to the PC's own monitor. When you resumed, Rubylight often left it there: it took any input since then for a person at the PC, even its own wake-up of the screen or input sent by a program. Now the game comes back, unless somebody at the PC has moved its window in the meantime, and at the size it had (#465).
+- **Away from the PC, the game always comes back to your stream.** After a lost connection, Windows moves a game to the PC's own monitor. When you resumed, Rubylight often left it there. Now the game's windows return to the stream every time, at the size they had, also if the PC was used or locked in the meantime (#465).

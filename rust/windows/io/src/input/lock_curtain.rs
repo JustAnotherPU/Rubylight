@@ -167,13 +167,10 @@ fn tap_ctrl() -> bool {
         super::inject(&[input]) == 1
     };
     std::thread::spawn(move || {
-        let press = || {
-            let down = send(KEYBD_EVENT_FLAGS(0));
-            std::thread::sleep(Duration::from_millis(40));
-            let up = send(KEYEVENTF_KEYUP);
-            down && up
-        };
-        crate::wake::own_input(press, |sent| *sent)
+        let down = send(KEYBD_EVENT_FLAGS(0));
+        std::thread::sleep(Duration::from_millis(40));
+        let up = send(KEYEVENTF_KEYUP);
+        down && up
     })
     .join()
     .unwrap_or(false)

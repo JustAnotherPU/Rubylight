@@ -231,8 +231,6 @@ impl Prepared {
         stop: &Stop,
         before_display_change: &dyn Fn(),
     ) -> Result<(Self, limiter::Lease)> {
-        #[cfg(windows)]
-        super::game_windows::before_return(h, launch);
         butterpollo_win_io::wake::wake_console_if_idle("launch");
         let guest_room = launch.is_guest_room();
         let app = crate::stream::launch_app(h, launch);
