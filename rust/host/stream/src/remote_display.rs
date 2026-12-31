@@ -537,18 +537,22 @@ pub(crate) fn has_newer_stream(h: &Shared, ended: &Session) -> bool {
 }
 
 pub fn disconnect(h: &Shared, client: Option<&str>) {
-    disconnect_with(h, client, |empty| {
-        if empty {
-            display::restore_positions()
-        } else {
-            layout(h).and_then(|saved| {
-                if saved.placements.is_empty() {
-                    Ok(())
-                } else {
-                    display::apply_layout(&saved.compose(&nodes(h)?)?)
-                }
-            })
-        }
+    // While the lock screen or a UAC prompt shows, Windows refuses the displays to any other
+    // desktop: they would stay where the remote monitor moved them.
+    butterpollo_win_io::input::on_input_desktop(|| {
+        disconnect_with(h, client, |empty| {
+            if empty {
+                display::restore_positions()
+            } else {
+                layout(h).and_then(|saved| {
+                    if saved.placements.is_empty() {
+                        Ok(())
+                    } else {
+                        display::apply_layout(&saved.compose(&nodes(h)?)?)
+                    }
+                })
+            }
+        });
     });
 }
 
