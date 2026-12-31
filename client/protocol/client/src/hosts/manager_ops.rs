@@ -4,7 +4,7 @@
 use std::io;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use nightjar_policy::hosts::{
     CandidateSlot, EndpointSlot, HostReachState, filter_probe_plan_for_vpn, has_non_wan_candidate,
@@ -68,13 +68,14 @@ impl HostManager {
         &self,
         candidate: HostEntry,
     ) -> Result<HostSnapshot, LinkAddOutcome> {
-        self.add_beside(candidate, &beside::PORTS)
+        self.add_beside(candidate, &beside::PORTS, beside::PATIENCE)
     }
 
     pub(super) fn add_beside(
         &self,
         candidate: HostEntry,
         ports: &[u16],
+        patience: Duration,
     ) -> Result<HostSnapshot, LinkAddOutcome> {
         let address = candidate
             .manual_endpoint
@@ -88,7 +89,7 @@ impl HostManager {
             Some(&self.inner.shutdown_cancel),
         );
         let usual = self.add_typed_computer(candidate.clone());
-        let until = Instant::now() + beside::PATIENCE;
+        let until = Instant::now() + patience;
         let at = move |port| {
             let mut side = candidate.clone();
             side.shared.http_port = port;
@@ -310,6 +311,8 @@ impl HostManager {
                 } else {
                     t.snapshot.paired = win.paired();
                 }
+                t.snapshot.entry.shared.pairs_by_pake |=
+                    win.paired() && win.info.capabilities.has(crate::http::Feature::PakePairing);
                 if let Some(caps_json) = win.info.capabilities.to_versioned_json() {
                     let _ = self.inner.meta.save_capabilities(&uuid, &caps_json);
                     t.snapshot.capabilities_json = Some(caps_json);
@@ -664,6 +667,11 @@ impl HostManager {
                 return Err(io::Error::other(PAIRING_TARGET_CHANGED));
             }
             let mut entry = t.snapshot.entry.clone();
+            // What a pairing with an older certificate brought does not hold for the new one.
+            let before = entry.server_certificate_der();
+            if before.is_some() && before.as_deref() != der {
+                entry.shared.internet_play = None;
+            }
             entry.set_server_certificate_der(der);
             self.inner.store.replace_entry(entry.clone())?;
             t.poll_state.has_polled_successfully = false;
@@ -1077,6 +1085,8 @@ impl HostManager {
                     });
                     t.last_internet_read_ms = Some(now_ms);
                 }
+                t.snapshot.entry.shared.pairs_by_pake |=
+                    win.paired() && win.info.capabilities.has(crate::http::Feature::PakePairing);
                 if let Some(caps_json) = win.info.capabilities.to_versioned_json() {
                     let _ = self.inner.meta.save_capabilities(uuid, &caps_json);
                     t.snapshot.capabilities_json = Some(caps_json);

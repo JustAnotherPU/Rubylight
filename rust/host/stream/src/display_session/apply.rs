@@ -503,6 +503,11 @@ impl Prepared {
             request.refresh = Some(display::highest_refresh(output, turn.before)?.0);
         }
         let hdr_volume = crate::stream::effective_hdr_calibration(launch, config);
+        #[cfg(target_os = "macos")]
+        let mac_scale = |virtual_layout| {
+            scale_setup(config, &launch.options, virtual_layout, false, || Ok(500))?
+                .on_a_mac((width, height))
+        };
         let virtual_options = display::VirtualOptions {
             peak_nits: hdr_volume.map_or_else(
                 || config.integer("hdr_peak_brightness", 1000).clamp(400, 2000) as u32,
@@ -518,6 +523,8 @@ impl Prepared {
                 .then(|| crate::win_bridge::render_resolver(config, Some(launch.warnings.clone()))),
             joins: joined_mode.is_some(),
             mode_list_mhz: stream.fps_millihz(),
+            #[cfg(target_os = "macos")]
+            dense: mac_scale(virtual_mode)?.scale == 200,
             #[cfg(target_os = "macos")]
             relaunch_client: (virtual_mode
                 && launch.role == Role::Stream
@@ -537,6 +544,8 @@ impl Prepared {
             ),
             #[cfg(windows)]
             swap_chain: crate::win_bridge::swap_chain_options(config),
+            #[cfg(windows)]
+            own_sizes: crate::win_bridge::own_sizes(config),
             screens,
         };
         let original = if virtual_mode && retained.is_none() && launch.role == Role::Stream {
@@ -610,6 +619,9 @@ impl Prepared {
             .or_else(|| display.as_ref().map(|d| d.output.clone()))
             .context("display lease unavailable")?;
         let virtual_layout = virtual_mode || retained.is_some();
+        #[cfg(target_os = "macos")]
+        let setup = mac_scale(changes.scale)?;
+        #[cfg(not(target_os = "macos"))]
         let setup = scale_setup(
             config,
             &launch.options,

@@ -119,9 +119,24 @@ hardware ID. Setup must first confirm the host has no streams, pending launches 
 active application. A busy or unknown host defers the attempt.
 The watch waits for a successful check before allowing another restart.
 
-The mode callbacks append 60 Hz 4:3 sizes that fit, including a full-height size when
-the height is divisible by six. These sizes leave the preferred desktop and history
-unchanged. The existing picture and input mappings share the same pillarbox rectangle.
+A monitor lists every size at the rates the host asked for and at no slower one, so a game in
+exclusive fullscreen cannot take the display down to the stream's own rate, where drifting
+clocks cost pictures (#460). Only beside a rate above 480 Hz, which Windows may refuse, stand
+480 and 240 Hz. They stand there from the start, as Windows does not switch a live display to a
+rate `IOCTL_UPDATE_MODES` adds later, except to a nearly equal one (120 to 119.88 Hz). Sizes
+from earlier modes stay.
+The rates from before stay with a new one, as Windows switches a display off whose current mode
+leaves the list, until the same rate is offered again; a new monitor starts without them. The
+mode callbacks append 4:3 sizes that fit, including a full-height size when the height is
+divisible by six. These leave the preferred desktop and history unchanged. The existing
+picture and input mappings share the same pillarbox rectangle.
+
+A driver with `CAP_OWN_SIZES` also takes `IOCTL_ADD_SIZES` (`0xB11`): the paired request with
+up to eight sizes behind it, which the player adds in the console. They follow every other
+size, one entry each. A size larger than the preferred mode, or listed already, is left out,
+and a rate above both the display's and 60 Hz comes down to the faster of them. The monitor
+keeps them for its lifetime, also after `IOCTL_UPDATE_MODES`; its history never holds them. A
+host sends the request only when the player has added sizes, so nothing else changes for it.
 
 The lifecycle and restart-selection policies have ordinary tests. Real sleep, hibernation,
 PnP restart and multi-session capture still require separate hardware validation of the

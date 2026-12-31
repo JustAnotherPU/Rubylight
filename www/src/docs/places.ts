@@ -69,7 +69,8 @@ export const places: Record<Product, Partial<Record<SectionId, readonly Place[]>
       ['docs/ai-troubleshooting.md', 'AI troubleshooting'],
     ],
     reference: [
-      ['docs/configuration.md', 'All settings'],
+      ['docs/configuration.md', 'Settings by topic'],
+      ['docs/settings.md', 'All settings'],
       ['docs/features.md', 'All features'],
       ['docs/nvenc.md', 'NVIDIA encoder'],
       ['docs/quick-sync.md', 'Intel Quick Sync'],

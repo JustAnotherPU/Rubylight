@@ -43,6 +43,7 @@ pub(crate) fn own_input<T>(send: impl FnOnce() -> T, sent: impl FnOnce(&T) -> bo
     if let (Ok(last_input), true) = (last_input, sent(&result)) {
         let mut own = OWN.lock().unwrap_or_else(PoisonError::into_inner);
         *own = Some(OwnInput::next(*own, last_input, start, done));
+        butterpollo_input_policy::local_use::sent();
     }
     result
 }

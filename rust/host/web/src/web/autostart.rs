@@ -25,21 +25,36 @@ fn platform(_: Option<bool>) -> Result<Option<bool>> {
 }
 
 #[cfg(target_os = "linux")]
+fn systemctl(scope: &str, action: &str, unit: &str) -> std::io::Result<std::process::Output> {
+    std::process::Command::new("/usr/bin/systemctl")
+        .args([scope, action, unit])
+        .output()
+}
+
+/// Whether `unit` starts by itself for this user, or none where they cannot change that.
+#[cfg(target_os = "linux")]
+pub(super) fn enabled(unit: &str) -> Result<Option<bool>> {
+    let own = systemctl("--user", "is-enabled", unit)?;
+    let everyone = systemctl("--global", "is-enabled", unit)?;
+    Ok(enabled_of(&own.stdout, &everyone.stdout))
+}
+/// What is on for every user, as NixOS and administrators do it, also shows as on for one whom
+/// the unit then turns away. Turning it off as a user only stops it until the next start.
+#[cfg(target_os = "linux")]
+fn enabled_of(own: &[u8], everyone: &[u8]) -> Option<bool> {
+    match (own.trim_ascii(), everyone.trim_ascii()) {
+        (_, b"enabled" | b"enabled-runtime") => None,
+        (b"enabled", _) => Some(true),
+        (b"disabled", _) => Some(false),
+        // Masked, or a package without the unit.
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn platform(change: Option<bool>) -> Result<Option<bool>> {
-    use std::process::Command;
-    let run = |action: &str, unit: &str| {
-        Command::new("/usr/bin/systemctl")
-            .args(["--user", action, unit])
-            .output()
-    };
-    let state = |unit| -> Result<_> {
-        let out = run("is-enabled", unit)?;
-        Ok(match out.stdout.trim_ascii() {
-            b"enabled" => Some(true),
-            b"disabled" => Some(false),
-            _ => None,
-        })
-    };
+    let run = |action, unit| systemctl("--user", action, unit);
+    let state = enabled;
     // A separate boot target can keep this service running before login.
     // Disabling only the desktop unit would then be misleading.
     if run("is-enabled", "rubylight-boot.target")?.status.success() {
@@ -64,6 +79,15 @@ fn platform(change: Option<bool>) -> Result<Option<bool>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_the_system_starts_for_everyone_is_no_switch() {
+        assert_eq!(enabled_of(b"enabled\n", b"disabled\n"), Some(true));
+        assert_eq!(enabled_of(b"disabled\n", b"disabled\n"), Some(false));
+        assert_eq!(enabled_of(b"enabled\n", b"enabled\n"), None);
+        assert_eq!(enabled_of(b"masked\n", b"disabled\n"), None);
+        assert_eq!(enabled_of(b"", b""), None);
+    }
     #[test]
     fn portable_profiles_never_change_the_installed_service() {
         let f = butterpollo_stream::state::test_support::Fixture::new();

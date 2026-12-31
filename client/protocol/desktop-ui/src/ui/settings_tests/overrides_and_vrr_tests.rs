@@ -28,7 +28,7 @@ fn the_profile_notice_lines_up_with_its_button() {
             )
             .unwrap();
     f.l.profiles.active = Some(travel);
-    f.settle();
+    in_section(&mut f, "Audio");
     let at = |text: &str| {
         f.placed
             .iter()
@@ -60,7 +60,6 @@ fn the_section_key_table_is_what_the_page_draws() {
         virtual_display: true,
         controller_mouse: true,
         gamepad_radial_wheel: true,
-        usb_forwarding: true,
         microphone: true,
         overlay: true,
         overlay_mode: crate::config::OverlayMode::Compact,
@@ -81,6 +80,8 @@ fn the_section_key_table_is_what_the_page_draws() {
         }
         // They need HDR, which hides Less color banding.
         "hdr_desktop_brightness" | "hdr_format" => false,
+        // Only on a Windows screen that can show HDR (`Launcher::hdr_switchable`).
+        "hdr_screen_switch" => false,
         // A PC's own settings, for a host that reports them (NvidiaEnhancements).
         "rtx_hdr" | "rtx_video" => false,
         // Only where a saved PC offers more than stock packets; the fixture PC has no serverinfo.
@@ -1037,7 +1038,6 @@ fn the_controller_editor_keeps_every_key_and_default() {
             "control_center_favorites",
             "control_center_scale",
             "controller_audio",
-            "usb_forwarding",
             "usb_auto_forwarding"
         ]
     );
@@ -1069,7 +1069,6 @@ fn the_controller_editor_keeps_every_key_and_default() {
             && !d.back_opens_menu
             && !d.back_as_guide
             && !d.controller_audio
-            && !d.usb_forwarding
             && d.usb_auto_forwarding
     );
     assert_eq!(d.rumble_feel, nightjar_policy::rumble::RumbleFeel::Standard);
@@ -1157,6 +1156,86 @@ fn ios_settings_hides_desktop_rows_and_shows_mobile_rows() {
     f.l.game_info_keys.steamgriddb = "configured".into();
     f.settle();
     assert!(shows(&f, "SteamGridDB API key"), "{:?}", f.drawn);
+}
+
+/// A touch screen's rows come first in Mouse & keyboard, before its main one. The rest is still behind a
+/// fold that says how many rows it opens, and a finger opens it and reaches Mouse speed.
+#[test]
+fn a_touch_screens_mouse_section_has_its_fold() {
+    for ios in [true, false] {
+        let mut f = settings_with(Settings::default());
+        (f.l.ios, f.l.touch_screen) = (ios, !ios);
+        f.l.settings_view.section = "Mouse & keyboard";
+        f.settle();
+        assert!(shows(&f, "Three-finger tap") && !shows(&f, "Mouse speed"));
+        let more = fold_words(&f).unwrap_or_else(|| panic!("ios {ios}: no fold in {:?}", f.drawn));
+        let closed = f.l.settings_view.drawn.len();
+        let at = f.placed.iter().find(|(t, ..)| *t == more).unwrap().1;
+        f.frame(finger(at.center(), egui::TouchPhase::Start));
+        f.frame(finger(at.center(), egui::TouchPhase::End));
+        f.settle();
+        assert!(shows(&f, "Mouse speed"), "ios {ios}: {:?}", f.drawn);
+        let opened = f.l.settings_view.drawn.len() - closed;
+        assert_eq!(more, format!("More Mouse & keyboard settings ({opened})"));
+    }
+}
+
+/// A finger that scrolls the page is not using the rows it passes: the fold and its count stay as they were,
+/// closed and open.
+#[test]
+fn scrolling_with_a_finger_leaves_the_fold_alone() {
+    let mut f = settings_with(Settings::default());
+    f.l.ios = true;
+    f.size = vec2(790.0, 547.0);
+    f.l.settings_view.section = "Mouse & keyboard";
+    f.l.settings_view.page_open = true;
+    // egui scrolls with a finger once it has seen one: a tap on the page's margin.
+    for phase in [egui::TouchPhase::Start, egui::TouchPhase::End] {
+        f.frame(finger(Pos2::new(4.0, 300.0), phase));
+    }
+    f.settle();
+    for _ in 0..2 {
+        let (fold, rows) = (fold_words(&f), f.l.settings_view.drawn.clone());
+        assert!(fold.is_some(), "{:?}", f.drawn);
+        // Below the touchpad preview, which takes a finger's drag for itself.
+        let y = |step: i32| Pos2::new(395.0, 530.0 - 50.0 * step as f32);
+        f.frame(finger(y(0), egui::TouchPhase::Start));
+        for step in 1..=6 {
+            f.frame(finger(y(step), egui::TouchPhase::Move));
+        }
+        f.settle();
+        assert!(f.ctx.dragged_id().is_some() && f.l.page_scrolled > 0.0);
+        assert_eq!((fold_words(&f), &f.l.settings_view.drawn), (fold, &rows));
+        f.frame(finger(y(6), egui::TouchPhase::End));
+        f.settle();
+        open_folds(&mut f);
+    }
+}
+
+/// What one finger at `pos` sends egui (`desktop::gui`): the touch and the mouse SDL makes of it.
+fn finger(pos: Pos2, phase: egui::TouchPhase) -> Vec<egui::Event> {
+    let mut events = vec![
+        egui::Event::Touch {
+            device_id: egui::TouchDeviceId(1),
+            id: egui::TouchId(1),
+            phase,
+            pos,
+            force: None,
+        },
+        egui::Event::PointerMoved(pos),
+    ];
+    if phase != egui::TouchPhase::Move {
+        events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: phase == egui::TouchPhase::Start,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    if phase == egui::TouchPhase::End {
+        events.push(egui::Event::PointerGone);
+    }
+    events
 }
 
 /// When Nightjar opens is one choice for Home and the start screen; A chosen game is listed once a
@@ -1488,19 +1567,14 @@ fn desktop_menu_and_quit_combo_pickers_exclude_each_other() {
 }
 
 #[test]
-fn the_game_controller_section_offers_automatic_usb_only_with_forwarding() {
-    for enabled in [false, true] {
-        let mut f = settings_with(Settings {
-            usb_forwarding: enabled,
-            ..Settings::default()
-        });
-        let host = &f.hosts.list[0];
-        f.l.open_app_settings(host.id, host, game(1000));
-        open_folds(&mut f);
-        in_section(&mut f, "Controller");
-        assert!(shows(&f, "USB forwarding"));
-        assert_eq!(shows(&f, "Automatic USB forwarding"), enabled);
-    }
+fn a_game_may_keep_its_marked_usb_devices_here_and_nightjar_has_no_usb_switch() {
+    let mut f = settings_with(Settings::default());
+    let host = &f.hosts.list[0];
+    f.l.open_app_settings(host.id, host, game(1000));
+    open_folds(&mut f);
+    in_section(&mut f, "Controller");
+    assert!(shows(&f, "Automatic USB forwarding"));
+    assert!(!shows(&f, "USB forwarding"));
 }
 
 #[test]
@@ -1694,7 +1768,6 @@ fn disabled_controller_children_are_read_only_until_enabled_and_reset_individual
         mouse_fixed_step: true,
         gamepad_radial_wheel_button: nightjar_policy::radial_wheel::HoldButton::Guide,
         radial_wheel_slots: "keyboard".into(),
-        usb_auto_forwarding: false,
         ..Settings::default()
     };
     let mut f = settings_with(saved.clone());
@@ -1713,7 +1786,6 @@ fn disabled_controller_children_are_read_only_until_enabled_and_reset_individual
         ),
         ("Radial wheel button", "Guide", "Turn on the radial wheel."),
         ("Places on the wheel", "Custom", "Turn on the radial wheel."),
-        ("Automatic USB forwarding", "Off", "Turn on USB forwarding."),
     ] {
         assert!(shows(&f, reason), "{row}: {:?}", f.drawn);
         assert!(row_words(&f, row).contains(&"Reset"));
@@ -1726,14 +1798,11 @@ fn disabled_controller_children_are_read_only_until_enabled_and_reset_individual
     for on in [true, false, true] {
         f.l.settings.controller_mouse = on;
         f.l.settings.gamepad_radial_wheel = on;
-        f.l.settings.usb_forwarding = on;
         f.settle();
         assert_eq!(shows(&f, "Mouse-mode scroll stick"), on);
         assert_eq!(shows(&f, "Turn on Controller mouse."), !on);
-        assert_eq!(shows(&f, "Turn on USB forwarding."), !on);
         assert_eq!(shows(&f, "Turn on the radial wheel."), !on);
         assert_eq!(f.l.settings.mouse_emulation_sensitivity, 135);
-        assert!(!f.l.settings.usb_auto_forwarding);
         assert_eq!(f.l.settings.radial_wheel_slots, saved.radial_wheel_slots);
     }
     f.l.settings.controllers = false;
@@ -1751,41 +1820,44 @@ fn disabled_controller_children_are_read_only_until_enabled_and_reset_individual
 fn inactive_scope_override_at_default_can_be_inherited_but_not_created() {
     let mut f = settings_with(Settings::default());
     f.hosts.list[0].record.settings =
-        Some(serde_json::from_str(r#"{"usb_auto_forwarding":true}"#).unwrap());
+        Some(serde_json::from_str(r#"{"gamepad_radial_wheel_button":"start"}"#).unwrap());
     let host = &f.hosts.list[0];
     f.l.open_host_settings(host.id, host);
     in_section(&mut f, "Controller");
-    let row = "Automatic USB forwarding";
+    let row = "Radial wheel button";
     assert!(row_words(&f, row).contains(&"Use default"));
-    click_value(&mut f, row, "On");
-    assert!(f.l.edit_overrides.has(&["usb_auto_forwarding"]));
+    click_value(&mut f, row, "Start");
+    assert!(f.l.edit_overrides.has(&["gamepad_radial_wheel_button"]));
     click_value(&mut f, row, "Use default");
     assert!(f.l.edit_overrides.is_empty());
     f.l.settings_view.query = row.into();
     f.settle();
-    assert!(shows(&f, "Turn on USB forwarding."));
+    assert!(shows(&f, "Turn on the radial wheel."));
     assert!(!row_words(&f, row).contains(&"Keep this value"));
 }
 
 #[test]
 fn inactive_reset_returns_focus_to_the_link_then_navigation_leaves_the_row() {
     let mut f = settings_with(Settings {
-        usb_auto_forwarding: false,
+        controller_mouse: false,
+        mouse_fixed_step: true,
         ..Settings::default()
     });
     f.l.input_source = crate::input_source::InputSource::Keyboard;
     f.press_with(Key::F, egui::Modifiers::COMMAND);
-    f.frame(vec![egui::Event::Text("Automatic USB forwarding".into())]);
+    f.frame(vec![egui::Event::Text(
+        "Step-based controller mouse".into(),
+    )]);
     f.settle();
     f.press(Key::Escape);
-    assert!(focus_shows(&f, "USB forwarding"));
+    assert!(focus_shows(&f, "Controller mouse mode"));
     f.press(Key::ArrowLeft);
     assert!(focus_shows(&f, "Reset"));
     f.press(Key::Enter);
-    assert!(f.l.settings.usb_auto_forwarding && !f.l.settings.usb_forwarding);
-    assert!(focus_shows(&f, "USB forwarding"));
+    assert!(!f.l.settings.mouse_fixed_step && !f.l.settings.controller_mouse);
+    assert!(focus_shows(&f, "Controller mouse mode"));
     f.press(Key::ArrowUp);
-    assert!(!focus_shows(&f, "USB forwarding"));
+    assert!(!focus_shows(&f, "Controller mouse mode"));
     assert!(f.ctx.memory(|m| m.focused()).is_some());
 }
 
@@ -1889,5 +1961,49 @@ fn sound_output_delay_shows_only_where_it_does_something() {
     assert_eq!(
         serde_json::to_value(&saved).unwrap()["sound_period"],
         "Short"
+    );
+}
+
+/// Scroll speed steps down to 1 %, and a third of the way along its rail is still a slow speed: an iPad's
+/// trackpad needs the low ones.
+#[test]
+fn scroll_speed_reaches_one_percent_with_room_for_slow_speeds() {
+    let mut f = settings_with(Settings {
+        scroll_speed: 2,
+        ..Settings::default()
+    });
+    f.l.ios = true;
+    f.l.settings_view.query = "scroll speed".into();
+    f.settle();
+    let row = f
+        .placed
+        .iter()
+        .find(|(t, ..)| t == "Scroll speed")
+        .unwrap()
+        .1;
+    let rail = f
+        .ctx
+        .viewport(|v| {
+            let layers = v.prev_pass.widgets.layers();
+            let mut rails = layers.flat_map(|(_, all)| all.iter()).filter(|w| {
+                w.sense.senses_drag()
+                    && !w.sense.senses_click()
+                    && w.sense.is_focusable()
+                    && (w.rect.center().y - row.center().y).abs() < 60.0
+            });
+            rails.next().map(|w| w.id)
+        })
+        .expect("the slider's rail");
+    f.ctx.memory_mut(|m| m.request_focus(rail));
+    f.settle();
+    f.press(Key::ArrowLeft);
+    assert_eq!(f.l.settings.scroll_speed, 1);
+    let rect = f.ctx.read_response(rail).unwrap().rect;
+    let third = Pos2::new(rect.left() + rect.width() / 3.0, rect.center().y);
+    f.click_at(third, egui::PointerButton::Primary);
+    assert!(
+        (4..=10).contains(&f.l.settings.scroll_speed),
+        "{}",
+        f.l.settings.scroll_speed
     );
 }

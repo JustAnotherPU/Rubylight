@@ -545,8 +545,22 @@ fn controller_rows(
         (Hotkey::Lb, en("LB in the Control Center")),
         (Hotkey::Rb, en("RB in the Control Center")),
     ] {
-        let differs =
-            s.stream_menu_buttons.get(&hotkey) != rows.defaults.stream_menu_buttons.get(&hotkey);
+        // Where a profile sets the buttons, Reset goes back to the main settings' one.
+        let main = rows
+            .profile
+            .as_ref()
+            .filter(|profile| profile.own.has(&["stream_menu_buttons"]))
+            .map(|profile| profile.main.stream_menu_buttons.clone());
+        let defaults = &rows.defaults.stream_menu_buttons;
+        let under = main.as_ref().unwrap_or(defaults).get(&hotkey).cloned();
+        let chosen = s.stream_menu_buttons.get(&hotkey);
+        let differs = chosen != under.as_ref();
+        rows.held = chosen != defaults.get(&hotkey);
+        rows.under = main.as_ref().map(|main| super::rows::Under {
+            value: super::rows::stream_menu_button_name(under.as_deref()),
+            // All four hold the main settings' button: any Reset takes the setting out of the profile.
+            release: *main == s.stream_menu_buttons,
+        });
         rows.defer_reset();
         rows.custom_reset(en("Default"), differs);
         // All four buttons share a setting, but each has its own focus and Reset.
@@ -561,13 +575,19 @@ fn controller_rows(
             |ui, s| stream_menu_button(ui, s, hotkey),
         );
         if rows.take_reset() {
-            match rows.defaults.stream_menu_buttons.get(&hotkey) {
+            match under {
                 Some(v) => {
-                    s.stream_menu_buttons.insert(hotkey, v.clone());
+                    s.stream_menu_buttons.insert(hotkey, v);
                 }
                 None => {
                     s.stream_menu_buttons.remove(&hotkey);
                 }
+            }
+            // Nothing of its own is left in the profile.
+            if main.is_some_and(|main| main == s.stream_menu_buttons)
+                && let Some(profile) = rows.profile.as_mut()
+            {
+                profile.own.clear(&["stream_menu_buttons"]);
             }
         }
     }
@@ -953,27 +973,11 @@ fn controller_rows(
         ui,
         s,
         rows,
-        &["usb_forwarding"],
-        "USB forwarding",
-        "Forward plugged-in USB devices (such as drawing tablets or security keys) to the PC from the Control Center. Requires PC support.",
-        |ui, s| toggle(ui, &mut s.usb_forwarding),
-    );
-    rows.requires(
-        s.usb_forwarding,
-        "usb_forwarding",
-        en("USB forwarding"),
-        || tr("Turn on USB forwarding.").to_owned(),
-    );
-    setting_row(
-        ui,
-        s,
-        rows,
         &["usb_auto_forwarding"],
         "Automatic USB forwarding",
         "Attach devices marked Automatic when the stream starts or you plug them in. Turn this off to keep them here and attach them by hand.",
         |ui, s| toggle(ui, &mut s.usb_auto_forwarding),
     );
-    rows.always();
 }
 
 fn resolve_combo_conflict(s: &mut Settings, rows: &mut Rows<'_>) {

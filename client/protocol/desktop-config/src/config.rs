@@ -43,6 +43,13 @@ pub use start_bitrate::*;
 use store::HOTKEYS_FILE;
 pub use store::*;
 
+/// A build for Apple's App Store (`package-ios.py --app-store`), which refuses undocumented
+/// interfaces: it has no way to an iPhone's Home Screen.
+pub const APP_STORE: bool = match option_env!("NIGHTJAR_APP_STORE") {
+    Some(value) => matches!(value.as_bytes(), b"1"),
+    None => false,
+};
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -74,6 +81,10 @@ pub struct Settings {
     pub quality_min_fps: u32,
     pub codec: CodecPreference,
     pub hdr: bool,
+    /// "Turn on this screen's HDR for HDR streams" (Windows, `hdr_switch`): a screen that can show
+    /// HDR and has it off in Windows is switched on for a stream with HDR turned on by hand, and
+    /// back afterwards. For this computer's screens, not a PC's or a profile's.
+    pub hdr_screen_switch: bool,
     /// "HDR brightness follows the desktop" (Linux): an HDR stream on a Wayland desktop scales
     /// with the desktop's brightness instead of showing at the brightness the PC sends
     /// (`stream::wl_scanout::Brightness`). Off: the PC's absolute brightness, which HDR10 means
@@ -114,6 +125,9 @@ pub struct Settings {
     /// Borderless; streams still use `window_mode`. Ignored under gamescope and KMS.
     pub windowed_launcher: bool,
     pub video_scaling: VideoScaling,
+    /// "Screen during a stream" (Android's `screen_timeout_minutes`): minutes without input after
+    /// which a stream lets go of the screen (`nightjar_policy::screen_rest`); 0 keeps it on.
+    pub screen_timeout_minutes: u32,
     pub align_video_top: bool,
     /// The display has variable refresh (G-Sync, FreeSync, HDMI VRR).
     pub vrr: bool,
@@ -150,12 +164,17 @@ pub struct Settings {
     /// Android's `performance_overlay_panel_opacity`): 100 is solid. Up to 8.1.1 `overlay_opacity` was
     /// a share of the panel's own 80 %.
     pub overlay_panel_opacity: u32,
+    /// The values Compact shows, bits of `nightjar_policy::overlay::METRICS` as Android's
+    /// `performance_overlay_metrics_mask` has them.
+    pub compact_overlay_metrics: u32,
     /// Append this device's battery percentage and local clock time to the compact performance overlay.
     pub compact_overlay_device_info: bool,
     pub mouse_mode: MouseMode,
     /// In Automatic mouse mode, capture the mouse while dragging with the right button.
     pub right_drag_camera: bool,
     pub mouse_speed: u32,
+    /// How far the PC scrolls for a wheel turn or a trackpad's swipe, in percent (1 to 300).
+    pub scroll_speed: u32,
     pub mouse_nav_buttons: bool,
     /// A touchpad's fingers go to a PC that takes touchpad contacts (Foundation Sunshine,
     /// Rubylight) instead of the pointer the system makes of them: Raw Input on Windows, evdev
@@ -324,9 +343,10 @@ pub struct Settings {
     /// Wake-on-LAN (Android's `checkbox_wake_on_lan`): allow Nightjar to send Wake-on-LAN
     /// magic packets when waking a sleeping PC. On by default.
     pub wake_on_lan: bool,
-    /// USB forwarding (Experimental): attach USB devices plugged in here to the PC from the
-    /// stream controls (src/usb.rs). Off by default.
-    pub usb_forwarding: bool,
+    /// This stream offers no USB devices: a second screen's and an audio-only one. The PC decides
+    /// for all others (`Feature::UsbForwarding`). Never saved.
+    #[serde(skip)]
+    pub no_usb_devices: bool,
     /// Attach the saved Automatic list during this stream. Turning it off leaves manual USB available.
     pub usb_auto_forwarding: bool,
     /// The USB devices (vendor:product, `usb::auto_key`) attached to the PC whenever they are

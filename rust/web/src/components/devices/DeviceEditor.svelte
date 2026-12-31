@@ -79,7 +79,7 @@
   // Custom permissions, or a granted Host control, Sleep PC or USB devices, open the section.
   // Nothing closes it again: unticking a box must not snap it shut under the cursor.
   const granted = () =>
-    accessOf(draft.perm) === 'custom' || draft.host_control || draft.pairing_approve || draft.allow_sleep || draft.allow_restart_shutdown || draft.allow_usb;
+    accessOf(draft.perm) === 'custom' || draft.host_control || draft.pairing_approve || draft.allow_sleep || draft.allow_restart_shutdown || draft.allow_usb === true;
   let permissionsOpen = $state(untrack(granted));
   $effect(() => {
     if (granted()) permissionsOpen = true;
@@ -381,13 +381,13 @@
   </section>
   </details>
 
-  {#if !macHost}
   <details class="override" bind:open={displayOpen}><summary>Display for this device {#if modeInvalid}<Badge tone="danger">Needs fixing</Badge>{/if}</summary>
   <section>
     <DeviceDisplayOverrides {uid} bind:draft {displays} {displaysError} {hostLayout} {modeInvalid} onarrange={applyDisplayArrangement} />
   </section>
   </details>
 
+  {#if !macHost}
   <details class="override" bind:open={streamOpen}><summary>Stream settings {#if cascadeInvalid}<Badge tone="danger">Needs fixing</Badge>{/if}</summary>
   <section>
     <p class="note">A game’s custom setting takes priority. Choose “Use default” to follow the PC.</p>

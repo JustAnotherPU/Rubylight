@@ -482,7 +482,7 @@ impl<T: Target> Dispatch<T> {
                         source,
                         flags,
                         counted: !owned,
-                        repeat: (!owned && !is_modifier(key)).then_some(modifiers),
+                        repeat: (!owned && !is_modifier(key) && !is_lock(key)).then_some(modifiers),
                         synthetic_modifiers: modifiers,
                         virtual_key,
                     })));

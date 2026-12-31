@@ -44,6 +44,17 @@ pub(super) fn next_native(capture: &mut Wgc) -> Result<Option<NativeFrame>> {
             },
         )
 }
+/// Before the first picture, a display that moved is captured anew here: the host takes a helper
+/// that ends then for one that cannot capture, and changes to Desktop Duplication.
+pub(super) fn unless_moved<T>(
+    arrived: Result<Option<T>>,
+    reopen: impl FnOnce() -> Result<()>,
+) -> Result<Option<T>> {
+    match arrived {
+        Err(error) if error.is::<super::super::wgc::DisplayMoved>() => reopen().map(|()| None),
+        arrived => arrived,
+    }
+}
 pub(super) fn helper_error(message: String, reason: Option<i32>) -> anyhow::Error {
     let error = anyhow::anyhow!("WGC helper: {message}");
     match reason {
@@ -180,25 +191,34 @@ fn worker(pipe: &dyn HelperPipe) -> Result<()> {
     } else {
         config.boolean("wgc_cursor_capture", true)
     };
-    let mut capture = Wgc::new_device(
-        gpu.clone(),
-        hdr,
-        config.boolean("wgc_high_rate_capture", false),
-        window,
-        cursor,
-        client,
-    )?;
-    capture.drain_to_newest = config.boolean("wgc_drain_to_newest", false);
-    if let Err(error) = capture.enable_notifications() {
-        tracing::debug!(%error, "WGC idle notifications unavailable; retaining capture polling");
-    }
+    let open = || -> Result<Wgc> {
+        let mut capture = Wgc::new_device(
+            gpu.clone(),
+            hdr,
+            config.boolean("wgc_high_rate_capture", false),
+            window,
+            cursor,
+            client,
+        )?;
+        capture.drain_to_newest = config.boolean("wgc_drain_to_newest", false);
+        if let Err(error) = capture.enable_notifications() {
+            tracing::debug!(%error, "WGC idle notifications unavailable; retaining capture polling");
+        }
+        Ok(capture)
+    };
+    let mut capture = open()?;
     // WGC delivers a frame when the desktop is composed, and a static desktop
     // may not be for seconds: the host then gave up on WGC for the whole
     // session (Desktop Duplication paces worse). A repaint of every window
     // composes one; nothing visible changes.
     let mut repaint = Instant::now() + Duration::from_millis(33);
     let mut first = loop {
-        if let Some(frame) = next_native(&mut capture)? {
+        let arrived = next_native(&mut capture);
+        if let Some(frame) = unless_moved(arrived, || {
+            capture = open()?;
+            repaint = Instant::now();
+            Ok(())
+        })? {
             break Some(frame);
         }
         if Instant::now() >= repaint {

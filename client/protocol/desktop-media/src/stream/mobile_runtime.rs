@@ -195,6 +195,10 @@ pub struct MobileRuntime {
     /// Fitted picture in window points, with logical points per millimetre for both thumbs.
     pub above_pad: Option<(nightjar_policy::panel_follow::Rect, f32)>,
     pub(super) outside_picture: Vec<u64>,
+    /// See [`TouchConfig::scroll_run_on`].
+    pub(super) scroll_run_on: Option<f32>,
+    /// The clicks, wheel turns, keys and controller events counted so far.
+    presses: u64,
     pub last_pad_state: VirtualGamepadState,
     pub last_pad_sent: bool,
     /// The PC knows the on-screen controller as player one's with a gyro.
@@ -234,6 +238,8 @@ pub struct MobileRuntime {
     pub audio_haptics_dsp: AudioHapticsDsp,
     pub rumble_mixer: RumblePriorityMixer,
     pub audio_haptics_was_enabled: bool,
+    /// The device itself plays the game's rumble, which goes on until it is stopped.
+    device_rumbling: bool,
     pub audio_haptics_prev_target: OutputTarget,
     /// Last applied iOS `AVAudioSession` `(with_mic, allow_bluetooth)` configuration.
     pub ios_audio_mic_state: Option<(bool, bool)>,
@@ -274,6 +280,8 @@ impl MobileRuntime {
             pad_layout_below: std::array::from_fn(|_| PadLayout::default_below()),
             above_pad: None,
             outside_picture: Vec::new(),
+            scroll_run_on: None,
+            presses: 0,
             last_pad_state: VirtualGamepadState::default(),
             last_pad_sent: false,
             onscreen_motion_announced: false,
@@ -300,6 +308,7 @@ impl MobileRuntime {
             audio_haptics_dsp: AudioHapticsDsp::new(48_000, AudioHapticsConfig::default()),
             rumble_mixer: RumblePriorityMixer::new(),
             audio_haptics_was_enabled: false,
+            device_rumbling: false,
             audio_haptics_prev_target: OutputTarget::Device,
             ios_audio_mic_state: None,
             last_tick_ms: 0,
@@ -563,7 +572,21 @@ impl MobileRuntime {
             three_finger_tap: settings.three_finger_tap,
             four_finger_tap: settings.four_finger_tap,
             host_supports_multi_touch,
+            scroll_run_on: self.scroll_run_on,
         }
+    }
+
+    /// A scroll that runs on ends with any other input, and when the stream is no longer in front.
+    pub(super) fn heed_other_input(&mut self, presses: u64, focused: bool) {
+        if std::mem::replace(&mut self.presses, presses) != presses || !focused {
+            self.touch_sm.stop_scroll();
+        }
+    }
+
+    /// A finger on the black beside the picture: it only stops a scroll that runs on.
+    pub(super) fn touch_beside_picture(&mut self, finger: u64) {
+        self.touch_sm.stop_scroll();
+        self.outside_picture.push(finger);
     }
 
     /// Direct mode in the shared gesture engine inverts zoom assuming a plain
@@ -784,6 +807,47 @@ impl MobileRuntime {
         }
     }
 
+    /// Whether the device itself plays the game's rumble now: no controller does, and
+    /// **Vibration** is not off.
+    fn device_plays_rumble(settings: &Settings, pads: &crate::gamepad::Gamepads) -> bool {
+        !settings.rumble_feel.is_off()
+            && device_rumbles(
+                settings.device_haptics_fallback,
+                pads.pads.iter().map(|pad| pad.rumble_supported()),
+            )
+    }
+
+    /// The game's rumble, motor speeds 0-65535, for the device itself. A zero always ends what
+    /// it plays, also when a controller has taken over since.
+    pub fn host_rumble(
+        &mut self,
+        low: u16,
+        high: u16,
+        settings: &Settings,
+        pads: &crate::gamepad::Gamepads,
+    ) {
+        use nightjar_policy::rumble::shape;
+        let (low, high) = (
+            shape(low, settings.rumble_feel),
+            shape(high, settings.rumble_feel),
+        );
+        if (low != 0 || high != 0) && Self::device_plays_rumble(settings, pads) {
+            self.device_rumbling = true;
+            crate::ios_bridge::set_haptics_rumble(
+                f32::from(low) / 65535.0,
+                f32::from(high) / 65535.0,
+            );
+        } else {
+            self.stop_host_rumble();
+        }
+    }
+
+    fn stop_host_rumble(&mut self) {
+        if std::mem::take(&mut self.device_rumbling) {
+            crate::ios_bridge::set_haptics_rumble(0.0, 0.0);
+        }
+    }
+
     /// Returns true if host-authored device rumble is active or within its holdover cooldown.
     fn device_host_rumble_or_cooldown(&self, now_ms: u64) -> bool {
         self.rumble_mixer.is_device_authored_active(now_ms)
@@ -843,6 +907,12 @@ impl MobileRuntime {
         }
         actions.clear();
         self.touch_actions_scratch = actions;
+
+        // The menu, a pause, a lost connection, a controller that rumbles itself or Vibration off
+        // end the device's rumble: the game's own stop may never come.
+        if self.device_rumbling && !(rumble_allowed && Self::device_plays_rumble(settings, pads)) {
+            self.stop_host_rumble();
+        }
 
         // 2. Audio-to-Haptics DSP -> CoreHaptics device Taptic Engine and/or connected controllers.
         let haptics_active = settings.audio_haptics && rumble_allowed;
@@ -1002,6 +1072,58 @@ mod tests {
         assert_eq!(tick(&mut mobile, 100, true), empty, "still playing");
         assert_eq!(tick(&mut mobile, 120, false), empty + 1);
         assert_eq!(tick(&mut mobile, 140, false), empty + 1, "said once");
+    }
+
+    /// The device's rumble goes on until it is stopped, and the game's stop may never come or
+    /// belong to a controller by then.
+    #[test]
+    fn the_phones_rumble_ends_with_whatever_ends_the_controllers() {
+        use nightjar_policy::rumble::RumbleFeel;
+        let pads = crate::gamepad::Gamepads::default();
+        let mut q = InputQueue::new(&nightjar_core::control::HostCapabilities {
+            app_version: [7, 1, 431, -1],
+            ..Default::default()
+        });
+        let on = Settings {
+            device_haptics_fallback: true,
+            rumble_feel: RumbleFeel::Standard,
+            ..Default::default()
+        };
+        let off = Settings {
+            rumble_feel: RumbleFeel::Off,
+            ..on.clone()
+        };
+        // As when a controller that rumbles itself takes over.
+        let taken_over = Settings {
+            device_haptics_fallback: false,
+            ..on.clone()
+        };
+        let mut mobile = MobileRuntime::new();
+        let mut tick = |mobile: &mut MobileRuntime, settings: &Settings, allowed| {
+            mobile.tick(
+                100,
+                settings,
+                VideoViewport::default(),
+                (1920, 1080),
+                false,
+                false,
+                allowed,
+                &pads,
+                &mut q,
+            );
+            mobile.device_rumbling
+        };
+        for (settings, allowed) in [(&on, false), (&off, true), (&taken_over, true)] {
+            mobile.host_rumble(30_000, 0, &on, &pads);
+            assert!(tick(&mut mobile, &on, true), "it plays on in the game");
+            assert!(!tick(&mut mobile, settings, allowed));
+        }
+        // The game's stop counts whoever plays now, and Off starts nothing.
+        mobile.host_rumble(30_000, 0, &on, &pads);
+        mobile.host_rumble(0, 0, &taken_over, &pads);
+        assert!(!mobile.device_rumbling);
+        mobile.host_rumble(30_000, 0, &off, &pads);
+        assert!(!mobile.device_rumbling);
     }
 
     /// "when no rumble-capable controller is connected": a controller without motors leaves the
@@ -1318,6 +1440,41 @@ mod tests {
         assert!(moves_sent(&mut mobile, &mut q, &[(0.75, 0.75)]).is_empty());
         mobile.reset_touch(&mut Vec::new());
         assert!(moves_sent(&mut mobile, &mut q, &[(0.5, 0.5)]).is_empty());
+    }
+
+    #[test]
+    fn a_click_a_lost_focus_and_a_touch_beside_the_picture_end_a_scroll() {
+        let (vp, settings) = (VideoViewport::default(), Settings::default());
+        type Way = fn(&mut MobileRuntime);
+        let ways: [(&str, Way); 4] = [
+            ("a tick", |m| m.heed_other_input(7, true)),
+            ("a click", |m| m.heed_other_input(8, true)),
+            ("the focus", |m| m.heed_other_input(7, false)),
+            ("beside", |m| m.touch_beside_picture(9)),
+        ];
+        for (name, way) in ways {
+            let mut mobile = MobileRuntime::new();
+            mobile.heed_other_input(7, true);
+            mobile.scroll_run_on = Some(30.0);
+            let cfg = mobile.touch_config(&settings, false);
+            let (sm, mut out) = (&mut mobile.touch_sm, Vec::new());
+            for finger in [1, 2] {
+                sm.finger_down(finger, 0.5, 0.8, 90, &cfg, vp, &mut out);
+            }
+            for step in 1..=20 {
+                let (y, now) = (0.8 - 0.01 * step as f32, 90 + 8 * step);
+                for finger in [1, 2] {
+                    sm.finger_move(finger, 0.5, y, now, &cfg, vp, &mut out);
+                }
+            }
+            for finger in [1, 2] {
+                sm.finger_up(finger, 0.5, 0.6, 252, false, &cfg, &mut out);
+            }
+            way(&mut mobile);
+            out.clear();
+            mobile.touch_sm.tick(268, 16, &cfg, vp, &mut out);
+            assert_eq!(out.is_empty(), name != "a tick", "{name}: {out:?}");
+        }
     }
 
     /// Two fingers that move slowly scroll as far as ones that move the same way fast.

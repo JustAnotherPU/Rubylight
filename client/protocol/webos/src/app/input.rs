@@ -157,7 +157,6 @@ impl<'a> App<'a> {
                 }
             }
             PointerAction::Hide => {
-                self.overlay.pointer.last_motion_ms = None;
                 let result = self.sdl.hide_pointer();
                 if !self.overlay.pointer.logged {
                     self.overlay.pointer.logged = true;
@@ -224,8 +223,8 @@ impl<'a> App<'a> {
         self.pads_view = self.pads.view();
     }
 
-    /// Releases every held gamepad button/axis/touch, keyboard key, mouse button and rumble motor
-    /// on the PC (when opening the Control Center, ending a stream, or shutting down).
+    /// Releases every held gamepad button/axis/touch, keyboard key and mouse button on the PC
+    /// (when opening the Control Center, ending a stream, or shutting down).
     pub(super) fn release_stream_inputs(&mut self) {
         self.release_shortcut();
         let keys = std::mem::take(&mut self.held_keys);
@@ -240,7 +239,6 @@ impl<'a> App<'a> {
         } else {
             self.pads.held_mouse_buttons.clear();
         }
-        self.pads.stop_rumble(self.sdl);
     }
 
     /// A navigation press for the interface: through the launcher, which focuses a page's first
@@ -978,14 +976,15 @@ pub(crate) fn background_after(background: bool, e: &SdlEvent) -> bool {
 
 /// SDL-webOS redraws the cursor on pointer enter and recenters it on relative motion.
 /// Its Wayland visibility callback does not forward visibility changes to the app.
+/// Never hide on motion: hiding puts the Magic Remote to sleep, and it only wakes by motion
+/// (nightjar#491).
 #[derive(Default)]
 pub(super) struct PointerHide {
     logged: bool,
-    last_motion_ms: Option<u32>,
 }
 
 impl PointerHide {
-    pub(super) fn rehide(&mut self, mode: StreamInputMode, event: &SdlEvent) -> bool {
+    pub(super) fn rehide(&self, mode: StreamInputMode, event: &SdlEvent) -> bool {
         if !mode.rehide_on_enter() {
             return false;
         }
@@ -998,13 +997,6 @@ impl PointerHide {
                     | sdl::WINDOWEVENT_RESTORED
                     | sdl::WINDOWEVENT_FOCUS_GAINED
             ),
-            sdl::MOUSEMOTION => {
-                // Retry after the first warp in a burst, never for every 120 Hz remote event.
-                let now = event.timestamp_ms();
-                self.last_motion_ms
-                    .replace(now)
-                    .is_none_or(|last| now.wrapping_sub(last) >= 500)
-            }
             _ => false,
         }
     }

@@ -1,0 +1,3 @@
+- **A second controller stays connected.** If you connected one while the first was in use, it could drop out and come back as a plain Xbox 360 controller, without its gyro, touchpad or light. It now stays what it is, also on a poor connection and with every Moonlight app.
+- **Controllers rest in the browser.** They stop vibrating when you open the menu, switch to another window or hide the tab, and stay still there.
+- **Mac: controllers let go completely.** When everything is released, a controller’s turning stops and its fingers leave the touchpad too. Its battery level now also shows when it arrives while the controller is still being connected.

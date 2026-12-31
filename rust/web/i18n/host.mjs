@@ -14,7 +14,7 @@ const PLACES = [
   'host/webrtc/src/guests.rs', 'host/webrtc/src/guests', 'host/webrtc/src/workstation.rs',
   'host/webrtc/src/session/actor.rs', 'host/webrtc/src/server',
   'host/stream/src/nucleus', 'host/stream/src/steam.rs', 'host/stream/src/steam_account.rs', 'host/stream/src/playnite.rs', 'host/stream/src/playnite',
-  'host/stream/src/updater.rs', 'host/stream/src/updater', 'host/stream/src/telemetry.rs', 'host/stream/src/stream/dvr.rs',
+  'host/stream/src/updater.rs', 'host/stream/src/updater', 'host/stream/src/usb_doctor.rs', 'host/stream/src/usb_setup.rs', 'windows/io/src/usbip_doctor.rs', 'host/stream/src/telemetry.rs', 'host/stream/src/stream/dvr.rs',
   'host/stream/src/stream/game_audio.rs', 'host/stream/src/stream/game_audio', 'host/stream/src/display_session/mode_report.rs', 'host/stream/src/display_session/virtual_dd.rs',
   'core/session/src/multiclient.rs', 'core/session/src/session/link.rs', 'core/session/src/session/pacing.rs',
   'core/session/src/native/doctor.rs', 'core/media-policy/src/nvidia_enhance.rs', 'core/media-policy/src/enhancement_cost.rs',
@@ -43,6 +43,7 @@ const PLACES = [
 ];
 /** Where the warnings under a stream and on the start page are raised, beside texts for logs and other apps. */
 const WARNINGS = [
+  'core/input-policy/src/unseen_pads.rs',
   'linux/graphics/src/encoder/interrupted/messages.rs',
   'core/media-policy/src/audio_dsp/mod.rs', 'core/media-policy/src/display_policy.rs', 'host/src/server.rs',
   'host/stream/src/controller_sessions.rs', 'host/stream/src/dsu.rs', 'host/stream/src/game_settings.rs', 'host/stream/src/hub_store.rs',

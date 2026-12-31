@@ -118,6 +118,10 @@ impl Evidence {
             Value::from(self.display_scale_version),
         );
         map.insert(
+            "scrollPointsPerNotch".into(),
+            Value::from(self.scroll_points_per_notch),
+        );
+        map.insert(
             "secondScreenVersion".into(),
             Value::from(self.second_screen_version),
         );
@@ -144,6 +148,12 @@ impl Evidence {
         );
         map.insert("usbOffered".into(), Value::from(self.usb_offered));
         map.insert("usbPermission".into(), Value::from(self.usb_permission));
+        if let Some(state) = self.usb_state {
+            map.insert(
+                "usbState".into(),
+                serde_json::to_value(state).unwrap_or_default(),
+            );
+        }
         map.insert(
             "imageClipboardOffered".into(),
             Value::from(self.image_clipboard_offered),
@@ -441,6 +451,7 @@ impl Evidence {
             controller_identity_version: opt_i32("controllerIdentityVersion", -1)?,
             pipeline_rates_version: opt_i32("pipelineRatesVersion", -1)?,
             display_scale_version: opt_i32("displayScaleVersion", -1)?,
+            scroll_points_per_notch: opt_i32("scrollPointsPerNotch", -1)?,
             second_screen_version: opt_i32("secondScreenVersion", -1)?,
             stream_dvr_version: opt_i32("streamDvrVersion", -1)?,
             nvidia_enhancements,
@@ -452,6 +463,10 @@ impl Evidence {
             away_wake_relay_version: opt_i32("awayWakeRelayVersion", -1)?,
             usb_offered: opt_bool("usbOffered")?,
             usb_permission: opt_bool("usbPermission")?,
+            usb_state: match obj.get("usbState") {
+                None => None,
+                Some(state) => Some(serde_json::from_value(state.clone()).ok()?),
+            },
             image_clipboard_offered: opt_bool("imageClipboardOffered")?,
             folders_offered: opt_bool("foldersOffered")?,
             folder_permission: opt_bool("folderPermission")?,

@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn a_pc_added_by_address_is_paired_once_it_answers() {
     use hosts::Reach::{Offline, Online, Unknown};
-    let step = |pc, busy, free, late| added_step(pc, busy, free, late);
+    let step = |pc, busy, free, late| added_step(pc, false, busy, free, late);
     // Asked, then answered.
     assert_eq!(
         step(Some((Unknown, false)), true, true, false),
@@ -60,6 +60,11 @@ fn a_pc_added_by_address_is_paired_once_it_answers() {
         step(Some((Online, false)), false, false, false),
         AddedStep::Done
     );
+    // A new certificate where the PC was: its card stays away until it is paired again.
+    let renewed = |busy, free| added_step(Some((Offline, false)), true, busy, free, false);
+    assert_eq!(renewed(true, true), AddedStep::Wait);
+    assert_eq!(renewed(false, true), AddedStep::Pair);
+    assert_eq!(renewed(false, false), AddedStep::Done);
 }
 
 /// Without Local Network access an iPhone or iPad reaches no address and says nothing of it.
@@ -160,6 +165,49 @@ fn a_manual_pc_recheck_uses_the_answer_even_when_the_worker_beats_the_next_frame
             });
     }
     assert!(announced);
+}
+
+#[test]
+fn only_hdr_turned_on_by_hand_switches_the_screen() {
+    let by_hand = config::Settings {
+        hdr: true,
+        ..Default::default()
+    };
+    assert!(win_renderer::may_switch_screen_hdr(&by_hand, false));
+    assert!(
+        !win_renderer::may_switch_screen_hdr(&by_hand, true),
+        "Auto, and HDR turned on before 8.0.2, which the settings cannot tell apart"
+    );
+    let kept = config::Settings {
+        hdr_screen_switch: false,
+        ..by_hand
+    };
+    assert!(!win_renderer::may_switch_screen_hdr(&kept, false));
+    assert!(
+        !win_renderer::may_switch_screen_hdr(&Default::default(), false),
+        "SDR"
+    );
+}
+
+#[test]
+fn a_refused_screen_starts_no_hdr_stream_while_it_goes_back() {
+    assert!(win_renderer::start_takes_hdr(false, true));
+    assert!(!win_renderer::start_takes_hdr(false, false));
+    assert!(!win_renderer::start_takes_hdr(true, true));
+}
+
+#[test]
+fn a_refused_hdr_start_says_its_reason_first() {
+    let shown =
+        |failure| launch::refusal_text("HDR output unavailable", "On battery. Plug in.", failure);
+    assert_eq!(
+        shown(ui::Failure::NoHdr),
+        "On battery. Plug in.\n\nHDR output unavailable"
+    );
+    assert_eq!(
+        shown(ui::Failure::Start),
+        "HDR output unavailable\n\nOn battery. Plug in."
+    );
 }
 
 #[test]

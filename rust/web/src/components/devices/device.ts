@@ -7,8 +7,9 @@ import { VIRTUAL_DISPLAY_KEYS, layerValues } from '../library/earlier-overrides'
 import { grantsValue, readGrants, type FolderGrants } from '../../lib/shared-folders';
 import { SETTING as STREAM_PRESET, presets } from '../../lib/stream-presets';
 import { virtualDisplayLayouts, VIRTUAL_DISPLAY_MODES } from '../../lib/virtual-display';
-import { windowsHost } from '../../lib/platform';
+import { macHost, windowsHost } from '../../lib/platform';
 import { linuxGamepad } from '../../lib/schema/linux';
+import { macSettings } from '../../lib/schema/macos';
 import { settings as basicSettings } from '../../lib/schema/basics';
 import { settings as displaySettings } from '../../lib/schema/display';
 import { settings as extensionSettings } from '../../lib/schema/extensions';
@@ -114,7 +115,10 @@ export interface Draft {
   /** Lets the device restart and shut down the host while it is idle; off unless granted here. */
   allow_restart_shutdown: boolean;
   /** Lets the device attach its USB devices to the host; off unless granted here. */
-  allow_usb: boolean;
+  /** The owner's yes or no; null follows Keyboard and Mouse ({@link usesUsb}). */
+  allow_usb: boolean | null;
+  /** Not sent: whether the device follows them at all (`Client::is_own_device`). */
+  own_device: boolean;
   /** "Can join co-op games" as stored: null while it follows Launch apps (see joinsCoop). */
   coop_join: boolean | null;
   /** Read or write by shared folder id; a folder not named here is not shared with the device. */
@@ -175,10 +179,11 @@ function savedPreset(value: unknown): string {
 export const DISPLAY_OVERRIDES = ['dd_rotation_option', 'dd_manual_rotation', 'dd_virtual_display_scale'] as const;
 export type DisplayOverride = (typeof DISPLAY_OVERRIDES)[number];
 
+const hostSettings = [...displaySettings, ...extensionSettings];
 /** The choices each display override offers, as the host settings offer them. */
 export const DISPLAY_OVERRIDE_OPTIONS = Object.fromEntries(
   DISPLAY_OVERRIDES.map((key) => {
-    const control = [...displaySettings, ...extensionSettings].find((setting) => setting.key === key)?.control;
+    const control = [...(macHost ? macSettings(hostSettings) : []), ...hostSettings].find((setting) => setting.key === key)?.control;
     if (control?.kind !== 'select') throw new Error(`${key} is not a select setting`);
     return [key, control.options.map(({ value, label }) => ({ value, label }))];
   }),
@@ -371,8 +376,9 @@ export function toDraft(client: Client): Draft {
     allow_sleep: client.allow_sleep === true,
     // Only a JSON true counts (Client::allows_restart_shutdown); no role grants it.
     allow_restart_shutdown: client.allow_restart_shutdown === true,
-    // As the host reads it (Client::allows_usb): only a JSON true.
-    allow_usb: client.allow_usb === true,
+    // As the host reads it (Client::usb_answer): only a JSON true is a yes.
+    allow_usb: client.allow_usb == null ? null : client.allow_usb === true,
+    own_device: client.own_device === true,
     coop_join: storedCoopJoin(client.coop_join),
     shared_folders: readGrants(client.shared_folders),
     do: commandRows(client.do),
@@ -470,7 +476,8 @@ function serialise(draft: Draft): Changes {
     pairing_approve: draft.pairing_approve ? true : null,
     allow_sleep: draft.allow_sleep ? true : null,
     allow_restart_shutdown: draft.allow_restart_shutdown ? true : null,
-    allow_usb: draft.allow_usb ? true : null,
+    // The owner's no is kept too: without an answer the device follows Keyboard and Mouse.
+    allow_usb: draft.allow_usb,
     // null follows Launch apps; false keeps a device that launches apps out.
     coop_join: draft.coop_join,
     // null removes every grant.
@@ -479,6 +486,13 @@ function serialise(draft: Draft): Changes {
     do: commands(draft.do),
     undo: commands(draft.undo),
   };
+}
+
+/** Whether the device may use USB devices on this PC, as the host decides (Client::allows_usb). */
+export function usesUsb(draft: Pick<Draft, 'perm' | 'allow_usb' | 'own_device'>): boolean {
+  const both = PERM.KEYBOARD | PERM.MOUSE;
+  const types = (draft.perm & both) === both;
+  return draft.own_device ? draft.allow_usb ?? types : draft.allow_usb === true && types;
 }
 
 /** Whether `after` takes a folder away or leaves only reading where `before` could write. */
@@ -497,7 +511,7 @@ export function savingEndsStream(connected: boolean, before: Draft, after: Draft
     connected &&
     ((before.enabled && !after.enabled) ||
       (before.perm & ~after.perm) !== 0 ||
-      (before.allow_usb && !after.allow_usb) ||
+      (usesUsb(before) && !usesUsb(after)) ||
       (joinsCoop(before.perm, before.coop_join) && !joinsCoop(after.perm, after.coop_join)) ||
       losesFolderAccess(before.shared_folders, after.shared_folders))
   );

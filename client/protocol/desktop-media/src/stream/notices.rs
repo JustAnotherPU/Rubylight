@@ -347,6 +347,11 @@ impl Streaming {
         let sc26_input = self
             .sends_controllers()
             .then(|| self.session.input_handle());
+        pads.note_sc26_away(sc26_away(
+            self.menu_visible && !self.split_pads_play(),
+            self.pads_focused(),
+            self.settings.background_controllers,
+        ));
         let sc26_send_live = self.sends_controllers()
             && sc26_live_forwarding_allowed(
                 (self.menu_visible && !self.split_pads_play()) || self.split_input_held(),
@@ -516,15 +521,8 @@ impl Streaming {
                         .rumble_mixer
                         .set_device_host_amplitude(dev_amp, now_ms);
                     #[cfg(any(target_os = "ios", target_os = "tvos"))]
-                    if super::mobile_runtime::device_rumbles(
-                        self.settings.device_haptics_fallback,
-                        pads.pads.iter().map(|pad| pad.rumble_supported()),
-                    ) {
-                        crate::ios_bridge::set_haptics_rumble(
-                            f32::from(low_frequency) / 65535.0,
-                            f32::from(high_frequency) / 65535.0,
-                        );
-                    }
+                    self.mobile
+                        .host_rumble(low_frequency, high_frequency, &self.settings, pads);
                 }
             }
             ControlEvent::RumbleTriggers {
@@ -720,7 +718,15 @@ impl Streaming {
                 }
             }
             ControlEvent::Usb(message) => match &self.usb {
-                Some(usb) => usb.on_message(message),
+                Some(usb) => {
+                    if let Some(waited) = usb.on_message(message) {
+                        // It worked here until now: a key held on it would stay down on the PC.
+                        self.raise_all_keys();
+                        if let Some(usb) = &self.usb {
+                            usb.open_again(waited);
+                        }
+                    }
+                }
                 None => eprintln!("nightjar: USB: ignored {message:?}: USB forwarding is off here"),
             },
             ControlEvent::FrameWarpModel(model) => {

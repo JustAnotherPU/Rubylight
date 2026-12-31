@@ -461,19 +461,11 @@ fn webos_24_rehides_the_pointer_after_sdl_redraws_the_normal_cursor() {
 }
 
 #[test]
-fn lg_pointer_hide_follows_mode_change_focus_and_first_warp_in_each_motion_burst() {
+fn lg_pointer_hides_on_mode_change_and_focus_but_never_puts_a_moving_remote_to_sleep() {
     use crate::sdl;
-    let mut pointer = super::input::PointerHide::default();
+    let pointer = super::input::PointerHide::default();
     let menu = StreamInputMode::default();
     let active = StreamInputMode::for_state(true, MouseMode::Capture, true, true);
-    let older = StreamInputMode::for_state(true, MouseMode::Capture, true, false);
-    let motion = |ms: u32| {
-        let mut event = sdl::Event::default();
-        event.bytes[..4].copy_from_slice(&sdl::MOUSEMOTION.to_ne_bytes());
-        event.bytes[4..8].copy_from_slice(&ms.to_ne_bytes());
-        event
-    };
-    assert!(!pointer.rehide(menu, &motion(0)));
     use super::input::PointerAction::{Hide, Relative};
     let mut actions = Vec::new();
     active.apply_pointer(menu, |action| actions.push(action));
@@ -482,12 +474,10 @@ fn lg_pointer_hide_follows_mode_change_focus_and_first_warp_in_each_motion_burst
     menu.apply_pointer(active, |action| actions.push(action));
     active.apply_pointer(menu, |action| actions.push(action));
     assert_eq!(actions, [Relative(false), Relative(true), Hide]);
-    assert!(pointer.rehide(active, &motion(u32::MAX - 4)));
-    for t in (3..1000).step_by(8) {
-        assert!(!pointer.rehide(active, &motion(t)));
-    }
-    assert!(pointer.rehide(active, &motion(1600)));
-    assert!(!pointer.rehide(older, &motion(2800)));
+    // Motion is what woke the remote, also the first one after a pause.
+    let mut motion = sdl::Event::default();
+    motion.bytes[..4].copy_from_slice(&sdl::MOUSEMOTION.to_ne_bytes());
+    assert!(!pointer.rehide(active, &motion));
     let mut focus = sdl::Event::default();
     focus.bytes[..4].copy_from_slice(&sdl::WINDOWEVENT.to_ne_bytes());
     for id in [
@@ -907,6 +897,31 @@ fn host_record_from_entry_preserves_shared_and_extra_fields() {
     assert_eq!(
         record.extra.get("custom_flag"),
         Some(&serde_json::json!(true))
+    );
+}
+
+/// The PC list turns these words into "Pair again" and what happened to the PC.
+#[test]
+fn another_certificate_at_a_pcs_address_is_not_just_offline() {
+    use nightjar_core::hosts::{EndpointSlot, HostEntry, manager::HostManager};
+    let dir = std::env::temp_dir().join(format!("nightjar-webos-reason-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create dir");
+    let manager = HostManager::open(&dir, None).expect("open");
+    let mut entry = HostEntry::default();
+    entry.shared.unique_id = "pc".into();
+    entry.local_endpoint = EndpointSlot::new("192.0.2.5", 47989);
+    entry.sync_shared_from_slots();
+    manager.upsert_tuple(entry);
+    let mut pc = manager.get_snapshot("pc").expect("known");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(super::offline_reason(&pc), None);
+    pc.unreachable = Some("No path over the internet.".into());
+    assert_eq!(super::offline_reason(&pc), pc.unreachable);
+    pc.another_certificate = true;
+    assert_eq!(
+        super::offline_reason(&pc).as_deref(),
+        Some(nightjar_desktop_config::failure_text::ANOTHER_PC_ANSWERS)
     );
 }
 

@@ -913,8 +913,8 @@ fn turning_usb_forwarding_off_in_the_console_detaches_attached_devices() {
         host.usb.on_message(
             "session-1",
             &butterpollo_stream::usb_forward::test_support::client(true),
-            true,
-            4,
+            2,
+            butterpollo_stream::usb_forward::test_support::rules(4),
             rubylight_protocol::usb::UsbMessage::AttachRequest {
                 request_id,
                 vid: 0x0781,

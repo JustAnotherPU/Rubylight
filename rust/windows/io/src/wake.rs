@@ -450,6 +450,27 @@ pub(crate) fn last_input_tick() -> Result<u32> {
     Ok(input.dwTime)
 }
 
+/// Whether somebody holds a mouse button at the PC, or used its mouse or keyboard in the last
+/// few seconds. A stream's own input is not theirs, but a button it holds counts as well.
+pub(crate) fn person_at_the_pc() -> bool {
+    use windows::Win32::{
+        System::SystemInformation::GetTickCount,
+        UI::Input::KeyboardAndMouse::{
+            GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON, VK_XBUTTON1, VK_XBUTTON2,
+        },
+    };
+    let held = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2]
+        .iter()
+        // SAFETY: reads one key's state.
+        .any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0);
+    let last_input = last_input_tick().ok().and_then(|at| {
+        // SAFETY: only reads the clock.
+        let ago = unsafe { GetTickCount() }.wrapping_sub(at);
+        std::time::Instant::now().checked_sub(std::time::Duration::from_millis(ago.into()))
+    });
+    butterpollo_input_policy::local_use::recent(last_input) || held
+}
+
 /// Seconds since the last input in this session, for `--idle-seconds`:
 /// `GetTickCount() - LASTINPUTINFO.dwTime`, wrapping, capped at a week.
 pub fn idle_seconds() -> Result<u32> {

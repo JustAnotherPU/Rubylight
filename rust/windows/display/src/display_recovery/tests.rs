@@ -1809,6 +1809,38 @@ fn replay_uses_the_ordinary_result_when_any_shortcut_read_fails_or_differs() -> 
     Ok(())
 }
 
+/// Windows ran the second screen at 60 Hz since the stream's start. With every display at its
+/// place, only the rate is put back: switching the displays on anew flickers for seconds.
+#[test]
+fn a_screen_at_another_rate_gets_only_its_rate_back() -> Result<()> {
+    let saved = crate::display::Snapshot::decode(&serde_json::json!({
+        "topology": [["A"], ["B"]], "primary": "A",
+        "modes": {"A":{"w":5120,"h":1440,"num":240,"den":1},
+                  "B":{"w":1920,"h":1080,"num":120,"den":1}}
+    }))?;
+    for (works, expected) in [(true, vec![false]), (false, vec![false, true])] {
+        let shown = std::cell::RefCell::new(saved.nodes.clone());
+        for node in shown.borrow_mut().iter_mut().filter(|n| n.device_id == "B") {
+            node.mode.refresh_hz = 60.;
+        }
+        let mut activated = Vec::new();
+        saved.restore_checked(
+            &["A".to_owned(), "B".to_owned()],
+            || Ok(true),
+            || Ok(shown.borrow().clone()),
+            |_, activate| {
+                activated.push(activate);
+                if works {
+                    shown.replace(saved.nodes.clone());
+                }
+                Ok(())
+            },
+        )?;
+        assert_eq!(activated, expected);
+    }
+    Ok(())
+}
+
 const MODES: (Mode, Mode) = ((1920, 1080, 60000), (2560, 1440, 60000));
 
 fn exclusive_tv() -> Result<Vec<u8>> {

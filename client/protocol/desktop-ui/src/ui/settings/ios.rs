@@ -11,15 +11,17 @@ use super::en;
 const HIDDEN: &[&str] = &[
     // Video
     "native_decoding",
+    "hdr_screen_switch",
     "hdr_desktop_brightness",
     // Display & image
     "window_mode",
+    // iOS puts the app to sleep with the screen, which ends the stream.
+    "screen_timeout_minutes",
     // Controller: USB forwarding, wired DualSense HID audio, and background window input are desktop-only.
     "background_controllers",
     "local_steam_buttons",
     "steam_controller_direct",
     "controller_audio",
-    "usb_forwarding",
     "usb_auto_forwarding",
     // Mouse & keyboard: desktop window confinement, side mouse buttons, desktop hotkeys.
     "right_drag_camera",
@@ -124,6 +126,7 @@ pub(super) fn finger_tap_name(action: FingerTapAction) -> &'static str {
         FingerTapAction::Keyboard => en("Keyboard"),
         FingerTapAction::PcKeyboard => en("PC keyboard"),
         FingerTapAction::OnScreenControls => en("On-screen controls"),
+        FingerTapAction::FloatingButton => en("Floating Control Center button"),
         FingerTapAction::RightClick => en("Right-click"),
         FingerTapAction::Escape => en("Escape"),
     }
@@ -170,7 +173,7 @@ mod tests {
     #[test]
     fn ios_hides_desktop_only_and_marks_mobile_rows() {
         assert!(hides("window_mode"));
-        assert!(hides("usb_forwarding"));
+        assert!(hides("usb_auto_forwarding"));
         assert!(hides("minimize_to_tray"));
         assert!(hides("native_decoding"));
         assert!(!hides("hdr"));

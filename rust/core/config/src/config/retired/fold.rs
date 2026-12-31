@@ -334,6 +334,10 @@ pub fn folded_packet_pacing_below(
     if read(host, below == Some("always")) {
         return Some("always".to_owned());
     }
+    // Off below stays off: only the Wi-Fi switch itself says anything else about it.
+    if below == Some("none") && wireless.and_then(parse_boolean).is_none() {
+        return Some("none".to_owned());
+    }
     if !read(wireless, below != Some("off")) {
         return Some("off".to_owned());
     }

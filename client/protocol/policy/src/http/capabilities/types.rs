@@ -1,5 +1,7 @@
 //! Core capability enums, permission masks, and parsed serverinfo [`Evidence`].
 
+use rubylight_native_api::usb::UsbHostState;
+
 /// The host software, for labels and wire-format quirks. Never gates a feature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Family {
@@ -363,6 +365,9 @@ pub enum Reason {
     FilePermission,
     /// The host forwards USB devices but has not allowed it for this device.
     UsbPermission,
+    /// The host takes USB devices once somebody pressed Set up, its driver is installed, it
+    /// restarted or its owner turned USB on again: [`Evidence::usb_state`] says which.
+    UsbSetup,
     /// The host shares folders but has granted this device none.
     FolderPermission,
 }
@@ -467,6 +472,9 @@ pub struct Evidence {
     pub pipeline_rates_version: i32,
     /// -1 without `DisplayScaleVersion`: the host ignores `rlDisplayScale`.
     pub display_scale_version: i32,
+    /// `ScrollPointsPerNotch`: how far one wheel notch scrolls on the host's screen, in points;
+    /// -1 where the host does not say (Windows, Linux and older hosts).
+    pub scroll_points_per_notch: i32,
     /// -1 without `SecondScreenVersion`: the host ends the first stream when a second one of the
     /// device starts.
     pub second_screen_version: i32,
@@ -486,6 +494,9 @@ pub struct Evidence {
     /// and `shared_folders` permissions.
     pub usb_offered: bool,
     pub usb_permission: bool,
+    /// Where the host stands with USB devices from this device; None from one that never takes
+    /// any and from one before that tells, whose `usb` feature and permission decide alone.
+    pub usb_state: Option<UsbHostState>,
     pub image_clipboard_offered: bool,
     pub folders_offered: bool,
     pub folder_permission: bool,

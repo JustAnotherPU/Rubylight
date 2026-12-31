@@ -6,6 +6,8 @@
 
 use std::ffi::c_void;
 
+use nightjar_policy::hosts::announced_addresses;
+
 #[cfg(target_os = "ios")]
 pub mod launcher;
 pub mod monitor;
@@ -60,6 +62,8 @@ mod ffi {
     unsafe extern "C" {
         pub fn nj_ios_is_foldable(ui_window: *mut c_void) -> bool;
         pub fn nj_ios_known_foldable() -> bool;
+        #[cfg(ios_home_screen)]
+        pub fn nj_ios_go_home() -> bool;
         pub fn nj_ios_regain_key(ui_window: *mut c_void) -> bool;
         pub fn nj_ios_match_screen_scale(ui_window: *mut c_void) -> bool;
         pub fn nj_ios_touch_radius(touch: *mut c_void) -> f32;
@@ -462,6 +466,20 @@ pub fn fold_division(ui_window: *mut c_void) -> Option<nightjar_policy::panel_fo
     {
         let _ = ui_window;
         None
+    }
+}
+
+/// Leaves Nightjar for the Home Screen of an iPhone or iPad. The main thread's. Nothing elsewhere, nor
+/// in a build for Apple's App Store (`build.rs`).
+pub fn go_home() {
+    #[cfg(ios_home_screen)]
+    {
+        // SAFETY: called on the main thread, as UIKit wants.
+        let left = unsafe { ffi::nj_ios_go_home() };
+        eprintln!(
+            "nightjar: to the Home Screen: {}",
+            if left { "asked" } else { "not possible" }
+        );
     }
 }
 
@@ -1395,7 +1413,7 @@ pub fn stop_bonjour_browser() {
 }
 
 /// Drains newly resolved `_nvstream._tcp` hosts as `(name, addresses, port)` tuples.
-pub fn poll_bonjour_hosts() -> Vec<(String, Vec<std::net::IpAddr>, u16)> {
+pub fn poll_bonjour_hosts() -> Vec<(String, Vec<String>, u16)> {
     #[cfg(any(target_os = "ios", target_os = "tvos"))]
     {
         let mut buf = [0u8; 16_384];
@@ -1413,25 +1431,13 @@ pub fn poll_bonjour_hosts() -> Vec<(String, Vec<std::net::IpAddr>, u16)> {
     }
 }
 
-fn parse_bonjour_ip(ip_str: &str) -> Option<std::net::IpAddr> {
-    use std::net::{IpAddr, Ipv6Addr};
-    if let Ok(ip) = ip_str.parse::<IpAddr>() {
-        return Some(ip);
-    }
-    let (addr, zone) = ip_str.split_once('%')?;
-    if zone.is_empty() {
-        return None;
-    }
-    addr.parse::<Ipv6Addr>().ok().map(IpAddr::V6)
-}
-
 /// Parses tab-separated `name\tip\tport` lines emitted by `nj_ios_bonjour_poll`, grouping
-/// addresses by `(name, port)`, filtering loopback, and ordering IPv4 before IPv6.
-pub fn parse_bonjour_poll_lines(raw: &str) -> Vec<(String, Vec<std::net::IpAddr>, u16)> {
+/// addresses by `(name, port)`, without loopback and in the order they are tried. A link-local IPv6
+/// address keeps its zone (`fe80::1%en0`): without it nothing can connect there.
+pub fn parse_bonjour_poll_lines(raw: &str) -> Vec<(String, Vec<String>, u16)> {
     use std::collections::BTreeMap;
-    use std::net::IpAddr;
 
-    let mut grouped: BTreeMap<(String, u16), Vec<IpAddr>> = BTreeMap::new();
+    let mut grouped: BTreeMap<(String, u16), Vec<String>> = BTreeMap::new();
     for line in raw.lines() {
         let mut parts = line.split('\t');
         let Some(name) = parts.next().map(str::trim).filter(|s| !s.is_empty()) else {
@@ -1443,36 +1449,25 @@ pub fn parse_bonjour_poll_lines(raw: &str) -> Vec<(String, Vec<std::net::IpAddr>
         let Some(port_str) = parts.next().map(str::trim) else {
             continue;
         };
-        let Some(ip) = parse_bonjour_ip(ip_str) else {
-            continue;
-        };
-        if ip.is_loopback() {
-            continue;
-        }
         let Ok(port) = port_str.parse::<u16>() else {
             continue;
         };
         if port == 0 {
             continue;
         }
-        let addrs = grouped.entry((name.to_owned(), port)).or_default();
-        if !addrs.contains(&ip) {
-            addrs.push(ip);
-        }
+        let addresses = grouped.entry((name.to_owned(), port)).or_default();
+        addresses.push(ip_str.to_owned());
     }
     grouped
         .into_iter()
-        .map(|((name, port), mut addresses)| {
-            addresses.sort_by_key(|a| !a.is_ipv4());
-            (name, addresses, port)
-        })
+        .map(|((name, port), addresses)| (name, announced_addresses(addresses), port))
+        .filter(|(_, addresses, _)| !addresses.is_empty())
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
     /// The second file of a name may replace the picker's first copy, which still waits to be sent.
     #[test]
@@ -1625,12 +1620,7 @@ mod tests {
         assert_eq!(parsed[0].2, 47989);
         assert_eq!(
             parsed[0].1,
-            vec![
-                IpAddr::V4(Ipv4Addr::new(192, 168, 1, 50)),
-                IpAddr::V6("fe80::1".parse::<Ipv6Addr>().unwrap()),
-                IpAddr::V6("fe80::2".parse::<Ipv6Addr>().unwrap()),
-                IpAddr::V6("fe80::3".parse::<Ipv6Addr>().unwrap()),
-            ]
+            ["192.168.1.50", "fe80::1", "fe80::2%en0", "fe80::3%5"]
         );
     }
 

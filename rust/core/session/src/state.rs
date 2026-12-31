@@ -15,10 +15,12 @@ pub mod crash;
 mod private;
 mod profile;
 pub mod recovery;
+mod usb;
 
 pub use client::Client;
 pub(crate) use private::create_for;
 pub use profile::{App, Credentials, CredentialsChanged, PrepCommand, ProfileFiles};
+pub use usb::{KEYBOARD_MOUSE, USB_ANSWER_KEY, USB_MODELS_KEY};
 
 // Shared with the Windows service, which compiles the file itself and writes with it.
 #[allow(

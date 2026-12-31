@@ -127,21 +127,22 @@ pub(super) fn handle_extension_packet(
                 None => tracing::debug!(len = payload.len(), "invalid motion cover request"),
             }
         }
-        // The registry checks the setting and the device's permission and
-        // queues the answer, which the pass below sends.
+        // The registry checks the rules and queues the answer, which the pass below sends.
         rubylight_protocol::usb::USB_MESSAGE_TYPE if encrypted => {
             match rubylight_protocol::usb::UsbMessage::decode(payload) {
                 Some(message) => {
-                    let (enabled, limit) = {
+                    let rules = {
                         let config = h.config.read().unwrap();
-                        // Never a guest's but one with keyboard and mouse.
-                        (
-                            config.usb_forwarding() && h.device_guests.full_access(s),
-                            config.usb_max_devices(),
-                        )
+                        crate::usb_forward::Rules {
+                            enabled: config.usb_forwarding(),
+                            permitted: h.device_guests.usb_allowed(s),
+                            limit: config.usb_max_devices(),
+                            network_adapters: config.usb_network_adapters(),
+                        }
                     };
+                    let version = rubylight_protocol::usb::UsbMessage::version(payload);
                     h.usb
-                        .on_message(&p.id, &s.launch.client, enabled, limit, message);
+                        .on_message(&p.id, &s.launch.client, version, rules, message);
                 }
                 None => {
                     tracing::debug!(len = payload.len(), "invalid USB message")

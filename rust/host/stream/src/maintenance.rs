@@ -102,20 +102,18 @@ pub fn trigger_update(h: &Shared) {
         return;
     }
     state["checking"] = json!(true);
+    state["recheck"] = json!(false);
     drop(state);
     let h = h.clone();
     tokio::spawn(async move {
         let result = async {
             let client = crate::updater::client(Duration::from_secs(35))?;
-            let releases = crate::updater::release_list(&client).await?;
-            // This executable must never advertise an installer for the former C++ host.
-            Ok::<_, anyhow::Error>(
-                releases
-                    .into_iter()
-                    .filter(|r| compatible_release(r, &h.config.read().unwrap()))
-                    .map(release_metadata)
-                    .collect::<Vec<_>>(),
-            )
+            let betas = h
+                .config
+                .read()
+                .unwrap()
+                .boolean("notify_pre_releases", false);
+            crate::updater::release_list(&client, betas).await
         }
         .await;
         let _ = tokio::task::spawn_blocking(move || {
@@ -123,28 +121,10 @@ pub fn trigger_update(h: &Shared) {
             record_check(&mut state, &result);
             match result {
                 Ok(releases) => {
-                    let current = env!("CARGO_PKG_VERSION");
-                    let latest = releases
-                        .iter()
-                        .filter_map(|r| r["tag_name"].as_str())
-                        .filter(|tag| newer(tag, current))
-                        .max_by(|a, b| {
-                            if newer(a, b) {
-                                std::cmp::Ordering::Greater
-                            } else if newer(b, a) {
-                                std::cmp::Ordering::Less
-                            } else {
-                                std::cmp::Ordering::Equal
-                            }
-                        })
-                        .map(str::to_owned);
-                    state["current_version"] = json!(current);
-                    state["update_available"] = json!(latest.is_some());
-                    state["latest_version"] = json!(latest);
-                    state["releases"] = json!(releases);
+                    let latest = offer(&mut state, releases, &h.config.read().unwrap());
                     drop(state);
                     crate::updater::remember_check(&h);
-                    tracing::info!(current, latest = ?latest, "release check succeeded");
+                    tracing::info!(current = env!("CARGO_PKG_VERSION"), latest = ?latest, "release check succeeded");
                     butterpollo_win_io::tray::show_update(
                         latest.as_deref().map(|tag| tag.trim_start_matches('v')),
                     );
@@ -166,6 +146,63 @@ pub fn trigger_update(h: &Shared) {
         })
         .await;
     });
+}
+/// Offer the newest of `releases` that this host may install by its settings of now: they may have
+/// changed since the check began.
+fn offer(
+    state: &mut Value,
+    mut releases: Vec<Value>,
+    config: &butterpollo_config::config::Config,
+) -> Option<String> {
+    let current = env!("CARGO_PKG_VERSION");
+    // This executable must never advertise an installer for the former C++ host.
+    releases.retain(|release| compatible_release(release, config));
+    let releases: Vec<_> = releases.into_iter().map(release_metadata).collect();
+    let latest = releases
+        .iter()
+        .filter_map(|r| r["tag_name"].as_str())
+        .filter(|tag| newer(tag, current))
+        .max_by(|a, b| {
+            if newer(a, b) {
+                std::cmp::Ordering::Greater
+            } else if newer(b, a) {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+        .map(str::to_owned);
+    state["current_version"] = json!(current);
+    state["update_available"] = json!(latest.is_some());
+    state["latest_version"] = json!(latest);
+    state["releases"] = json!(releases);
+    latest
+}
+/// Beta releases was switched, when it differs from `before`: off, a beta found or queued before is
+/// no longer offered anywhere. Either way a check is due now, or after the stream that runs.
+pub fn settings_saved(h: &Shared, before: &butterpollo_config::config::Config) {
+    let betas =
+        |config: &butterpollo_config::config::Config| config.boolean("notify_pre_releases", false);
+    let config = h.config.read().unwrap().clone();
+    if betas(&config) == betas(before) {
+        return;
+    }
+    let mut state = h.updates.lock().unwrap();
+    state["recheck"] = json!(true);
+    if !betas(&config) {
+        crate::updater::give_up_beta(&mut state);
+        let releases = state["releases"].as_array().cloned().unwrap_or_default();
+        let latest = offer(&mut state, releases, &config);
+        drop(state);
+        butterpollo_win_io::tray::show_update(
+            latest.as_deref().map(|tag| tag.trim_start_matches('v')),
+        );
+    } else {
+        drop(state);
+    }
+    if crate::updater::check_due(h) {
+        trigger_update(h);
+    }
 }
 /// Note the outcome of a release check in the update state.
 fn record_check(state: &mut Value, result: &Result<Vec<Value>>) {
@@ -569,6 +606,34 @@ mod tests {
             Config::default().updates(),
             butterpollo_config::config::UpdatesMode::TellMe
         );
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn a_check_offers_what_the_settings_of_its_end_allow() {
+        let release = |tag: &str| {
+            let version = tag.trim_start_matches('v');
+            json!({"tag_name":tag,"draft":false,"prerelease":tag.contains('-'),"assets":[
+                {"name":format!("rubylight-setup-{version}.exe")},
+                {"name":format!("rubylight-{version}-linux-x86_64.deb")}]})
+        };
+        let betas = Config::parse("notify_pre_releases=true").unwrap();
+        let found = |tags: &[&str], config: &Config| {
+            let mut state = json!({});
+            let latest = offer(
+                &mut state,
+                tags.iter().map(|t| release(t)).collect(),
+                config,
+            );
+            assert_eq!(state["update_available"], latest.is_some());
+            latest
+        };
+        let out = ["v900.0.1-beta.10", "v900.0.1-beta.9", "v900.0.0"];
+        assert_eq!(found(&out, &betas).unwrap(), "v900.0.1-beta.10");
+        // Switched off while GitHub was asked.
+        assert_eq!(found(&out, &Config::default()).unwrap(), "v900.0.0");
+        let current = format!("v{}", env!("CARGO_PKG_VERSION"));
+        assert_eq!(found(&[&current], &betas), None);
     }
 
     #[test]

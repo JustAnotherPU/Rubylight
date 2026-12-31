@@ -283,7 +283,6 @@ pub fn visible(directory: &Path, warnings: &Warnings) -> Vec<Warning> {
                     | GAMES_UNCAPPED
                     | crate::updater::DISPLAY_DRIVER
                     | crate::updater::GAMEPAD_DRIVER
-                    | crate::updater::UPDATE_FAILED
             )
         });
     }
@@ -343,7 +342,8 @@ pub fn problem(directory: &Path, warnings: &Warnings) -> Option<Problem> {
     };
     // As the console titles them (`host-readiness.ts`).
     let title = match only.code.as_str() {
-        FIREWALL => "Windows Firewall blocks Rubylight",
+        FIREWALL if cfg!(windows) => "Windows Firewall blocks Rubylight",
+        FIREWALL => "a firewall blocks Rubylight",
         crate::updater::UPDATE_FAILED => "the automatic update failed",
         crate::updater::DISPLAY_DRIVER => {
             "the virtual display driver is not set up for this version"
@@ -354,6 +354,10 @@ pub fn problem(directory: &Path, warnings: &Warnings) -> Option<Problem> {
         crate::updater::RESTART_WINDOWS => "Restart Windows to finish setup",
         crate::gamepad_driver::BROKEN | crate::gamepad_driver::WAITS => {
             "the virtual gamepad driver doesn't work"
+        }
+        #[cfg(windows)]
+        crate::gamepad_driver::XBOX_UNSEEN | crate::gamepad_driver::XBOX_UNSEEN_SETUP => {
+            "games can't see the controller type"
         }
         "video_encoder" => "the video encoder can't start",
         "webrtc_server" => "browser streaming can't start",
@@ -658,6 +662,18 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn a_failed_automatic_update_is_told_on_every_system() -> Result<()> {
+        let directory = tempdir()?;
+        let warnings = Warnings::default();
+        warnings.set(crate::updater::UPDATE_FAILED, "It could not be installed.");
+        assert_eq!(visible(directory.path(), &warnings).len(), 1);
+        let shown = problem(directory.path(), &warnings).unwrap();
+        assert_eq!(shown.text, "Needs a look: the automatic update failed");
+        assert_eq!(shown.page, PAGE_UPDATES);
+        Ok(())
+    }
+
     #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn the_tray_names_what_needs_a_look_and_the_page_that_helps() -> Result<()> {
@@ -670,14 +686,13 @@ mod tests {
             warnings.set(code, "for information");
         }
         assert_eq!(now(), None);
-        warnings.set(FIREWALL, "Windows Firewall rule \"x\" blocks it.");
-        assert_eq!(
-            now(),
-            Some((
-                "Needs a look: Windows Firewall blocks Rubylight".into(),
-                PAGE_HOME
-            ))
-        );
+        warnings.set(FIREWALL, "A rule blocks it.");
+        let firewall = if cfg!(windows) {
+            "Needs a look: Windows Firewall blocks Rubylight"
+        } else {
+            "Needs a look: a firewall blocks Rubylight"
+        };
+        assert_eq!(now(), Some((firewall.into(), PAGE_HOME)));
         warnings.set(crate::updater::UPDATE_FAILED, "It could not be installed.");
         assert_eq!(now(), Some(("2 things need a look".into(), PAGE_HOME)));
         // Dismissed in the console: the tray drops it too.
