@@ -131,7 +131,7 @@ fn worker(pipe: &dyn HelperPipe) -> Result<()> {
         "WGC helper must run as the signed-in user"
     );
     let deadline = Instant::now() + START_TIMEOUT;
-    let (name, hdr, config, wake, window) = loop {
+    let (name, hdr, config, wake, window, refused_before) = loop {
         match pipe.receive_json::<Request>()? {
             Some(Request::Start {
                 version,
@@ -140,12 +140,20 @@ fn worker(pipe: &dyn HelperPipe) -> Result<()> {
                 config,
                 wake,
                 window,
+                refused_before,
             }) => {
                 ensure!(version == VERSION, "unsupported WGC protocol version");
                 // The host duplicated it into this process; closed on exit.
                 let wake = owned(HANDLE(usize::try_from(wake)? as *mut _));
                 let window = window.map(usize::try_from).transpose()?;
-                break (name, hdr, capture_config(&config), wake, window);
+                break (
+                    name,
+                    hdr,
+                    capture_config(&config),
+                    wake,
+                    window,
+                    refused_before,
+                );
             }
             Some(Request::Stop) => return Ok(()),
             Some(_) => bail!("unexpected WGC startup command"),
@@ -157,6 +165,7 @@ fn worker(pipe: &dyn HelperPipe) -> Result<()> {
         );
         std::thread::sleep(Duration::from_millis(2));
     };
+    super::super::wgc::REFUSED_BEFORE.store(refused_before, Ordering::Relaxed);
     let _com = ComGuard::new()?;
     // Latency-critical: this thread copies and publishes every captured frame
     // on a 500 µs poll. `Priority::input` keeps the MMCSS boost (18) that
