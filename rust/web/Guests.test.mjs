@@ -5,7 +5,7 @@ import { createTestServer } from './test-server.mjs';
 import { WebIdlGamepad } from './test-gamepad.mjs';
 
 // Guests of the Stream page (docs/browser-guests.md): the owner's links and the guest page's client.
-globalThis.location = new URL('https://192.168.4.69:47990/guest/');
+globalThis.location = new URL('https://192.168.6.69:47990/guest/');
 globalThis.window = new EventTarget();
 const server = await createTestServer();
 const guests = await server.ssrLoadModule('/src/lib/guests.ts');
@@ -32,26 +32,26 @@ test('a link lasts one hour, a day, or five minutes to seven days', () => {
 });
 
 test('the link carries the token in its fragment, at an address a guest can open', () => {
-  assert.equal(guests.guestLink('192.168.4.69:47990', TOKEN), `https://192.168.4.69:47990/guest/#${TOKEN}`);
+  assert.equal(guests.guestLink('192.168.6.69:47990', TOKEN), `https://192.168.6.69:47990/guest/#${TOKEN}`);
   // A console opened on this PC gives the PC's LAN address instead of localhost.
   const page = (host) => {
     const url = new URL(`https://${host}/`);
     return { hostname: url.hostname, host: url.host, port: url.port };
   };
   // The link goes to the guest page's own port, never the console's.
-  assert.equal(guests.linkAddress(page('localhost:47990'), ['192.168.4.69'], 47991), '192.168.4.69:47991');
-  assert.equal(guests.linkAddress(page('127.0.0.1:47990'), ['192.168.4.69'], 47991), '192.168.4.69:47991');
-  assert.equal(guests.linkAddress(page('[::1]:47990'), ['192.168.4.69'], 47991), '192.168.4.69:47991');
-  assert.equal(guests.linkAddress(page('pc.local:47990'), ['192.168.4.69'], 47991), 'pc.local:47991');
+  assert.equal(guests.linkAddress(page('localhost:47990'), ['192.168.6.69'], 47991), '192.168.6.69:47991');
+  assert.equal(guests.linkAddress(page('127.0.0.1:47990'), ['192.168.6.69'], 47991), '192.168.6.69:47991');
+  assert.equal(guests.linkAddress(page('[::1]:47990'), ['192.168.6.69'], 47991), '192.168.6.69:47991');
+  assert.equal(guests.linkAddress(page('pc.local:47990'), ['192.168.6.69'], 47991), 'pc.local:47991');
   assert.equal(guests.linkAddress(page('localhost:47990'), [], 47991), 'localhost:47991');
   // An address the owner typed without a port gets the guest port; one with a port keeps it.
   assert.equal(guests.withPort('home.example.org', 47991), 'home.example.org:47991');
   assert.equal(guests.withPort(' home.example.org:443 ', 47991), 'home.example.org:443');
   assert.equal(guests.withPort('[2001:db8::1]', 47991), '[2001:db8::1]:47991');
   assert.equal(guests.withPort('[2001:db8::1]:8443', 47991), '[2001:db8::1]:8443');
-  for (const good of ['192.168.4.69:47990', 'home.example.org', '[2001:db8::1]:47990']) assert.ok(guests.validAddress(good), good);
+  for (const good of ['192.168.6.69:47990', 'home.example.org', '[2001:db8::1]:47990']) assert.ok(guests.validAddress(good), good);
   for (const bad of ['', 'a b', 'host/path', 'https://host', 'host:port', 'host#x']) assert.ok(!guests.validAddress(bad), bad);
-  assert.equal(guests.addressProblem('192.168.4.69:47990'), undefined);
+  assert.equal(guests.addressProblem('192.168.6.69:47990'), undefined);
   assert.equal(guests.addressProblem('host/path'), 'A host name or IP address, with an optional port');
   for (const local of ['localhost:47990', '127.0.0.1', '[::1]:47990', 'pc.localhost'])
     assert.equal(guests.addressProblem(local), 'Only this PC opens this address', local);
@@ -487,10 +487,10 @@ test('an internet invite names the guest ports and takes the address the host fo
   assert.equal(guests.guestPorts(47991, []), 'TCP 47991');
   assert.deepEqual(guests.AUDIENCES.map((a) => a.value), ['local', 'internet']);
   // The local choice keeps the console's address; the internet one takes the host's, or none.
-  assert.equal(guests.suggestedAddress('local', '192.168.4.69:47991', reachFixture()), '192.168.4.69:47991');
-  assert.equal(guests.suggestedAddress('internet', '192.168.4.69:47991', reachFixture()), '203.0.113.5:47991');
-  assert.equal(guests.suggestedAddress('internet', '192.168.4.69:47991', reachFixture({ address: null })), '');
-  assert.equal(guests.suggestedAddress('internet', '192.168.4.69:47991', null), '');
+  assert.equal(guests.suggestedAddress('local', '192.168.6.69:47991', reachFixture()), '192.168.6.69:47991');
+  assert.equal(guests.suggestedAddress('internet', '192.168.6.69:47991', reachFixture()), '203.0.113.5:47991');
+  assert.equal(guests.suggestedAddress('internet', '192.168.6.69:47991', reachFixture({ address: null })), '');
+  assert.equal(guests.suggestedAddress('internet', '192.168.6.69:47991', null), '');
   assert.deepEqual(
     guests.portLines([
       { protocol: 'TCP', port: 47991, external: 47991, reason: null },
