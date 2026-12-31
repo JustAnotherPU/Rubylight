@@ -67,7 +67,11 @@ pub(crate) struct Helper(Option<Child>);
 impl Helper {
     /// Runs this program with `flag` and its `numbers` until it says that it is done.
     pub fn of_host(flag: &str, numbers: &[u32], until: Instant) -> Result<Self> {
-        let mut command = Command::new(std::env::current_exe()?);
+        let host = std::env::current_exe()?;
+        // A test is no host: the live display tests name a built one.
+        #[cfg(test)]
+        let host = std::env::var_os("RUBYLIGHT_TEST_HOST").map_or(host, Into::into);
+        let mut command = Command::new(host);
         command
             .arg(flag)
             .args(numbers.iter().map(ToString::to_string));

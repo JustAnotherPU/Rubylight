@@ -71,7 +71,10 @@ class GitHub:
             return [{'name': name, 'conclusion': ended} for name, ended in self.jobs[int(found[1])].items()]
         workflow, query = re.fullmatch(r'actions/workflows/([^/]+)/runs(.*)', path).groups()
         if not query:
-            return self.others.get((repository, workflow), [])
+            answer = self.others.get((repository, workflow), [])
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
         # Whatever else GitHub may send with main's runs has to be sorted out here.
         return self.runs[workflow]
 
@@ -247,6 +250,19 @@ class BeforeSigning(Case):
                     self.refused(f'never two logins at once: {place[1]} run 77 is {status}', 'others')
         self.github.others = dict.fromkeys(sf.LOGINS, [ended])
         self.assertEqual(self.github.call('others'), (0, '', ''))
+
+    def test_only_a_nightjar_without_the_new_workflow_has_no_runs_of_it(self):
+        gone, later = RuntimeError('[...] ended with 1: gh: Not Found (HTTP 404)'), RuntimeError('[...] ended with 1: gh: HTTP 502')
+        build = ('RamazanKara/nightjar', 'release-build.yml')
+        self.github.others = {build: gone}
+        self.assertEqual(self.github.call('others'), (0, '', ''))
+        self.github.others = {build: gone, sf.LOGINS[-1]: [{'id': 77, 'status': 'queued'}]}
+        self.refused('never two logins at once: nightjar-mirror.yml run 77', 'others')
+        # No other answer that didn't come is a no.
+        for place, answer in ((build, later), *((place, answer) for place in sf.LOGINS if place != build for answer in (gone, later))):
+            with self.subTest(place=place, answer=str(answer)):
+                self.github.others = {place: answer}
+                self.assertRaises(RuntimeError, self.github.call, 'others')
 
 
 class Take(Case):
