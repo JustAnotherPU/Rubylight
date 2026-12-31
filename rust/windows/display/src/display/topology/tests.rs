@@ -1039,8 +1039,36 @@ fn a_layout_windows_does_not_save_still_switches_the_display_on() {
         if modes.is_some() { 87 } else { 0 }
     });
     assert!(!kept.unwrap());
-    assert_eq!(calls, [(true, true), (true, false), (false, true)]);
+    let refused = [(true, true), (true, false)];
+    assert_eq!(calls, [&refused[..], &refused, &[(false, true)]].concat());
     assert!(switch_on(&paths, &modes, Recall::Save, |_, _, _| 87).is_err());
+}
+
+/// A 120 Hz monitor fell to 60 Hz as the stream's display was switched on beside it. Windows
+/// saved that for the next stream, whose start then took seconds longer to put it right.
+#[test]
+fn switching_a_display_on_leaves_the_others_their_refresh_also_for_the_next_stream() {
+    let (paths, modes) = panel_and_ours();
+    for refuses_exact in [false, true] {
+        let (mut hz, mut saved) = (120, None);
+        let kept = switch_on(&paths, &modes, Recall::Save, |_, _, flags| {
+            let adjusts = flags.contains(SDC_ALLOW_CHANGES);
+            if refuses_exact && !adjusts {
+                return 87;
+            }
+            if adjusts {
+                hz = 60;
+            }
+            if flags.contains(SDC_SAVE_TO_DATABASE) {
+                saved = Some(hz);
+            }
+            0
+        });
+        assert!(kept.unwrap());
+        // Refused as it is, the display still comes on.
+        let expected = if refuses_exact { 60 } else { 120 };
+        assert_eq!((hz, saved), (expected, Some(expected)));
+    }
 }
 
 #[test]

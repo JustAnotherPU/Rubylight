@@ -53,13 +53,14 @@ fn native_virtual_display_left_off_by_windows_is_switched_on_without_retiming_ot
         SetDisplayConfig(
             Some(&off),
             Some(&active.modes),
-            SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES,
+            SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG,
         )
     })?;
     anyhow::ensure!(
         !monitors()?.iter().any(ours),
         "virtual display stayed on after switching it off"
     );
+    assert_eq!(timings()?, before, "switching it off retimed the others");
     let recovered = display.current_monitor()?;
     assert!(display.owns_monitor(&recovered));
     assert!(display.switched_on);
@@ -71,7 +72,7 @@ fn native_virtual_display_left_off_by_windows_is_switched_on_without_retiming_ot
         SetDisplayConfig(
             Some(&off),
             Some(&active.modes),
-            SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES,
+            SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG,
         )
     })?;
     display.last_feed = Instant::now() - Duration::from_secs(2);
