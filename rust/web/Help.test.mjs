@@ -83,17 +83,17 @@ test('Troubleshoot holds the recovery Help had, in the order of the page map, un
 test('Help draws this PC’s name and address with a copy button, and pairing one click away', async () => {
   const { default: ConnectionHelp } = await server.ssrLoadModule('/src/components/help/ConnectionHelp.svelte');
   const draw = (changes) =>
-    render(ConnectionHelp, { props: { metadata: { host_name: 'Gaming PC', pc_address: '192.168.6.20', pc_addresses: ['192.168.4.20', '10.0.0.7'], paired_devices: 2, ...changes } } }).body;
+    render(ConnectionHelp, { props: { metadata: { host_name: 'Gaming PC', pc_address: '192.168.6.20', pc_addresses: ['192.168.6.20', '10.0.0.7'], paired_devices: 2, ...changes } } }).body;
   const out = draw({});
   assert.match(out, /Gaming PC/);
-  assert.match(out, /192\.168\.4\.20/);
+  assert.match(out, /192\.168\.6\.20/);
   assert.match(out, /Copy address/);
   assert.equal(out.match(/aria-label="Copy address"/g)?.length, 2);
   assert.match(out, /Other networks[\s\S]*10\.0\.0\.7/);
   assert.match(out, /href="\/devices\?pair=qr"/);
   assert.doesNotMatch(out, /class="button primary/);
   // Nothing paired yet: Pair a device is the page's main action.
-  const fresh = draw({ paired_devices: 0, pc_addresses: ['192.168.4.20'] });
+  const fresh = draw({ paired_devices: 0, pc_addresses: ['192.168.6.20'] });
   assert.match(fresh, /None yet/);
   assert.match(fresh, /class="button primary sm[^"]*"[^>]*href="\/devices\?pair=qr"/);
   assert.doesNotMatch(fresh, /Other networks/);
