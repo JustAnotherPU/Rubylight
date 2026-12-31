@@ -379,7 +379,7 @@ For a snapshot run `python3 tools/ci.py wip/my-topic --json --no-wait`. Check `s
 
 #### What a pull request runs
 
-GitHub gives the whole account a fixed number of runners, few of them Macs, and serves whoever asks first. So a push to a pull request starts only Linux jobs, picked by the changed paths: the host's Linux build and tests, the check of its Windows code, the console, Nightjar's tests for Android and its Linux and webOS builds, the tools and the website. A new push stops the run before it. The long jobs of all pull requests take turns on a few runners (`concurrency` groups named `pull-request-…`), which a release or a beta never shares.
+GitHub gives the whole account a fixed number of runners, few of them Macs, and serves whoever asks first. So a push to a pull request starts only Linux jobs, picked by the changed paths: the host's Linux build and tests, the check of its Windows code, the console, Nightjar's tests for Android and of all its Rust crates, its Linux and webOS builds, the tools and the website. A new push stops the run before it. The long jobs of all pull requests take turns on a few runners (`concurrency` groups named `pull-request-…`), which a release or a beta never shares.
 
 The Windows and Mac jobs and Nightjar's Android build start with the label `full checks`, which only people with triage rights can set:
 

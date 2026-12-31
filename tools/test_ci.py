@@ -1270,6 +1270,15 @@ class PullRequestRunners(unittest.TestCase):
         for name in ('nightjar-macos', 'nightjar-ios', 'nightjar-windows', 'nightjar-windows-arm64', 'macos-host'):
             self.assertEqual(started[name], set(), name)
 
+    def test_the_shared_client_crates_are_tested_once_with_and_without_the_app(self):
+        # protocol/build-android.sh tests them in `build`, which a pull request gets only with the label.
+        for root, name in ((ci.ROOT, 'nightjar-android'), (ci.ROOT / 'client', 'android')):
+            [workflow] = [workflow for stem, _, workflow in self._workflows(root) if stem == name]
+            for event in (self.PUSH, self.NEW_COMMIT, self.ASKED):
+                tested = [job for job in self._started(workflow, event) for step in workflow['jobs'][job]['steps']
+                          if 'protocol/build-android.sh' in step.get('run', '') and _expression(str(step.get('if', 'true')), event)]
+                self.assertEqual(len(tested), 1, f'{name} {event}: {tested}')
+
     def test_the_label_starts_all_checks_once(self):
         asked = {}
         for name, trigger, workflow in self._workflows():
