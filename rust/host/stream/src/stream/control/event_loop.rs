@@ -1580,6 +1580,95 @@ mod direct_input_tests {
         }
     }
 
+    /// The first controller's stick moves while a second one joins: a packet from before, late
+    /// or repeated after a loss, leaves the second one plugged in, on the numbered way and the
+    /// plain one. Its own last packet unplugs it, also when only a repeat brings that.
+    #[test]
+    fn an_older_packet_of_one_controller_never_unplugs_another() {
+        use rubylight_protocol::input_repeat::{LAUNCH_PARAMETER, Sender};
+        const PADS: u8 = 0x10;
+        let fixture = crate::state::test_support::Fixture::new();
+        let state = |id: u8, active: u8, x: i8| {
+            let mut packet = pad(0, x);
+            (packet[10], packet[12]) = (id, active);
+            packet
+        };
+        let mut arrival = [0; 16];
+        arrival[..8].copy_from_slice(&[0, 0, 0, 12, 4, 0, 0, 0x55]);
+        (arrival[8], arrival[9]) = (1, 2);
+        // Whom each controller packet leaves plugged in, as the virtual pads read it.
+        let masks = |p: &mut ControlPeer| -> Vec<u16> {
+            std::mem::take(&mut p.inputs)
+                .iter()
+                .filter_map(|event| match event {
+                    input::Input::Controller { active, .. } => Some(*active),
+                    _ => None,
+                })
+                .collect()
+        };
+        for numbered in [true, false] {
+            let mut launch = fixture.launch(fixture.client(u32::MAX), Role::Stream);
+            if numbered {
+                launch.options.insert(LAUNCH_PARAMETER.into(), "1".into());
+            }
+            let session = Session::new(launch, Default::default());
+            let mut p = ControlPeer::new(
+                &fixture.host,
+                &session.launch,
+                PeerID(0),
+                Some(session.clone()),
+                &ControlSeqMemory::default(),
+            );
+            if !numbered {
+                for packet in [
+                    &state(0, 0b01, 9)[..],
+                    &arrival,
+                    &state(1, 0b11, 0),
+                    &state(0, 0b01, 9),
+                    &state(1, 0b01, 0),
+                ] {
+                    let _ = handle_input_packet(
+                        &fixture.host,
+                        0x30,
+                        &mut p,
+                        &session,
+                        packet,
+                        true,
+                        &mut Vec::new(),
+                    );
+                }
+                assert_eq!(masks(&mut p), [0b01, 0b11, 0b11, 0b01]);
+                continue;
+            }
+            p.repeat = PeerRepeat::offered(&session);
+            let mut sender = Sender::default();
+            let mut seq = 0;
+            let mut write = |sender: &mut Sender| {
+                let mut body = Vec::new();
+                seq += 1;
+                assert!(sender.write(seq, &mut body));
+                (seq, body)
+            };
+            assert!(sender.state(PADS, &state(0, 0b01, 9), true));
+            let late = write(&mut sender);
+            let mut messages = Vec::new();
+            for packet in [&arrival[..], &state(1, 0b11, 0)] {
+                messages.push(Vec::new());
+                assert!(sender.transition(PADS + 1, packet, messages.last_mut().unwrap()));
+            }
+            for message in &messages {
+                take_message(&fixture.host, 0x30, &mut p, &session, message);
+            }
+            take_datagram(&fixture.host, 0x30, &mut p, &session, late.0, &late.1);
+            assert_eq!(masks(&mut p), [0b11, 0b11]);
+            // Its last packet's message is lost: the next datagram has it.
+            assert!(sender.transition(PADS + 1, &state(1, 0b01, 0), &mut Vec::new()));
+            let (seq, body) = write(&mut sender);
+            take_datagram(&fixture.host, 0x30, &mut p, &session, seq, &body);
+            assert_eq!(masks(&mut p).first(), Some(&0b01));
+        }
+    }
+
     #[test]
     fn direct_input_replay_guard_persists_across_enet_reconnect_for_same_launch() {
         let fixture = crate::state::test_support::Fixture::new();

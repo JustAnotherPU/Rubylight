@@ -158,3 +158,9 @@ test('a loopback-only host cannot open private networks with a restart', () => {
   assert.doesNotMatch(html, /Restart Rubylight|Add network/);
   assert.match(html, /Listen address/);
 });
+
+test('a host on IPv6 only says that its Tailscale address reaches nobody', () => {
+  assert.match(panel({ ipv6Only: true, enabled: true }), /listens on IPv6 only.*IPv4 and IPv6/);
+  assert.doesNotMatch(panel({ ipv6Only: false, enabled: true }), /IPv6 only/);
+  assert.doesNotMatch(panel({ ipv6Only: true, enabled: true, tailscale: false, zerotier: true }), /IPv6 only/);
+});

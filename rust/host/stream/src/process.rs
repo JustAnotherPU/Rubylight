@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 
+mod big_picture;
 mod commands;
 mod focus;
 mod frame_generation;
@@ -179,6 +180,8 @@ pub struct RunningApp {
     steam_big_picture: butterpollo_session::steam_big_picture::State,
     /// Profile directory holding `steam-big-picture.json` while stream-scoped Big Picture is active.
     steam_big_picture_dir: Option<std::path::PathBuf>,
+    /// The Steam Big Picture entry, which ends when the player closes Big Picture.
+    big_picture: Option<big_picture::BigPicture>,
     /// A game Playnite starts.
     playnite: Option<crate::playnite::Launch>,
     /// Playnite's fullscreen mode, closed when the app stops.
@@ -492,6 +495,7 @@ impl RunningApp {
             steam_check: std::time::Instant::now(),
             steam_big_picture: butterpollo_session::steam_big_picture::State::default(),
             steam_big_picture_dir: None,
+            big_picture: big_picture::BigPicture::of(app),
             playnite: None,
             playnite_fullscreen: false,
             lossless: None,

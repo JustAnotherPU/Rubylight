@@ -99,7 +99,10 @@ pub(super) fn handle_input_packet(
         apply_guest_release(p, kind);
     }
     match event {
-        Ok(event) => {
+        Ok(mut event) => {
+            // The client's own mask: its direct datagrams name the same one.
+            let notice = reliable_direct_input_notice(&event);
+            p.joined_pads.observe(&mut event, p.seen);
             let permission = required_permission(&event);
             // Remember setup even when denied. Read the unplug generation before
             // admission so a later permission change is still seen on the next state.
@@ -149,9 +152,7 @@ pub(super) fn handle_input_packet(
                     }
                 }
             }
-            let mut event = event;
             s.note_input(&event, p.seen);
-            let notice = reliable_direct_input_notice(&event);
             super::ps_speaker::input(p, &mut event, speaker);
             p.audio_haptics
                 .input(&mut event, haptics_negotiated(&s.config, peer_channels));

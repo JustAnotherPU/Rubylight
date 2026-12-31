@@ -1915,7 +1915,7 @@ export const features: Feature[] = [
       de: 'Ein schwarzes Bild oder eins deiner Wahl verdeckt alle Monitore am PC, und dein Stream läuft darunter weiter. Nightjar zeigt dir, dass alle verdeckt sind.',
     },
     on: 'any',
-    guide: 'configuration/#this-pc',
+    guide: 'settings/#this-pc',
   },
   {
     id: 'sleep-after',

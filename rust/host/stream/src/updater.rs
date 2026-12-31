@@ -449,6 +449,10 @@ fn poll_with(h: &Shared, hashed: Option<Hashed>, hash: &dyn Fn(&std::path::Path)
     let Ok(transition) = h.launch_transition.try_lock() else {
         return;
     };
+    // An update ends the host, and the USB driver's installation is not to be left to itself.
+    if h.usb_setup.running() {
+        return;
+    }
     let phase = h.updates.lock().unwrap()["phase"]
         .as_str()
         .unwrap_or("idle")

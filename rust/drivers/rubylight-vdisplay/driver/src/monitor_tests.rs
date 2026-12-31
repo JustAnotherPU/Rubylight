@@ -175,6 +175,32 @@ fn a_slower_custom_rate_keeps_the_stream_rate_but_not_stale_history() {
 }
 
 #[test]
+fn own_sizes_are_listed_after_a_resize_too_but_never_remembered() {
+    let requested = Mode {
+        width: 1920,
+        height: 1080,
+        refresh_mhz: vec![120_000],
+    };
+    let created = modes::advertised_modes(requested, &[]);
+    let monitor = Monitor::pending(1, 1, 1, created, false, false);
+    assert!(!monitor.listed_modes().iter().any(|m| m.height == 1024));
+    let own = OwnSize {
+        width: 1280,
+        height: 1024,
+        refresh_mhz: 60_000,
+    };
+    monitor.own.set(vec![own]).unwrap();
+    for (width, height, count) in [(1920, 1080, 1), (2560, 1440, 1), (1280, 720, 0)] {
+        let modes = monitor.updated_modes(width, height, 120_000, &monitor.modes());
+        let listed = monitor.listed(modes.clone());
+        assert_eq!((listed[0].width, listed[0].height), (width, height));
+        assert_eq!(listed.iter().filter(|m| m.height == 1024).count(), count);
+        assert!(!modes.iter().any(|m| m.height == 1024));
+        *lock(&monitor.modes) = modes;
+    }
+}
+
+#[test]
 fn departure_waits_for_a_replacement_that_already_took_the_worker() {
     let monitor = Monitor::pending(1, 1, 101, Vec::new(), false, false);
     *lock(&monitor.swap) = Some(SwapChainProcessor::new());

@@ -130,6 +130,17 @@ fn client_in(key: Option<&str>, processes: &[Process]) -> Client {
     }
 }
 
+/// Whether the running Steam names a game that runs. Reads one value, so it may be asked often:
+/// the marks that [`game_runs`] looks at too are one for each game the user has.
+pub fn names_a_game() -> bool {
+    key().is_ok_and(|key| names_a_game_in(&key))
+}
+fn names_a_game_in(key: &str) -> bool {
+    as_session_user_strict(|| number(key, "RunningAppID"))
+        .flatten()
+        .is_some_and(|app| app != 0)
+}
+
 /// Whether the running Steam says a game runs; none when it does not say.
 pub fn game_runs() -> Option<bool> {
     game_runs_in(&key().ok()?)

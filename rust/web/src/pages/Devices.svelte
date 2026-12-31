@@ -13,11 +13,12 @@
   import DeviceEditor from '../components/devices/DeviceEditor.svelte';
   import PairPanel from '../components/devices/PairPanel.svelte';
   import { hasPairingAddress } from '../components/devices/pairLink';
+  import DeviceRow from '../components/devices/DeviceRow.svelte';
+  import RowMenu from '../components/devices/RowMenu.svelte';
   import UsbDevices from '../components/devices/UsbDevices.svelte';
-  import { showUsb } from '../components/devices/usb';
   import { grantedLabels } from '../components/devices/device';
   import { accessLabel, accessSummary } from '../components/devices/access';
-  import { api, type Client, type UsbAttachment } from '../lib/api';
+  import { api, type Client, type UsbAttachment, type UsbHostState } from '../lib/api';
   import { confirm, failed } from '../lib/feedback.svelte';
   import { poll } from '../lib/format';
   import { guardNavigation, link, navigate, query } from '../lib/router.svelte';
@@ -86,6 +87,9 @@
   /** The USB attachment being detached. */
   let usbBusy = $state<number | null>(null);
   let latestUsbLoad = 0;
+  /** Where this PC stands with USB devices, and why its last set up failed. */
+  let usbHost = $state<UsbHostState | null>(null);
+  let usbHostError = $state<string | null>(null);
 
   // Its own request and error, so a host without USB forwarding still lists its devices.
   async function loadUsb() {
@@ -95,10 +99,19 @@
       const result = await api.usb.list();
       if (id !== latestUsbLoad) return;
       usbDevices = result.devices;
+      usbHost = result.state ?? null;
+      usbHostError = result.error ?? null;
       usbError = '';
     } catch (error) {
       if (id === latestUsbLoad) usbError = error instanceof Error ? error.message : String(error);
     }
+  }
+
+  /** Set up and the switch: turning USB on again is the same press, without an installation. */
+  async function switchUsb(on: boolean) {
+    await run('usb', () => (on ? api.usb.setUp() : api.config.patch({ usb_forwarding: false })),
+      on ? 'USB devices could not be set up' : 'USB devices could not be turned off');
+    await loadUsb();
   }
 
   async function detachUsb(device: UsbAttachment) {
@@ -264,34 +277,6 @@
   /** The device's initial: its name says more than a guessed device kind. */
   const initial = (name: string) => [...name.trim()][0]?.toLocaleUpperCase() ?? '?';
 
-  /** A row menu closes on a click outside it and on Escape, like other menus. */
-  function menu(node: HTMLDetailsElement) {
-    const outside = (event: MouseEvent) => {
-      const target = event.target as Element;
-      if (!node.open || node.contains(target)) return;
-      // A confirm dialog a menu item opened is not "outside": its Cancel gives focus
-      // back to that item, which must still be there. Checked in the capture phase,
-      // before the Cancel handler closes the dialog.
-      if (target.closest?.('dialog[open]')) return;
-      const focused = node.contains(document.activeElement);
-      node.open = false;
-      if (focused) node.querySelector('summary')?.focus();
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || !node.open) return;
-      node.open = false;
-      node.querySelector('summary')?.focus();
-    };
-    document.addEventListener('click', outside, true);
-    node.addEventListener('keydown', escape);
-    return {
-      destroy() {
-        document.removeEventListener('click', outside, true);
-        node.removeEventListener('keydown', escape);
-      },
-    };
-  }
-
   async function resetNetworkHistory(client: Client) {
     await run(
       `network-reset:${client.uuid}`,
@@ -302,7 +287,7 @@
 </script>
 
 {#snippet unpairAllAction()}
-<details class="more" use:menu><summary>Manage<Icon name="chevron" size={14} /></summary><div class="menu-list"><Button variant="danger" size="sm" disabled={acting} busy={busy === 'unpair-all'} onclick={unpairAll}>Unpair all</Button></div></details>
+<RowMenu>{#snippet label()}Manage{/snippet}<Button variant="danger" size="sm" disabled={acting} busy={busy === 'unpair-all'} onclick={unpairAll}>Unpair all</Button></RowMenu>
 {/snippet}
 
 <header class="page-header devices-heading" bind:this={heading}>
@@ -352,9 +337,8 @@
       {#each clients as client (client.uuid)}
         {@const open = editing === client.uuid}
         <li class:open>
-          <div class="device">
-            <span class="avatar" class:connected={client.enabled && client.connected} aria-hidden="true">{initial(client.name)}</span>
-            <div class="identity">
+          <DeviceRow on={client.enabled && client.connected}>
+              {#snippet mark()}{initial(client.name)}{/snippet}
               <div class="title">
                 <span class="name">{client.name}</span>
                 {#if !client.enabled}<StatusPill status="idle" label="Disabled" />
@@ -378,12 +362,14 @@
                 </p>
               {/if}
               <ClientAgent {client} />
-            </div>
-            <div class="actions">
+            {#snippet action()}
               <Button size="sm" disabled={acting} icon={open ? 'x' : 'settings'} onclick={() => toggleEditor(client.uuid)}>
                 {open ? 'Close' : 'Settings'}<span class="visually-hidden"> {client.name}</span>
               </Button>
-              <details class="more" use:menu><summary>More<span class="visually-hidden"> for {client.name}</span><Icon name="chevron" size={14} /></summary><div class="menu-list">
+            {/snippet}
+            {#snippet menu()}
+              <RowMenu>
+              {#snippet label()}More<span class="visually-hidden"> for {client.name}</span>{/snippet}
               {#if client.network_loss_routes?.length || client.network_pace_links?.length}
                 <Button size="sm" disabled={acting} busy={busy === `network-reset:${client.uuid}`} onclick={() => resetNetworkHistory(client)}>
                   Reset network history<span class="visually-hidden"> for {client.name}</span>
@@ -405,9 +391,9 @@
                 Unpair<span class="visually-hidden"> {client.name}</span>
               </Button>
 
-              </div></details>
-            </div>
-          </div>
+              </RowMenu>
+            {/snippet}
+          </DeviceRow>
           {#if open}
             <DeviceEditor {client} {sleepUnavailable} {hibernateUnavailable} bind:dirty={editorDirty} bind:saving={editorSaving} disabled={busy !== ''} onsaved={load} />
           {/if}
@@ -421,8 +407,9 @@
   {/if}
 </Panel>
 
-{#if !macHost && (usbError || showUsb(clients, usbDevices))}
-  <UsbDevices devices={usbDevices} error={usbError} busy={usbBusy} ondetach={detachUsb} onretry={loadUsb} />
+{#if usbError || usbHost !== null}
+  <UsbDevices devices={usbDevices} host={usbHost} hostError={usbHostError} error={usbError} busy={usbBusy} {acting}
+    ondetach={detachUsb} onretry={loadUsb} onswitch={switchUsb} />
 {/if}
 
 <style>
@@ -437,66 +424,8 @@
   }
   :global(#paired-devices) { --sticky-offset: calc(var(--bar-height) + var(--space-3)); }
   .permission { color: var(--ink-2); font-size: var(--text-sm); }
-  /* Row menus: a quiet button that opens a small list over the page. */
-  .more { position: relative; }
-  .more > summary {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    min-height: var(--control-height);
-    padding: 0 var(--space-3);
-    border-radius: var(--radius);
-    color: var(--ink-2);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-medium);
-    list-style: none;
-    transition: background var(--duration-fast);
-  }
-  .more > summary::-webkit-details-marker { display: none; }
-  .more > summary::before,
-  .more > summary::after { content: none; display: none; }
-  .more > summary :global(svg) { transform: rotate(90deg); transition: transform var(--duration-fast) var(--ease-standard); }
-  .more[open] > summary :global(svg) { transform: rotate(-90deg); }
-  .more > summary:hover,
-  .more[open] > summary { background: var(--sunken); color: var(--ink); }
-  .menu-list {
-    animation: console-enter var(--duration-fast) var(--ease-enter);
-    position: absolute;
-    inset-inline-end: 0;
-    top: calc(100% + var(--space-1));
-    z-index: var(--z-sticky);
-    display: grid;
-    gap: var(--space-2);
-    min-width: 200px;
-    padding: var(--space-2);
-    background: var(--panel-raised);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow-pop);
-  }
   /* A menu reaches past the list's rounded clip while it is open. */
-  .devices:has(.more[open]) { overflow: visible; }
-  .avatar {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: var(--control-height);
-    height: var(--control-height);
-    border-radius: var(--radius);
-    background: var(--control);
-    color: var(--ink-2);
-    font-family: var(--font-display);
-    font-size: var(--text-md);
-    font-weight: var(--weight-bold);
-    transition:
-      background-color var(--duration-fast) var(--ease-standard),
-      border-color var(--duration-fast) var(--ease-standard),
-      color var(--duration-fast) var(--ease-standard);
-  }
-  .avatar.connected {
-    background: var(--ok-soft);
-    color: var(--ok);
-  }
+  .devices:has(:global(.more[open])) { overflow: visible; }
   .network-memory {
     margin: var(--space-1) 0 0;
     font-size: var(--text-sm);
@@ -532,18 +461,6 @@
   }
   .devices > li + li {
     border-top: 1px solid var(--line);
-  }
-  .device {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: start;
-    gap: var(--space-3) var(--space-4);
-    padding: var(--space-4) var(--inset);
-  }
-  .identity {
-    display: grid;
-    gap: var(--space-1);
-    min-width: 0;
   }
   .title {
     display: flex;
@@ -586,23 +503,7 @@
     line-height: var(--leading-snug);
     padding-bottom: var(--space-1);
   }
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  /* The menu's words, not its empty edge, end where the row does. */
-  .actions .more,
-  :global(#paired-devices > header) .more { margin-inline-end: calc(-1 * var(--space-3)); }
-  .actions .more > .menu-list,
-  :global(#paired-devices > header) .menu-list { inset-inline-end: var(--space-3); }
   @media (max-width: 600px) {
-    .device { column-gap: var(--space-3); }
-    /* Under the name, lined up with it rather than with the avatar. */
-    .actions {
-      grid-column: 2;
-      flex-wrap: wrap;
-    }
     .load-error {
       margin: var(--space-3) var(--space-4);
     }
