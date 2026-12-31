@@ -1,4 +1,10 @@
 2026-12-31 — RamazanKara's Rubylight (https://github.com/RamazanKara/Rubylight, formerly
+Butterpollo) lets go of the sound output while a stream is muted in the background in Nightjar's
+client/protocol/desktop-media/src/stream/{input.rs,pipeline/audio.rs,pipeline/shared.rs},
+following Moonlight V+ PC (https://github.com/qiin2333/moonlight-qt, PR #384, commit f7e56b97)
+by Yundi339, qiin2333 and contributors, GPL-3.0.
+
+2026-12-31 — RamazanKara's Rubylight (https://github.com/RamazanKara/Rubylight, formerly
 Butterpollo) joins AV1 frames that arrive in two parts before Apple's decoder in Nightjar's
 client/protocol/desktop-media/src/av1_join.rs (called in stream/macos_vt.rs and
 media/decoder_io.rs), ported from Moonlight V+ PC (https://github.com/qiin2333/moonlight-qt,
