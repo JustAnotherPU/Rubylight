@@ -10,7 +10,7 @@ globalThis.window = new EventTarget();
 const server = await createTestServer();
 const { render } = await server.ssrLoadModule('svelte/server');
 const Panel = (await server.ssrLoadModule('/src/components/network/WakeRelayPanel.svelte')).default;
-const { STALE_SECONDS, RELAY_COMMAND, relayName, relaySeen, relayStale } = await server.ssrLoadModule(
+const { STALE_SECONDS, RELAY_COMMAND, hardToReach, relayName, relaySeen, relayStale } = await server.ssrLoadModule(
   '/src/components/network/wake-relay.ts',
 );
 const { settings } = await server.ssrLoadModule('/src/lib/schema/basics.ts');
@@ -75,6 +75,21 @@ test('enrolled relays show their state, Remove and Rotate keys', () => {
   assert.match(out, /Rotate keys/);
   assert.match(out, /Add another relay/);
   assert.doesNotMatch(out, /No wake relay yet/);
+});
+
+test('a relay behind a router that hides its ports is not called ready, unless IPv6 leads around it', () => {
+  const internet = (nat, addresses) => ({ rendezvous: { nat, public: addresses } });
+  const strict = internet('symmetric', ['203.0.113.7:33144', '203.0.113.7:33146']);
+  assert.equal(hardToReach(strict), true);
+  assert.equal(hardToReach(internet('symmetric', ['203.0.113.7:33144', '[2001:4860::1]:4000'])), false);
+  assert.equal(hardToReach(internet('cone', ['203.0.113.7:33144'])), false);
+  assert.equal(hardToReach({ rendezvous: null }), false);
+  assert.equal(hardToReach(null), false);
+  const initial = { enabled: true, epoch: 1, relays: [relay('TV', 60)] };
+  const out = render(Panel, { props: { initial, initialInternet: strict } }).body;
+  assert.match(out, /data-status="warning"[^]*May be out of reach/);
+  assert.match(out, /mobile data may not reach this relay/);
+  assert.doesNotMatch(out, /data-status="ready"/);
 });
 
 test('relays kept while the feature is off can still be removed', () => {
