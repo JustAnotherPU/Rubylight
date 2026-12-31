@@ -79,6 +79,9 @@ rustPlatform.buildRustPackage (finalAttrs: {
     vulkan-loader
     wayland
   ];
+  # The graphics driver's own libraries, such as NVIDIA's CUDA and NVML: NixOS links the ones of the
+  # running system there. autoPatchelfHook replaces every path set before it, so it adds this one.
+  appendRunpaths = [ "/run/opengl-driver/lib" ];
 
   # The AWS-LC that Cargo.lock names, as in the other packages. nixpkgs' hook asks for the system's.
   preBuild = "unset AWS_LC_SYS_USE_SYSTEM";

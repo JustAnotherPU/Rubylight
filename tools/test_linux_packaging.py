@@ -87,6 +87,11 @@ class LinuxPackaging(unittest.TestCase):
         package = (ROOT.parent / 'nix/package.nix').read_text(encoding='utf-8')
         self.assertIn('--replace-fail /usr/bin/getent ${getent}/bin/getent', package)
 
+    def test_nix_finds_the_graphics_drivers_libraries(self):
+        package = (ROOT.parent / 'nix/package.nix').read_text(encoding='utf-8')
+        # autoPatchelfHook drops what another hook adds before it.
+        self.assertIn('appendRunpaths = [ "/run/opengl-driver/lib" ];', package)
+
     def test_rpm_recommends_setcap_and_libpsx_across_fedora_and_opensuse(self):
         script = ROOT / 'package.sh'
         text = script.read_text(encoding='utf-8')

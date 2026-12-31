@@ -117,5 +117,8 @@ module:
         host = "$(dirname $(readlink -f $(command -v rubylight)))/butterpollo"
         for library in ["libopus.so.0", "libei.so.1", "libgbm.so.1", "libEGL.so.1", "libxkbcommon.so.0", "libSDL3.so.0", "libvulkan.so.1"]:
             desktop.succeed(f"for folder in $(patchelf --print-rpath {host} | tr : ' '); do ls $folder/{library} && exit; done 2>/dev/null; exit 1")
+        # NVIDIA's libraries belong to the driver of the running system.
+        for program in [host, "$(dirname $(readlink -f $(command -v rubylight)))/rubylight-encode-worker"]:
+            desktop.succeed(f"patchelf --print-rpath {program} | tr : '\\n' | grep -x /run/opengl-driver/lib")
   '';
 }
