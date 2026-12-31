@@ -13,6 +13,8 @@ import android.view.KeyEvent;
 import com.limelight.binding.usb.UsbAnswers;
 import com.limelight.binding.usb.UsbGear;
 import com.limelight.binding.usb.UsbTable;
+import com.limelight.nativeapi.KnownCapabilities;
+import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.ui.UsbCards;
 import com.limelight.ui.UsbQuestionCard.Stage;
@@ -32,7 +34,9 @@ import org.robolectric.util.ReflectionHelpers;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.Assert.*;
@@ -47,6 +51,8 @@ public class GameUsbTest {
     private ActivityController<GameModernControlsTouchTest.StreamGame> controller;
     private Game game;
     private boolean takesUsb = true;
+    /** The PC, for a start that has to ask it first. */
+    private NativeApiClient pc;
 
     @Before
     public void stream() {
@@ -63,6 +69,7 @@ public class GameUsbTest {
         game.conn = new GameTouchInputTest.RecordingConnection() {
             @Override public boolean canSendInput() { return true; }
             @Override public boolean offersUsbForwarding() { return takesUsb; }
+            @Override public NativeApiClient nativeApiClient() { return pc; }
         };
     }
 
@@ -177,6 +184,42 @@ public class GameUsbTest {
         assertNull(game.usbForwarding);
     }
 
+    /** A shortcut's start can be the first to ask the PC. It asks only for a device that comes along, and not for long. */
+    @Test
+    public void aStartThatNobodyAskedThePcForHearsFromItFirst() throws Exception {
+        wheel();
+        KnownCapabilities.clear();
+        AtomicInteger asked = new AtomicInteger();
+        CountDownLatch over = new CountDownLatch(1);
+        pc = UsbGear.pc("pc", "ready", 3, () -> {
+            asked.incrementAndGet();
+            try {
+                over.await(20, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue("one that stays here", launch(() -> false, () -> { }) < 1000);
+        assertEquals(0, asked.get());
+
+        comesAlong(true);
+        long took = launch(() -> false, () -> { });
+        assertEquals(1, asked.get());
+        assertTrue(took + " ms", took >= 1800 && took < 4000);
+        assertNull("the game starts without it", game.usbForwarding);
+        assertTrue("a stopped launch waits no longer", launch(() -> true, () -> { }) < 1000);
+        KnownCapabilities.clear();
+        over.countDown();
+
+        pc = null;
+        assertTrue("a PC without the native API", launch(() -> false, () -> { }) < 1000);
+        assertNull(game.usbForwarding);
+
+        pc = UsbGear.pc("pc", "ready", 3, () -> { });
+        launch(() -> game.usbForwarding != null, () -> { });
+        assertNotNull("it goes there before the game", game.usbForwarding);
+    }
+
     @Test
     public void onlyAGameOnThisScreenBringsThem() throws Exception {
         UsbGear.pcSays("pc", "ready", 3);
@@ -192,6 +235,36 @@ public class GameUsbTest {
         game.app = played;
         launch(() -> true, () -> { });
         assertNotNull(game.usbForwarding);
+    }
+
+    /** A security key chosen for the next game stays here for a remote's input and a second screen, and goes with the game. */
+    @Test
+    public void whatWasChosenOnceWaitsForTheNextRealStream() {
+        UsbDevice key = UsbGear.device("/dev/bus/usb/001/006", "YubiKey", 0x1050, 0x0407, new int[] {11, 0, 0});
+        UsbGear.plugIn(context, key, true);
+        UsbGear.plugIn(context, UsbGear.wheel("/dev/bus/usb/001/004"), true);
+        UsbAnswers.before(context, "pc").answer("1050:0407", false, true);
+        UsbAnswers.before(context, "pc").answer(WHEEL, true, true);
+        NvApp played = game.app, input = new NvApp("Desktop", 11, false);
+        input.setSmallStreamInputOnly(true);
+        for (boolean second : new boolean[] {false, true}) {
+            game.app = second ? played : input;
+            game.getIntent().putExtra(DualScreen.EXTRA_SECOND_SCREEN, second);
+            game.prefConfig.usbAutoForwarding = true;
+            game.usb.streamStarts();
+            game.usb.start();
+            assertNull(game.usbForwarding);
+            assertFalse("its driver here has the wheel", game.prefConfig.usbAutoForwarding);
+            game.usb.stop();
+            assertTrue(UsbAnswers.before(context, "pc").once("1050:0407"));
+        }
+        game.getIntent().removeExtra(DualScreen.EXTRA_SECOND_SCREEN);
+        game.app = played;
+        game.prefConfig.usbAutoForwarding = true;
+        game.usb.streamStarts();
+        game.usb.start();
+        assertTrue(game.usbForwarding.isForwarded(key));
+        assertTrue(game.usbForwarding.isForwarded(UsbGear.wheel("/dev/bus/usb/001/004")));
     }
 
     @Test
