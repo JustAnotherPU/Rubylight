@@ -130,7 +130,7 @@ pub struct RunningApp {
     #[cfg(target_os = "linux")]
     pub(crate) command_monitor: Option<String>,
     #[cfg(windows)]
-    pub(crate) displaced: Option<(String, butterpollo_win_io::window_placement::Displaced)>,
+    pub(crate) displaced: Option<butterpollo_win_io::window_placement::Displaced>,
     pub generation: String,
     pub background: bool,
     undo: Vec<PrepCommand>,

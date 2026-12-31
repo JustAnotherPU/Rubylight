@@ -21,6 +21,10 @@ pub(super) struct Tick {
     pub(super) output: String,
     pub(super) backend: &'static str,
     pub(super) stream_mhz: u32,
+    /// What the host itself gave the stream's display ([`Ready::given_refresh`]).
+    ///
+    /// [`Ready::given_refresh`]: crate::display_session::Ready::given_refresh
+    pub(super) given_mhz: Option<u32>,
     /// The five seconds that ended with this tick.
     pub(super) window: Option<Window>,
 }
@@ -305,11 +309,10 @@ impl Reporter {
         let Some(window) = tick.window else {
             return;
         };
-        let given = s.launch.limiter_policy.lock().unwrap().clone();
         self.held_display.look(
             &*s.launch.warnings,
             tick.backend == "idd-push",
-            given.map(|policy| policy.display_rate.0),
+            tick.given_mhz,
             display_mhz,
             tick.stream_mhz,
         );

@@ -282,6 +282,31 @@ fn a_remote_monitor_left_alone_saves_no_entry_that_keeps_the_monitors_off() {
     assert!(!saves(&mut state, None));
 }
 #[test]
+fn an_isolated_stream_that_joined_has_no_entry_to_put_back() {
+    let mut state = saving_state("a");
+    join_owner(&mut state, "isolated", Arrangement::Isolated, true);
+    assert!(!saves(&mut state, None));
+    assert!(release_owner(&mut state, "a").saved);
+    assert_eq!(state.arrangement, Some(Arrangement::Isolated));
+    // Nor does whoever joins it then start to save a layout that keeps the monitors on.
+    join_owner(&mut state, "c", Arrangement::Extended, true);
+    assert!(!release_owner(&mut state, "isolated").saved);
+    assert!(!saves(&mut state, None));
+    assert!(!release_owner(&mut state, "c").saved);
+}
+#[test]
+fn an_exclusive_stream_saves_its_layout_once_the_isolated_one_before_it_is_gone() {
+    let mut state = State::default();
+    join_owner(&mut state, "isolated", Arrangement::Isolated, true);
+    state.arrangement = Some(Arrangement::Isolated);
+    join_owner(&mut state, "a", Arrangement::Exclusive, true);
+    assert_eq!(state.arrangement, Some(Arrangement::Exclusive));
+    assert!(!saves(&mut state, None));
+    assert!(!release_owner(&mut state, "isolated").saved);
+    assert!(saves(&mut state, None));
+    assert!(release_owner(&mut state, "a").saved);
+}
+#[test]
 fn a_physical_display_left_alone_never_writes_the_users_own_entry() {
     let mut state = saving_state("a");
     add_owner(&mut state, "p2", false);
@@ -341,6 +366,9 @@ fn a_display_that_could_not_be_laid_out_is_no_owner_and_saves_nothing() {
     remove_added_owner(&mut state, "b");
     assert_eq!(state.owners, [("a".to_owned(), 1)]);
     assert_eq!(state.persists_for, ["a"]);
+    join_owner(&mut state, "isolated", Arrangement::Isolated, true);
+    remove_added_owner(&mut state, "isolated");
+    assert!(saves(&mut state, None));
 }
 #[test]
 fn only_the_stream_the_layout_makes_primary_has_a_primary_to_watch() {

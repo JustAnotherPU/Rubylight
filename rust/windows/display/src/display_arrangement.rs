@@ -1129,6 +1129,25 @@ fn add_owner(state: &mut State, target: &str, virtual_target: bool) {
         state.persists_for.push(target.to_owned());
     }
 }
+fn all_isolated(state: &State) -> bool {
+    let mut owners = state.owners.iter();
+    !state.owners.is_empty() && owners.all(|(id, _)| state.isolated_owners.contains(id))
+}
+/// A new display joins a layout that streams hold already. An isolated one never has an entry
+/// of its own. The first other one beside isolated ones brings its `arrangement`, and with it
+/// whether that is saved.
+fn join_owner(state: &mut State, target: &str, arrangement: Arrangement, virtual_target: bool) {
+    if arrangement == Arrangement::Isolated {
+        state.owners.push((target.to_owned(), 1));
+        state.isolated_owners.insert(target.to_owned());
+        return;
+    }
+    if all_isolated(state) {
+        state.arrangement = Some(arrangement);
+        state.persisted = persist(arrangement, virtual_target);
+    }
+    add_owner(state, target, virtual_target);
+}
 /// Notes the device a stream's display streams to. A stream that joins a display a
 /// running one owns leaves it that stream's device: the display is still one of that
 /// device's two screens, whoever else watches it.
@@ -1137,9 +1156,10 @@ fn note_device(state: &mut State, target: &str, device: &str) {
         state.devices.insert(target.to_owned(), device.to_owned());
     }
 }
-/// Undo [`add_owner`]: the layout with that display could not be applied.
+/// Undo [`join_owner`]: the layout with that display could not be applied.
 fn remove_added_owner(state: &mut State, target: &str) {
     state.owners.retain(|(t, _)| t != target);
+    state.isolated_owners.remove(target);
     state.owner_targets.remove(target);
     state.persists_for.retain(|id| id != target);
 }
@@ -1162,6 +1182,11 @@ fn release_owner(state: &mut State, target: &str) -> Released {
             state.devices.remove(target);
             state.persists_for.retain(|id| id != target);
             state.isolated_owners.remove(target);
+            // The isolated ones that stay save nothing, also for whoever joins them later.
+            if all_isolated(state) {
+                state.arrangement = Some(Arrangement::Isolated);
+                state.persisted = false;
+            }
             left = true;
         }
     }
