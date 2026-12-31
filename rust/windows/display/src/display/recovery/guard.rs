@@ -41,6 +41,10 @@ pub struct Guard {
     identity: String,
     pub(super) generation: u64,
     hdr: Option<bool>,
+    /// The drops of the display this guard already told ([`Self::take_drop`]).
+    drops_told: u64,
+    /// How long this guard's stream wants the display left off after the next one.
+    switch_on_wait: crate::display::virtual_display::drops::Wait,
     /// A recovered display's HDR and mode still to be restored.
     pub(super) restore_pending: bool,
 }
@@ -206,6 +210,10 @@ impl Guard {
         let effective_hdr = (!attached_existing).then_some(hdr).flatten();
         let mut guard = Self {
             output: chosen.display_name.clone(),
+            switch_on_wait: Default::default(),
+            drops_told: virtual_display
+                .as_ref()
+                .map_or(0, |v| crate::lock_unpoisoned(v).drops.count),
             generation: virtual_display
                 .as_ref()
                 .map_or(0, |v| crate::lock_unpoisoned(v).generation),
@@ -878,6 +886,28 @@ impl Guard {
         }
         Ok(false)
     }
+    /// Whether something switched the display off, and it is on again, since this was last asked:
+    /// then whether a monitor was plugged in with it.
+    pub fn take_drop(&mut self) -> Option<bool> {
+        let display = crate::lock_unpoisoned(self.virtual_display.as_ref()?);
+        let count = display.drops.count;
+        (std::mem::replace(&mut self.drops_told, count) != count).then_some(display.drops.arrived)
+    }
+    /// Leave the display off for this long when it is switched off again. Another stream on it
+    /// can ask for longer; this guard's wish ends with it.
+    pub fn wait_before_switch_on(&self, wait: std::time::Duration) {
+        if let Some(display) = &self.virtual_display {
+            crate::lock_unpoisoned(display)
+                .drops
+                .tell(&self.switch_on_wait, wait);
+        }
+    }
+    /// Whether the display was found switched off, and is not on again yet.
+    pub fn switched_off(&self) -> bool {
+        self.virtual_display
+            .as_ref()
+            .is_some_and(|display| crate::lock_unpoisoned(display).drops.off())
+    }
     /// The driver's status for the owned virtual display, with whether the
     /// CCD path still shows it. None for a physical display.
     pub fn diagnostics(&self, _stage: &str) -> Result<Option<DisplayDiagnostics>> {
@@ -937,7 +967,12 @@ impl Guard {
         checked: Option<super::super::virtual_display::Renewal>,
     ) -> Result<bool> {
         if let Some(display) = &self.virtual_display {
-            crate::lock_unpoisoned(display).maintain(true, checked)?;
+            let mut display = crate::lock_unpoisoned(display);
+            // A resume needs the display now, however often it was switched off.
+            display.drops.at_once = true;
+            let maintained = display.maintain(true, checked);
+            display.drops.at_once = false;
+            maintained?;
         }
         self.feed()
     }
@@ -1675,6 +1710,8 @@ mod tests {
             attached_existing: false,
             identity: id.into(),
             generation: 0,
+            drops_told: 0,
+            switch_on_wait: Default::default(),
             hdr: None,
             restore_pending: false,
         };

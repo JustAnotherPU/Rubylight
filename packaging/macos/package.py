@@ -92,8 +92,9 @@ def build(args, work):
     shutil.copy2(args.binary, host)
     host.chmod(0o755)
     launcher = mac / "Rubylight"
-    run("xcrun", "swiftc", "-O", "-target", f"arm64-apple-macosx{MINIMUM}",
-        *sorted(HERE.glob("*.swift")), "-o", launcher)
+    # Relative names, because Swift writes the path of each source into the program.
+    subprocess.run(["xcrun", "swiftc", "-O", "-target", f"arm64-apple-macosx{MINIMUM}",
+                    *sorted(path.name for path in HERE.glob("*.swift")), "-o", str(launcher)], check=True, cwd=HERE)
     desktop.bundle_libraries(host, frameworks, args.prefix)
     # Opus is loaded with dlopen rather than linked into the host.
     desktop.add_library(args.prefix / "lib/libopus.0.dylib", frameworks)

@@ -195,7 +195,7 @@ only for Rubylight and no other service needs it, also run `loginctl disable-lin
 - The Vulkan limiter loads only for opted-in games. Set
   `DISABLE_RUBYLIGHT_LIMITER=1` for a game with its own limiter.
 - [Virtual displays via DKMS](linux-vdisplay-install.md) are optional and
-  require headers matching each target kernel.
+  require headers matching each target kernel. Debian and Ubuntu have a package for them on the release page.
 
 ## Update
 
@@ -245,7 +245,7 @@ rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.t
 packaging/arch/build.sh --syncdeps --install
 ```
 
-On Debian and Ubuntu, this builds the three release packages. Install
+On Debian and Ubuntu, this builds the three release packages and the virtual display driver's. Install
 [rustup](https://rustup.rs/) and [Node.js](https://nodejs.org/en/download) 22.12 or newer first.
 The packages run on your release and newer ones.
 

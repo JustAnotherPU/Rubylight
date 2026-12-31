@@ -34,6 +34,9 @@ struct ModeReportState {
     one_rate: Option<u32>,
     /// The exclusive layout stopped switching a display off because it kept coming back.
     kept_on: bool,
+    /// Something keeps switching the stream's display off: whether its layout is the one that
+    /// turned the monitors off.
+    switched_off: Option<bool>,
     /// Why what Windows recalled when this stream's display arrived could not be put back.
     /// Nothing repairs it later: a repair after a departure only compares with what is on.
     unrepaired_at_start: Option<String>,
@@ -100,7 +103,13 @@ impl ModeReportState {
             Some(error) => self.warnings.set("display_follow", format!("The display could not turn with the stream ({error}); the picture is scaled to fit instead. Check Windows display settings or turn the device back.")),
             None => self.warnings.clear("display_follow"),
         }
-        if self.kept_on {
+        match self.switched_off {
+            Some(true) => self.warnings.set("display_switched_off", "Something on the PC keeps switching the streamed display off, so Rubylight left your monitors on until the stream ends. Try the monitor layout “Extend (make stream primary)”, and close other programs that change the displays."),
+            Some(false) => self.warnings.set("display_switched_off", "Something on the PC keeps switching the streamed display off. Rubylight switches it on again after a short wait. Close other programs that change the displays."),
+            None => self.warnings.clear("display_switched_off"),
+        }
+        // The advice for a single monitor would lead away from the cause.
+        if self.kept_on && self.switched_off.is_none() {
             self.warnings.set("display_kept_on", "Windows kept switching a monitor back on during the stream, so it stays on until the stream ends. A monitor that loses its signal in standby or scans its inputs (Auto Scan) reconnects like this; turn that off on the monitor, or use the Extended layout.");
         } else {
             self.warnings.clear("display_kept_on");
@@ -151,6 +160,7 @@ impl ModeReport {
             shared: false,
             one_rate: None,
             kept_on: false,
+            switched_off: None,
             unrepaired_at_start: None,
             unrepaired: None,
             primary_refused: None,
@@ -239,6 +249,22 @@ impl ModeReport {
         let mut state = self.0.lock().unwrap();
         state.kept_on = true;
         state.report();
+    }
+    /// Something keeps switching the stream's display off. `exclusive`: the layout had turned the
+    /// monitors off, which stay on now.
+    pub(super) fn switched_off(&self, exclusive: bool) {
+        let mut state = self.0.lock().unwrap();
+        state.switched_off = Some(exclusive);
+        state.report();
+    }
+    /// The stream's display stays on again. Monitors that were left on stay on until the stream
+    /// ends, and so does the notice that says it.
+    pub(super) fn stays_on(&self) {
+        let mut state = self.0.lock().unwrap();
+        if state.switched_off == Some(false) {
+            state.switched_off = None;
+            state.report();
+        }
     }
     /// The stream's virtual display takes no other refresh than this one here.
     #[cfg(target_os = "linux")]

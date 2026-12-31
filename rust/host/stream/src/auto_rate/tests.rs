@@ -276,3 +276,32 @@ fn reset_while_streaming_cannot_recreate_the_launch_flag() {
         assert!(h.auto_rate.0.lock().unwrap().cuts.is_empty());
     }
 }
+
+/// On a host that listens on one address, the devices of the built-in Tailscale all send from it.
+#[test]
+fn a_tailnet_device_answers_its_own_rate_check() {
+    use rubylight_traverse::host::media_source;
+    let f = Fixture::new();
+    let mut c = f.connection(true);
+    c.peer = "127.78.4.5:4096".parse().unwrap();
+    let (l, args) = pending(&f);
+    assert!(launch(&f.host, &c, &l, &args).is_some());
+    let token = {
+        let state = f.host.auto_rate.0.lock().unwrap();
+        state.job.as_ref().unwrap().offer.token().unwrap()
+    };
+    let sender = Arc::new(ReplySocket::bind("127.0.0.1:0").unwrap());
+    let device = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let from = device.local_addr().unwrap();
+    let bind = std::net::Ipv4Addr::LOCALHOST;
+    let answered = |alias: u32| {
+        media_source(bind.into(), alias, from.port());
+        let hello = Message::Hello.encode(token);
+        receive(&f.host, &sender, &hello, from, None);
+        let state = f.host.auto_rate.0.lock().unwrap();
+        state.job.as_ref().unwrap().challenge.is_some()
+    };
+    assert!(!answered(0x7f4e_0406));
+    assert!(answered(0x7f4e_0405));
+    media_source(bind.into(), 0, from.port());
+}

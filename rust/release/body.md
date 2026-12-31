@@ -18,6 +18,8 @@ curl -fsSL https://rubylight.de/install.sh | sh
 
 This picks the package for your distribution, installs it and opens the console. Or download it yourself: [Debian and Ubuntu (.deb)](https://github.com/RamazanKara/Rubylight/releases/download/{tag}/rubylight-{version}-linux-x86_64.deb) · [Fedora and openSUSE (.rpm)](https://github.com/RamazanKara/Rubylight/releases/download/{tag}/rubylight-{version}-linux-x86_64.rpm) · [Arch Linux (.pkg.tar.zst)](https://github.com/RamazanKara/Rubylight/releases/download/{tag}/rubylight-{version}-linux-x86_64.pkg.tar.zst) · [Guide](https://github.com/RamazanKara/Rubylight/blob/{tag}/docs/linux-install.md)
 
+For a PC without a monitor, the [virtual display driver](https://github.com/RamazanKara/Rubylight/blob/{tag}/docs/linux-vdisplay-install.md) is optional. Debian and Ubuntu have a package for it below: `rubylight-vdisplay-dkms`.
+
 ### Mac
 
 ```sh

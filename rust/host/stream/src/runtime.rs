@@ -622,7 +622,11 @@ fn wake_on_resume(wake: Arc<Notify>) -> Option<butterpollo_win_io::power::Resume
         }
     });
     #[cfg(not(target_os = "linux"))]
-    let watch = butterpollo_win_io::power::on_resume(move || wake.notify_one());
+    let watch = butterpollo_win_io::power::on_resume(move || {
+        #[cfg(windows)]
+        crate::display_session::pc_resumed();
+        wake.notify_one();
+    });
     match watch {
         Ok(watch) => Some(watch),
         Err(error) => {

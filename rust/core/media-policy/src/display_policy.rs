@@ -4,12 +4,14 @@
 use anyhow::{Result, bail};
 
 mod arrangement;
+mod drop_watch;
 mod watch;
 
 pub use arrangement::{
     Arrangement, HostDisplay, OnNow, beside_the_users, chosen_layout, layout_mismatch,
     recalled_over, switched_back_on, switched_back_on_at,
 };
+pub use drop_watch::{DropAction, DropWatch};
 pub use watch::{
     HeartbeatThrottle, LayoutAction, LayoutWatch, PrimaryAction, PrimaryChange, PrimaryWatch,
     primary_moved,
@@ -212,6 +214,9 @@ pub fn report_mode_keeping_hdr(
     );
 }
 
+/// Also for a codec without HDR, so it says nothing about the bits.
+pub const NO_HDR_ON_A_MAC: &str = "This display can't send HDR from a Mac, so this stream uses SDR. For HDR, choose a physical HDR display on a Mac with macOS 15 or later.";
+
 fn report_mode_with(
     warnings: &(impl crate::WarningSink + ?Sized),
     requested: (Option<(u32, u32)>, Option<u32>, Option<bool>),
@@ -244,7 +249,9 @@ fn report_mode_with(
         warnings.clear("display_refresh");
     }
     if check_hdr {
-        if requested.2.is_some_and(|hdr| hdr != actual.3) {
+        if requested.2 == Some(true) && !actual.3 && cfg!(target_os = "macos") {
+            warnings.set("display_hdr", NO_HDR_ON_A_MAC);
+        } else if requested.2.is_some_and(|hdr| hdr != actual.3) {
             warnings.set("display_hdr", &format!("Requested display HDR state was not applied; capture source HDR is {}. The display may lack HDR or be shared. Check Windows HDR and the display settings, or reconnect with HDR disabled.", if actual.3 { "on" } else { "off" }));
         } else {
             warnings.clear("display_hdr");

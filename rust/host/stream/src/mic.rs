@@ -230,7 +230,7 @@ impl Receiver {
                 match butterpollo_win_io::net::receive_datagram(socket, &mut datagram) {
                     Ok((n, peer)) => {
                         failures = 0;
-                        self.receive(&datagram[..n], peer.ip().to_canonical());
+                        self.receive_from(&datagram[..n], peer);
                     }
                     Err(e)
                         if matches!(
@@ -481,6 +481,10 @@ impl Receiver {
             }
         }
         None
+    }
+
+    fn receive_from(&mut self, datagram: &[u8], from: std::net::SocketAddr) {
+        self.receive(datagram, crate::network::media_client(from));
     }
 
     fn receive(&mut self, datagram: &[u8], peer: std::net::IpAddr) {

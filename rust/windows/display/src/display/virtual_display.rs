@@ -37,6 +37,7 @@ pub use swap_chain::{
 };
 
 mod driver;
+pub(super) mod drops;
 mod lease;
 mod own_desktop;
 mod presence;
@@ -82,6 +83,8 @@ pub struct VirtualDisplay {
     /// The adapter and target the driver reported. Windows lists the display
     /// there while it is off, and may list it elsewhere while it is on.
     driver_route: Option<Route>,
+    /// Windows switched it off while it was leased.
+    pub(super) drops: drops::Drops,
     /// Windows left this display off and the host switched it on.
     pub switched_on: bool,
     /// Dropped after [`Drop`] removed the display: the last virtual display
@@ -179,6 +182,7 @@ impl VirtualDisplay {
             startup_protection: Some(startup_protection),
             resolved_target: None,
             driver_route: None,
+            drops: Default::default(),
             switched_on: false,
             dpi_baseline,
         };
@@ -668,7 +672,11 @@ impl VirtualDisplay {
             },
             || Topology::query_all()?.shows(&routes, self.hotplug_monitor()?, device_info),
         )? {
-            Heartbeat::Keep | Heartbeat::Present => return Ok(()),
+            Heartbeat::Keep => return Ok(()),
+            Heartbeat::Present => {
+                self.drops.present();
+                return Ok(());
+            }
             Heartbeat::Relisted => {
                 // Windows moved the active display to another adapter and
                 // target, so its desktop name changed too. The name lookup
@@ -679,6 +687,7 @@ impl VirtualDisplay {
                 if self.refresh_render_adapter() {
                     apply_render_adapter(&self.driver, &self.options);
                 }
+                self.drops.present();
                 self.generation = self.generation.wrapping_add(1);
                 self.refresh_name()?;
                 tracing::info!(output=%self.name, "owned virtual display moved to another adapter or target");
@@ -691,6 +700,11 @@ impl VirtualDisplay {
                 // #334: the displays Windows has connected and shows while
                 // this one is off. One query, and a failed one only logs None.
                 let listed = Topology::query_all().map(|t| t.available_basic_monitors());
+                let connected_now = listed.as_ref().ok().map(Vec::as_slice);
+                if !self.drops.due(Instant::now(), connected_now) {
+                    return Ok(());
+                }
+                let shown = connected_now.map(drops::shown_kinds);
                 let connected: Option<Vec<_>> = listed
                     .as_ref()
                     .ok()
@@ -708,6 +722,10 @@ impl VirtualDisplay {
                 // unaware: it reapplies the stream's layout and HDR and
                 // takes the display's new desktop name itself.
                 self.generation = self.generation.wrapping_add(1);
+                self.drops.switched_on();
+                let physical_on = shown.map(|(physical, _)| physical);
+                let virtual_on = shown.map(|(_, other)| other);
+                tracing::info!(drop = self.drops.count, ?physical_on, ?virtual_on, waited = ?self.drops.wait(), monitor_arrived = self.drops.arrived, "the stream's display was switched off");
                 self.refresh_name()?;
                 tracing::info!(output=%self.name, ?active, ?connected, "owned virtual display reactivated");
                 return Ok(());
@@ -779,6 +797,7 @@ impl VirtualDisplay {
         // Retain a resolved recovery even if protection needs a retry, so
         // Guard::feed still completes HDR/startup validation next time.
         ensure_applied_mode_offered(self);
+        self.drops.present();
         self.generation = self.generation.wrapping_add(1);
         self.check_hotplug("recreated")?;
         tracing::info!(output=%self.name, "owned virtual display recovered");

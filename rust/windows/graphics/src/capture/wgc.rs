@@ -1,6 +1,7 @@
 //! Windows Graphics Capture of a display or a window: frame pool, session, QPC timestamps and size and colour checks.
 
 use super::*;
+use butterpollo_media_policy::capture_policy::place::DisplayPlace;
 
 mod exact;
 pub use exact::{ExactWindow, SurfaceLoss};
@@ -67,6 +68,7 @@ pub struct Wgc {
     /// frames, without an error.
     item: GraphicsCaptureItem,
     source: Source,
+    place: DisplayPlace,
     format: DirectXPixelFormat,
     high_rate: bool,
     /// Whether the capture draws the pointer.
@@ -188,6 +190,22 @@ enum Source {
     Monitor(usize),
     /// A game window's HWND.
     Window(usize),
+}
+/// The upper left corner of a display on the desktop, or None while its handle is dead.
+fn monitor_place(monitor: usize) -> Option<(i32, i32)> {
+    let mut info = windows::Win32::Graphics::Gdi::MONITORINFO {
+        cbSize: size_of::<windows::Win32::Graphics::Gdi::MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` is a live local whose size is set; a stale handle only fails the call.
+    unsafe {
+        windows::Win32::Graphics::Gdi::GetMonitorInfoW(
+            windows::Win32::Graphics::Gdi::HMONITOR(monitor as *mut _),
+            &mut info,
+        )
+    }
+    .as_bool()
+    .then_some((info.rcMonitor.left, info.rcMonitor.top))
 }
 impl Source {
     fn gone(self) -> &'static str {
@@ -480,7 +498,7 @@ impl Wgc {
                 windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
                     .context("Windows Graphics Capture is unavailable")?;
             pin_capture_runtime()?;
-            let (item, source): (GraphicsCaptureItem, _) = match window {
+            let (item, source, place): (GraphicsCaptureItem, _, _) = match window {
                 Some(hwnd) => (
                     window::check(hwnd).and_then(|()| {
                         interop
@@ -492,6 +510,7 @@ impl Wgc {
                             })
                     })?,
                     Source::Window(hwnd),
+                    None,
                 ),
                 None => {
                     // During quick reconnects or client switches while the virtual display
@@ -503,9 +522,10 @@ impl Wgc {
                     const MAX_RETRIES: u32 = 5;
                     let mut monitor = d.Monitor;
                     let mut attempt = 0u32;
-                    let item = loop {
+                    let (item, place) = loop {
+                        let place = monitor_place(monitor.0 as usize);
                         match interop.CreateForMonitor::<GraphicsCaptureItem>(monitor) {
-                            Ok(item) => break item,
+                            Ok(item) => break (item, place),
                             Err(err)
                                 if pinned_monitor.is_none() && err.code().0 == E_INVALIDARG && attempt < MAX_RETRIES =>
                             {
@@ -525,7 +545,7 @@ impl Wgc {
                             }
                         }
                     };
-                    (item, Source::Monitor(monitor.0 as usize))
+                    (item, Source::Monitor(monitor.0 as usize), place)
                 }
             };
             let size = item.Size()?;
@@ -570,6 +590,7 @@ impl Wgc {
                 drain_to_newest: false,
                 item,
                 source,
+                place: DisplayPlace::new(place, Instant::now()),
                 format,
                 high_rate,
                 cursor,
@@ -714,6 +735,11 @@ impl Wgc {
     pub(super) fn next_native_frame(&mut self) -> Result<Option<Direct3D11CaptureFrame>> {
         if self.closed.load(std::sync::atomic::Ordering::Acquire) {
             bail!("{}", self.source.gone());
+        }
+        if let Source::Monitor(monitor) = self.source
+            && self.place.moved(Instant::now(), || monitor_place(monitor))
+        {
+            bail!("the captured display moved on the desktop");
         }
         let newest = newest_capture_frame(
             if self.drain_to_newest {
@@ -894,20 +920,7 @@ impl Wgc {
             Source::Monitor(monitor) => {
                 // A display that returned has a new monitor handle; the old one's
                 // capture stays silent, so reopen on the display that is there now.
-                let mut info = windows::Win32::Graphics::Gdi::MONITORINFO {
-                    cbSize: size_of::<windows::Win32::Graphics::Gdi::MONITORINFO>() as u32,
-                    ..Default::default()
-                };
-                // SAFETY: `info` is a live local whose size is set; a stale handle only fails the
-                // call.
-                if !unsafe {
-                    windows::Win32::Graphics::Gdi::GetMonitorInfoW(
-                        windows::Win32::Graphics::Gdi::HMONITOR(monitor as *mut _),
-                        &mut info,
-                    )
-                }
-                .as_bool()
-                {
+                if monitor_place(monitor).is_none() {
                     bail!("{}", self.source.gone());
                 }
             }

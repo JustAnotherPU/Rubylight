@@ -44,6 +44,22 @@ close action that shows the desktop only if the client may also see other apps. 
 coordinates follow the captured window when it moves. **Privacy curtain** can cover the
 other monitors during a stream on X11 and on compositors with layer shell.
 
+### A moving pointer on KDE Plasma
+
+Plasma has only a few buffers for the pictures it shares, and a pointer that moves takes one like
+a picture does. A game's picture that finds none free is lost. While the pointer moves, Rubylight
+therefore copies each picture on the graphics card and gives Plasma its buffer back at once. While
+the pointer rests or is hidden, as in a game that takes the mouse, it makes no copies.
+
+Rubylight keeps Plasma's own buffers, and a game can lose pictures while the pointer moves:
+
+- with NVIDIA's driver,
+- when the encoder uses another graphics card than the desktop,
+- with software encoding,
+- when the graphics driver does not allow such a copy.
+
+The host's log says which way a stream takes, and why, when the first pictures arrive.
+
 ### Stream a monitor that starts off
 
 In **Settings → Picture → Streamed display**, pick the connector under **Physical display**.

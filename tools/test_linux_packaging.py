@@ -75,6 +75,18 @@ class LinuxPackaging(unittest.TestCase):
             'bare libcap does not provide setcap on openSUSE (use /usr/sbin/setcap + libpsx.so.2()(64bit))',
         )
 
+    def test_driver_package_never_stops_apt(self):
+        # DKMS's own hook fails a kernel's installation if the driver doesn't compile for it.
+        dkms = ROOT.parent / 'dkms'
+        self.assertIn("sed -i '/^AUTOINSTALL=/d'", (dkms / 'package-deb.sh').read_text(encoding='utf-8'))
+        for name in ('build', 'postinst', 'prerm', 'postrm'):
+            script = dkms / 'deb' / name
+            if sh := _posix_shell('sh'):
+                syntax = subprocess.run([sh, '-n', str(script)], capture_output=True, text=True)
+                self.assertEqual(syntax.returncode, 0, syntax.stderr)
+            if name != 'postinst':
+                self.assertTrue(script.read_text(encoding='utf-8').endswith('\nexit 0\n'), name)
+
 
 if __name__ == '__main__':
     unittest.main()

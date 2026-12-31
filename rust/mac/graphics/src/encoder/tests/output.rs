@@ -2,6 +2,78 @@
 use super::{decode::Decoder, pictures::*, *};
 use butterpollo_media_policy::display_policy;
 
+/// What Nightjar announces with HDR on: always BT.2020, and ten bits only where the codec has them.
+fn asked_with_hdr_on(codec: u8, ten_bit: bool, full_range: bool) -> Negotiated {
+    let announce = format!(
+        "v=0\r\no=android 0 14 IN IPv4 127.0.0.1\r\ns=NVIDIA Streaming Client\r\n\
+         a=x-nv-video[0].clientViewportWd:640 \r\n\
+         a=x-nv-video[0].clientViewportHt:368 \r\n\
+         a=x-nv-video[0].maxFPS:60 \r\n\
+         a=x-nv-video[0].packetSize:1024 \r\n\
+         a=x-nv-vqos[0].bw.maximumBitrateKbps:20000 \r\n\
+         a=x-nv-vqos[0].bitStreamFormat:{codec} \r\n\
+         a=x-nv-video[0].dynamicRangeMode:{} \r\n\
+         a=x-nv-video[0].encoderCscMode:{} \r\n",
+        u8::from(ten_bit),
+        4 + u8::from(full_range),
+    );
+    Negotiated::from_sdp(announce.as_bytes()).unwrap()
+}
+
+/// Issue #490: a virtual display on a Mac has no HDR, and the stream has to start all the same.
+#[test]
+fn hdr_asked_for_without_an_hdr_picture_streams_the_colours_of_an_sdr_stream() {
+    use butterpollo_media_policy::{hdr::restore_hdr, stream_policy::stream_sdr_10bit};
+    let _alone = alone();
+    let image = upload(&bars(640, 368));
+    for (codec, ten_bit) in [(1, true), (1, false), (0, false)] {
+        for full_range in [false, true] {
+            let asked = asked_with_hdr_on(codec, ten_bit, full_range);
+            assert_eq!((asked.hdr, asked.csc_mode >> 1), (ten_bit, 2));
+            let mut sdr = asked.clone();
+            if ten_bit {
+                // What the host does once the first picture shows that the display has no HDR.
+                stream_sdr_10bit(&mut sdr);
+            }
+            let off = Negotiated {
+                csc_mode: 2 + u8::from(full_range),
+                sdr_10bit: ten_bit,
+                ..stream(codec, 640, 368)
+            };
+            let [with, without] = [&sdr, &off].map(|config| {
+                let mut encoder = Encoder::new_gpu(config, &image).unwrap();
+                let out = encode(&mut encoder, &image, true);
+                let colour = nal::units(&out[0].bytes)
+                    .find_map(|unit| {
+                        if codec == 0 {
+                            nal::h264_sps(unit).map(|sps| sps.colour)
+                        } else {
+                            nal::hevc_sps(unit).map(|sps| sps.colour)
+                        }
+                    })
+                    .unwrap();
+                assert_eq!(colour.description, Some((1, 1, 1)));
+                assert_eq!(colour.full_range, full_range);
+                Decoder::default().decode(codec, full_range, &out[0].bytes)
+            });
+            for (bar, colour) in BARS.into_iter().enumerate() {
+                let [with, without] = [&with, &without].map(|p| p.at(bar * 80 + 40, 180));
+                assert_eq!(with, without, "codec {codec} {ten_bit} {full_range}");
+                for (got, want) in with.into_iter().zip(expected(colour, off.csc_mode)) {
+                    assert!(
+                        (f64::from(got) - want).abs() <= 3.,
+                        "{colour:?}: {got} {want}"
+                    );
+                }
+            }
+            // A display that gets its HDR back finds the request as it was.
+            restore_hdr(&mut sdr, &asked);
+            let plan = Plan::new(&sdr, &Config::default()).unwrap();
+            assert_eq!(plan.matrix == plan::Matrix::Pq, ten_bit);
+        }
+    }
+}
+
 /// What a standard's definition makes of a colour, written out on its own here.
 fn expected([red, green, blue]: [u8; 3], csc_mode: u8) -> [f64; 3] {
     let (kr, kb) = match csc_mode >> 1 {
@@ -226,7 +298,6 @@ fn formats_the_mac_has_no_encoder_for_are_refused_in_words() {
         |c| (c.codec, c.sdr_10bit) = (0, true),
         |c| (c.codec, c.yuv444) = (0, true),
         |c| c.chroma_packing = 1,
-        |c| c.csc_mode = 4,
     ] {
         let error = plan(change).unwrap_err();
         assert!(error.downcast_ref::<NotOnThisGpu>().is_some(), "{error}");

@@ -61,4 +61,7 @@ fn report_only_failed_builds_for_the_running_kernel() {
     assert!(!report("# exit code: 2\n", "6.18.69-1-cachyos-lts"));
     assert!(report("# exit code: 2\n", kernel));
     assert!(report("rvd_kms.c:540:11: error: undeclared\n", kernel));
+    // Ubuntu 24.04's DKMS 3.0 writes another first line and no exit code.
+    let ubuntu = "DKMS make.log for rubylight-vdisplay-1.0.0 for kernel 6.8.0-163-generic (x86_64)\nrvd_drv.c:1:2: error: #error\n";
+    assert!(failed_build(ubuntu.as_bytes(), "6.8.0-163-generic"));
 }

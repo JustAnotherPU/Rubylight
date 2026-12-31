@@ -16,10 +16,10 @@ At home a paired device finds the PC by itself. Away from home it needs a way in
 
 ## Tailscale or another VPN
 
-1. Install [Tailscale](https://tailscale.com/download) on the PC and on the device, and sign in to the same account on both.
+1. Install [Tailscale](https://tailscale.com/download) on the PC and on the device, and sign in to the same account on both. On the PC you can use the [Tailscale built into Rubylight](internet-play.md#private-networks) instead.
 2. Away from home, turn Tailscale on in the device and connect to the PC's Tailscale address, or let Nightjar find it.
 
-Rubylight treats a Tailscale connection as your own network: it needs no port forwarding and Tailscale encrypts the stream. Nightjar's **Play away from home** guide on each PC walks through the same steps and tests the connection from another network ([Nightjar: Play away from home](../client/docs/remote-setup.md)). With Rubylight, Nightjar also shows whether the route is **direct** or goes through a Tailscale **relay**; a relay works but adds delay. Any other VPN that puts the device on your home network works the same way.
+Rubylight treats a Tailscale connection as your own network: it needs no port forwarding and Tailscale encrypts the stream. The Tailscale built into Rubylight counts as the internet instead: the **Internet encryption** setting applies, and the console can't be opened through it. Nightjar's **Play away from home** guide on each PC walks through the same steps and tests the connection from another network ([Nightjar: Play away from home](../client/docs/remote-setup.md)). With Rubylight, Nightjar also shows whether the route is **direct** or goes through a Tailscale **relay**; a relay works but adds delay. Any other VPN that puts the device on your home network works the same way.
 
 ## Automatic port forwarding
 

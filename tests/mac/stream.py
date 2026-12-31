@@ -9,6 +9,10 @@ every refresh (motion.m) keeps the pictures coming; the host's own settings and 
 
 With --slot PATH the launcher holds its lock for the whole test, stages the build and opens the signed app.
 The app itself must have Screen Recording permission. The launcher prints "pid N" and waits for it to exit.
+
+Each stream asks for the colours Nightjar asks for: BT.709, and BT.2020 with HDR on (`hevc-hdr`, and `h264-hdr` for a
+codec without HDR). A virtual display has no HDR on a Mac, so those streams have to arrive in standard colour, with the
+colours of the window's still patches the same as with HDR off.
 """
 import argparse, os, pathlib, re, signal, subprocess, sys, tempfile, time
 import requests, urllib3
@@ -21,6 +25,42 @@ def cpu(pid):
     """Seconds of processor time a process has used."""
     parts = [float(p) for p in subprocess.check_output(['ps', '-o', 'cputime=', '-p', str(pid)], text=True).strip().split(':')]
     return sum(p * 60 ** i for i, p in enumerate(reversed(parts)))
+
+
+PATCHES = [(255, 255, 255), (191, 191, 0), (0, 191, 191), (0, 191, 0), (191, 0, 191), (191, 0, 0), (0, 0, 191), (64, 64, 64)]
+
+
+def patch_colours(picture, row):
+    """The still patches of motion.m in a decoded picture, read the way its own tags say: RGB in 0 to 255."""
+    head, data = picture.split(b'\n', 1)
+    name, width, height, form, depth, colour_range, matrix, _ = head.decode().split()
+    if name != 'BPFRAME' or not form.startswith('yuv420p'):
+        raise ValueError(f'unknown picture {head!r}')
+    width, height, depth, size = int(width), int(height), int(depth), 2 if int(depth) > 8 else 1
+    # AVCOL_RANGE_JPEG is 2; AVCOL_SPC_BT709 is 1, 5 and 6 are BT.601, 9 is BT.2020.
+    full, (kr, kb) = colour_range == '2', {'1': (.2126, .0722), '5': (.299, .114), '6': (.299, .114), '9': (.2627, .0593)}[matrix]
+    chroma = (width + 1) // 2, (height + 1) // 2
+    planes = [(0, width), (width * height, chroma[0]), (width * height + chroma[0] * chroma[1], chroma[0])]
+    left, top, wide, high = row
+    result = []
+    for i in range(len(PATCHES)):
+        x, y = (left + wide * (i + .5) / len(PATCHES)) * width, (top + high / 2) * height
+        means = []
+        for plane, (start, stride) in enumerate(planes):
+            half = 2 if plane else 1
+            points = [start + (int(y / half) + dy) * stride + int(x / half) + dx for dy in range(-4, 5) for dx in range(-4, 5)]
+            means.append(sum(int.from_bytes(data[p * size:(p + 1) * size], 'little') for p in points) / len(points) / 2 ** (depth - 8))
+        peak = 2 ** depth - 1
+        step = peak / 2 ** (depth - 8)
+        luma = means[0] / step if full else (means[0] - 16) / 219
+        cb, cr = ((v - 128) / (step if full else 224) for v in means[1:])
+        r, b = luma + 2 * (1 - kr) * cr, luma + 2 * (1 - kb) * cb
+        result.append(tuple(round(v * 255, 1) for v in (r, (luma - kr * r - kb * b) / (1 - kr - kb), b)))
+    return result
+
+
+def furthest(a, b):
+    return max(abs(x - y) for one, other in zip(a, b, strict=True) for x, y in zip(one, other, strict=True))
 
 
 class SlotHost:
@@ -129,18 +169,33 @@ def main():
         host = launch_host()
         moving = None
         try:
-            moving = subprocess.Popen([str(motion)])
-            for codec in a.codec or ['h264', 'hevc']:
+            row = work / 'patches.txt'
+            moving = subprocess.Popen([str(motion)], env=dict(os.environ, MOTION_PATCHES=str(row)))
+            seen = {}
+            for codec in a.codec or ['h264', 'h264-hdr', 'hevc', 'hevc-hdr']:
                 for mode in a.mode or ['1920x1080x60']:
                     w, h, fps = mode.split('x'); case = work / f'{codec}-{mode}'; case.mkdir()
                     env = dict(os.environ, BUTTERPOLLO_TEST_HOST='127.0.0.1', BUTTERPOLLO_TEST_PORT=str(a.port), BUTTERPOLLO_TEST_MATCH_DISPLAY='1',
                                BUTTERPOLLO_TEST_CLIENT_EXE=str(pathlib.Path(a.client).resolve(strict=True)), BUTTERPOLLO_TEST_TIMING_CSV=str(case / 'frames.csv'),
-                               BUTTERPOLLO_TEST_MIN_FPS=str(round(int(fps) * a.min_fps_share)), BUTTERPOLLO_TEST_FIRST_FRAME=str(case / 'first.yuv'))
+                               BUTTERPOLLO_TEST_MIN_FPS=str(round(int(fps) * a.min_fps_share)), BUTTERPOLLO_TEST_FIRST_FRAME=str(case / 'first.yuv'),
+                               BUTTERPOLLO_TEST_FRAME_DUMP=str(case / 'picture.yuv'), BUTTERPOLLO_TEST_FRAME_DUMP_AT=str(int(fps) * 3),
+                               BUTTERPOLLO_TEST_COLOR_SPACE='2020' if codec.endswith('-hdr') else '709')
+                    if codec.endswith('-hdr'): env['BUTTERPOLLO_TEST_EXPECT_HDR_CONTROL'] = '0'
                     used, began = cpu(host.pid), time.monotonic()
                     run = subprocess.run([sys.executable, str(ROOT / 'rust/tests/interop.py'), str(case), codec, w, h, fps, str(a.seconds), str(a.bitrate), '4'],
                                          env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=a.seconds + 90)
                     (case / 'interop.log').write_text(run.stdout); alive = host.poll() is None
-                    ok = run.returncode == 0 and alive; failed += not ok
+                    ok = run.returncode == 0 and alive
+                    if ok:
+                        seen[codec, mode] = found = patch_colours((case / 'picture.yuv').read_bytes(), [float(v) for v in row.read_text().split()])
+                        off = furthest(found, PATCHES)
+                        print(f'colours {found}, at most {off:.1f} of 255 from the window', flush=True)
+                        ok = off <= 6
+                        if plain := codec.endswith('-hdr') and seen.get((codec.removesuffix('-hdr'), mode)):
+                            apart = furthest(found, plain)
+                            print(f'HDR on and off are at most {apart:.1f} of 255 apart', flush=True)
+                            ok = ok and apart <= 3
+                    failed += not ok
                     load = round((cpu(host.pid) - used) / (time.monotonic() - began) * 100) if alive else None
                     print(f"{'PASS' if ok else 'FAIL'} {codec} {mode}, host CPU {load}% of one core", flush=True)
                     print('\n'.join(run.stdout.splitlines()[-25:]), flush=True)

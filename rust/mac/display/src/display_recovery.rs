@@ -117,7 +117,8 @@ mod tests {
         let refused = lock(&directory, Duration::from_millis(60)).unwrap_err();
         assert!(refused.to_string().contains("another Rubylight host"));
         drop(first);
-        lock(&directory, Duration::ZERO).unwrap();
+        // A helper that another test is just starting holds a copy until it runs its program.
+        lock(&directory, Duration::from_secs(2)).unwrap();
         // Never through a link, and never on without the lock.
         std::fs::remove_file(directory.join("host.lock")).unwrap();
         std::os::unix::fs::symlink("elsewhere", directory.join("host.lock")).unwrap();

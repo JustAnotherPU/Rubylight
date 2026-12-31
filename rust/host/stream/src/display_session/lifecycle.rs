@@ -1258,6 +1258,9 @@ impl Ready {
             (None, Some(retained)) => retained.switch_hdr(requested),
             (None, None) => Ok(false),
         };
+        prepared
+            .machine
+            .own_display_change(std::time::Instant::now());
         self.note_hdr_switch(
             requested,
             matches!(switched, Ok(true)),
@@ -1844,6 +1847,9 @@ pub fn retime(
             } else {
                 guard.raise_virtual_rate(rate)
             };
+            prepared
+                .machine
+                .own_display_change(std::time::Instant::now());
             let Some(applied) = result else {
                 prepared.mode_report.retime(
                     (

@@ -3,7 +3,7 @@ import signal
 import unittest
 from unittest.mock import patch
 
-from stream import SlotHost
+from stream import PATCHES, SlotHost, furthest, patch_colours
 
 
 class SlotTests(unittest.TestCase):
@@ -22,3 +22,34 @@ class SlotTests(unittest.TestCase):
         kill.assert_called_once()
         with self.assertRaises(RuntimeError):
             SlotHost('slot', '/test/private', spawn)
+
+
+class ColourTests(unittest.TestCase):
+    @staticmethod
+    def picture(colours, depth, full, tag, weights=(.2126, .0722)):
+        """A 640x120 picture of the patches side by side, as nightjar-cli writes one down."""
+        kr, kb = weights
+        size, step = (2, 2 ** (depth - 8)) if depth > 8 else (1, 1)
+        planes = [[], [], []]
+        for r, g, b in ([v / 255 for v in colour] for colour in colours):
+            y = kr * r + (1 - kr - kb) * g + kb * b
+            cb, cr = (b - y) / (2 * (1 - kb)), (r - y) / (2 * (1 - kr))
+            peak = 2 ** depth - 1
+            planes[0].append(y * peak if full else (16 + 219 * y) * step)
+            for plane, value in zip(planes[1:], (cb, cr)):
+                plane.append(128 * step + value * (peak if full else 224 * step))
+        data = b''.join(b''.join(round(v).to_bytes(size, 'little') * wide for v in plane) * high
+                        for plane, wide, high in zip(planes, (80, 40, 40), (120, 60, 60)))
+        form = 'yuv420p' if depth == 8 else f'yuv420p{depth}le'
+        return f'BPFRAME 640 120 {form} {depth} {2 if full else 1} {tag} 3\n'.encode() + data
+
+    def test_the_patches_are_read_as_the_picture_is_tagged(self):
+        for depth in 8, 10:
+            for full in False, True:
+                for tag, weights in (1, (.2126, .0722)), (6, (.299, .114)), (9, (.2627, .0593)):
+                    found = patch_colours(self.picture(PATCHES, depth, full, tag, weights), (0, 0, 1, 1))
+                    self.assertLess(furthest(found, PATCHES), 2)
+
+    def test_a_wrong_tag_shows(self):
+        found = patch_colours(self.picture(PATCHES, 10, False, 9), (0, 0, 1, 1))
+        self.assertGreater(furthest(found, PATCHES), 6)

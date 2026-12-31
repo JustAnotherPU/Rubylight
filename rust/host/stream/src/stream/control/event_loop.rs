@@ -494,7 +494,7 @@ fn handle_connect(
         return false;
     };
     let sessions = h.sessions.lock().unwrap();
-    let ip = address.ip().to_canonical();
+    let ip = crate::network::media_client(address);
     // A session's client may have roamed since its launch.
     let candidates: Vec<_> = sessions
         .active
@@ -1105,6 +1105,15 @@ struct Connected {
 
 #[cfg(test)]
 fn connected(h: &Shared, session: &Session) -> Connected {
+    let client = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let (device, accepted) = knock(h, client, session.launch.connect_data);
+    assert!(accepted);
+    device
+}
+
+/// A connection from `client` with this connect data, and whether the host took it.
+#[cfg(test)]
+fn knock(h: &Shared, client: UdpSocket, data: u32) -> (Connected, bool) {
     let socket = Arc::new(ReplySocket::bind("127.0.0.1:0").unwrap());
     let settings = || HostSettings {
         peer_limit: 1,
@@ -1112,19 +1121,19 @@ fn connected(h: &Shared, session: &Session) -> Connected {
         ..Default::default()
     };
     let mut host = Host::new(ControlSocket::new(socket.clone()), settings()).unwrap();
-    let mut client = Host::new(UdpSocket::bind("127.0.0.1:0").unwrap(), settings()).unwrap();
+    let mut client = Host::new(client, settings()).unwrap();
     client
-        .connect(socket.local_addr().unwrap(), 1, session.launch.connect_data)
+        .connect(socket.local_addr().unwrap(), 1, data)
         .unwrap();
     let mut peers = HashMap::new();
     let deadline = Instant::now() + Duration::from_secs(5);
-    let peer = loop {
+    let (peer, accepted) = loop {
         assert!(Instant::now() < deadline, "ENet connect timed out");
         client.service().unwrap();
         client.flush();
         if let Some(Event::Connect { peer, data }) = host.service().unwrap() {
             let id = peer.id();
-            assert!(handle_connect(
+            let accepted = handle_connect(
                 h,
                 &mut host,
                 Duration::from_secs(10),
@@ -1133,17 +1142,96 @@ fn connected(h: &Shared, session: &Session) -> Connected {
                 &mut peers,
                 id,
                 data,
-            ));
-            break id;
+            );
+            break (id, accepted);
         }
         thread::yield_now();
     };
-    Connected {
+    let device = Connected {
         socket,
         host,
         client,
         peers,
         peer,
+    };
+    (device, accepted)
+}
+
+#[cfg(test)]
+mod tailnet_tests {
+    use super::*;
+    use rubylight_traverse::host::media_source;
+    use std::net::Ipv4Addr;
+
+    /// On a host that listens on one address, the devices of the built-in Tailscale all send from
+    /// it. A client without connect data is known by its address alone.
+    #[test]
+    fn a_tailnet_devices_control_connection_is_its_own() {
+        let f = crate::state::test_support::Fixture::new();
+        let mut launch = f.launch(f.client(u32::MAX), Role::Stream);
+        launch.peer = Ipv4Addr::new(127, 78, 4, 5).into();
+        let session = Session::new(launch, Default::default());
+        f.host
+            .sessions
+            .lock()
+            .unwrap()
+            .active
+            .insert(session.launch.id.clone(), session.clone());
+        let bind = Ipv4Addr::LOCALHOST;
+        let from = |alias: u32| {
+            let socket = UdpSocket::bind((bind, 0)).unwrap();
+            let port = socket.local_addr().unwrap().port();
+            if alias != 0 {
+                media_source(bind.into(), alias, port);
+            }
+            let (_device, accepted) = knock(&f.host, socket, 0);
+            media_source(bind.into(), 0, port);
+            accepted
+        };
+        assert!(!from(0x7f4e_0406));
+        assert!(!from(0));
+        assert!(from(0x7f4e_0405));
+    }
+
+    /// Its app opened a new socket: the stream follows it, and stays that device's.
+    #[test]
+    fn a_tailnet_device_that_roams_keeps_its_own_address() {
+        let f = crate::state::test_support::Fixture::new();
+        let mut launch = f.launch(f.client(u32::MAX), Role::Stream);
+        launch.peer = Ipv4Addr::new(127, 78, 4, 5).into();
+        let session = Session::new(launch, Default::default());
+        f.host
+            .sessions
+            .lock()
+            .unwrap()
+            .active
+            .insert(session.launch.id.clone(), session.clone());
+        let (mut device, _) = knock(
+            &f.host,
+            UdpSocket::bind("127.0.0.1:0").unwrap(),
+            session.launch.connect_data,
+        );
+        let moved = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let new = moved.local_addr().unwrap();
+        media_source(Ipv4Addr::LOCALHOST.into(), 0x7f4e_0405, new.port());
+        follow_roam(
+            &f.host,
+            &Media::loopback().unwrap(),
+            &mut device.host,
+            &device.peers,
+            &device.socket,
+            roaming::Commit {
+                id: session.launch.id.clone(),
+                peer: new,
+                old: new,
+                new,
+                media_rebound: true,
+                migrated: [0; _],
+            },
+        );
+        media_source(Ipv4Addr::LOCALHOST.into(), 0, new.port());
+        assert_eq!(session.roams(), 1);
+        assert_eq!(session.client_ip(), session.launch.peer);
     }
 }
 

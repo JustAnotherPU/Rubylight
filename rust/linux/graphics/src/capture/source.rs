@@ -187,6 +187,8 @@ impl Source {
             refresh_mhz,
             modifiers: modifiers.unwrap_or_default(),
             render_node: options.dmabuf.as_ref().and_then(|gpu| gpu.node.clone()),
+            // Across two GPUs the driver of the other one would have to wait for the copy.
+            copies: share == Some(Share::SameGpu),
             hdr: options.ten_bit,
             permission: PORTAL_DIRECTORY
                 .lock()
@@ -246,6 +248,19 @@ impl Source {
                 ..
             } => match capture.next(deadline) {
                 Ok(Some(frame)) => {
+                    match capture.copies() {
+                        Some(cast::Copying::On(layout)) => tracing::info!(
+                            layout = format_args!("{layout:#x}"),
+                            "while the pointer moves, the capture copies pictures on the GPU and gives the desktop its buffers back at once"
+                        ),
+                        Some(cast::Copying::Off(why)) => {
+                            tracing::info!(%why, "the capture keeps the desktop's own buffers for its pictures; a game may lose some while the pointer moves")
+                        }
+                        Some(cast::Copying::Failed(why)) => {
+                            tracing::warn!(%why, "copying the desktop's pictures on the GPU failed; the desktop's own buffers serve for the rest of this capture, and a game may lose pictures while the pointer moves")
+                        }
+                        None => {}
+                    }
                     if let Some(still) = still {
                         still.drawn();
                     }

@@ -339,6 +339,7 @@ impl worker::Display for Changer<'_> {
         let arranged = {
             let mut prepared = lock(&self.worker.state);
             prepared.recovery_dimensions = change.to;
+            prepared.machine.own_display_change(Instant::now());
             *lock(&self.worker.slot.size) = Some(change.to);
             if let (Some(before), Ok(after)) =
                 (change.from.scale, display::output_scale(&prepared.output))
@@ -361,9 +362,9 @@ impl worker::Display for Changer<'_> {
 
     fn give_up(&mut self, _: &Change) {
         self.reserved = None;
-        lock(&self.worker.state)
-            .machine
-            .begin_recovery(Instant::now());
+        let machine = &mut lock(&self.worker.state).machine;
+        machine.own_display_change(Instant::now());
+        machine.begin_recovery(Instant::now());
     }
 
     fn pause_input(&mut self) {

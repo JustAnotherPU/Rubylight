@@ -37,6 +37,18 @@ mod virtual_dd;
 mod window_target;
 pub(crate) use window_target::{same_window, window_capture};
 
+/// How often the PC resumed from sleep while the host ran: Windows puts its displays back then.
+#[cfg(windows)]
+static PC_RESUMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[cfg(windows)]
+pub(crate) fn pc_resumed() {
+    PC_RESUMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+#[cfg(windows)]
+fn pc_resumes() -> u64 {
+    PC_RESUMES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub use apply::{Stop, displays_settling, prepare_stream};
 pub(crate) use apply::{hold_off_wake_watch, prepare_for_launch};
 pub use lifecycle::{PlayersMonitor, Ready, StreamPreparation, retime};

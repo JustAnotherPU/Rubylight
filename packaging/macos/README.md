@@ -3,10 +3,9 @@
 Use an Apple silicon Mac with Xcode command line tools, the repository Rust toolchain, Node 24 and Python 3.11 or newer. From the repository root run
 
 ```sh
-(cd rust/web && npm ci && RUBYLIGHT_TARGET=macos npm run build)
-python3 tools/dev.py cargo -- build --locked --release -p butterpollo --bin butterpollo
-bash packaging/macos/opus.sh "$HOME/Library/Caches/rubylight-opus"
-python3 packaging/macos/package.py --binary <printed-target>/release/butterpollo \
+python3 packaging/macos/release.py check
+python3 packaging/macos/release.py build --prefix "$HOME/Library/Caches/rubylight-opus"
+python3 packaging/macos/package.py --binary target/release/butterpollo \
   --prefix "$HOME/Library/Caches/rubylight-opus" --version 8.2.1
 ```
 
@@ -15,7 +14,9 @@ Substitute the Cargo workspace version. Opus is loaded at runtime. Build it from
 ## One signing identity for public releases
 
 1. On a private offline Mac, run `bash packaging/macos/make-certificate.sh /path/outside/repo/Rubylight.p12` **once**. Use a long random password. Record the printed certificate SHA-256 fingerprint separately. Keep two encrypted backups of the file in different places and store its password in a password manager. Verify that a backup imports with the same fingerprint. Never commit the file or password. Losing this key cuts off authenticated updates and requires players to grant access again. Anyone with the key can publish software that looks like this app to macOS.
-2. Protect the GitHub environment `macos-host-release` with a required reviewer and restrict it to main. Store the base64 encoding of the encrypted file as `MACOS_CERTIFICATE_P12` and its password as `MACOS_CERTIFICATE_PASSWORD`. Leave all notary secrets unset. Run **macOS host** on the approved main commit with **release** enabled. Missing credentials fail the job. No certificate is installed on players' Macs.
+2. Protect the GitHub environment `macos-host-release` with a required reviewer and restrict it to main. Store the base64 encoding of the encrypted file as `MACOS_CERTIFICATE_P12` and its password as `MACOS_CERTIFICATE_PASSWORD`. Leave all notary secrets unset. Run **macOS host** on the approved main commit with **release** enabled. The [daily beta](../../rust/release/README.md#beta-releases) starts it with `commit`, so a required reviewer would hold up each beta's image. Missing credentials fail the job. No certificate is installed on players' Macs.
+
+   A release can also come from your own Mac, and both ways run the same steps. In a clean checkout of the approved main commit, run `release.py check` and `release.py build` as above. Then pipe the password and the base64 certificate, one line each, into `python3 packaging/macos/release.py sign --secrets-stdin --prefix <opus>`. They stay out of command lines. `sign.sh` keeps them in a temporary keychain and deletes it. Finish with `python3 packaging/macos/release.py verify`. It refuses an image with another certificate, version or app ID, and one that names the builder's home folder. Publish one image per version. Never replace a published file.
 3. Download the signed artifact for that commit and verify its checksum with `shasum -a 256 -c *.sha256`. Compare the certificate fingerprint extracted with `codesign -d --extract-certificates Rubylight.app` and `shasum -a 256 codesign0` with the offline record. Check `codesign -d -r- Rubylight.app` for **both** the bundle identifier and leaf certificate. On the first release, try a browser download on a separate Mac user account. Check the [player steps](../../docs/macos.md), allow only Screen Recording, then check Watch only. Repeat with Accessibility and a second signed version. Confirm grants survive and the first version is available for rollback.
 4. After release approval, attach the DMG and its .sha256 file together to the existing matching GitHub release. These files are independent of Windows and Linux signing. For the latest stable release, run `python3 rust/release/publish_homebrew.py v8.2.1` from the repository root, substituting the published tag. Add `--dry-run` to print the verified cask only. The command uses your existing GitHub CLI login and Git identity, checks both downloads against GitHub’s asset digests and each other, and pushes only `Casks/rubylight.rb` to `RamazanKara/homebrew-tap`. The build workflow publishes nothing.
 

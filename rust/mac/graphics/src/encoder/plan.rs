@@ -119,15 +119,14 @@ impl Plan {
         if stream.hlg() {
             return refuse("Choose HDR10 on the device for a Mac host.");
         }
+        // Nightjar asks for BT.2020 with HDR on, whatever comes of it: 10-bit SDR where the
+        // display has no HDR, 8-bit where the codec has no HDR. macOS hands standard pictures over
+        // in BT.709, and every client reads the colours from the stream itself, so BT.709 loses
+        // nothing. The request stays as it is for a return to HDR.
         let matrix = match stream.color_matrix() {
             0 => Matrix::Bt601,
-            1 => Matrix::Bt709,
             2 if stream.hdr => Matrix::Pq,
-            _ => {
-                return refuse(
-                    "BT.2020 requires HDR10 on a Mac. Choose standard colour on the device.",
-                );
-            }
+            _ => Matrix::Bt709,
         };
         let (width, height) = stream.coded_size();
         let max = codec.largest();

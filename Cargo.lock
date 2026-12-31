@@ -3876,6 +3876,7 @@ dependencies = [
  "libc",
  "pkg-config",
  "rubylight-linux-desktop",
+ "rubylight-linux-wlcapture",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-plasma",

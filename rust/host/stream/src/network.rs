@@ -59,6 +59,13 @@ pub fn tunnelled(peer: SocketAddr) -> bool {
     rubylight_traverse::peers::is_tunnelled(peer)
 }
 
+/// The client a media datagram came from, by the address its launch has. Answers go to `from`.
+pub(crate) fn media_client(from: SocketAddr) -> IpAddr {
+    rubylight_traverse::host::media_peer(from)
+        .ip()
+        .to_canonical()
+}
+
 /// Whether any tunnelled peer uses `ip`, whatever its port (shared-address mode).
 pub fn tunnelled_ip(ip: IpAddr) -> bool {
     rubylight_traverse::peers::is_tunnelled_ip(ip)

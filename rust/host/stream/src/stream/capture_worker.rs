@@ -10,7 +10,9 @@ use super::*;
 use butterpollo_win_graphics::capture::{TEN_BIT_WARNING, TenBitCheck, ahead};
 use refused_wgc::{RefusedWgc, opens_with_wgc};
 use single_flight::{IN_FLIGHT_CAPTURES, SingleFlight, acquire_single_flight};
-use stall::{PHYSICAL_WGC_DUPLICATION_WARNING, PhysicalWgcRecovery, PhysicalWgcStall};
+use stall::{
+    PHYSICAL_WGC_DUPLICATION_WARNING, PhysicalWgcRecovery, PhysicalWgcStall, QuietAfterChange,
+};
 pub(super) use state::{CaptureKey, CursorPolicy};
 use state::{ClaimGridTracker, CursorPolicyTracker, Targets};
 
@@ -31,6 +33,19 @@ pub(super) struct Source {
     targets: Arc<Targets>,
     pub(super) stop: Arc<AtomicBool>,
     pub(super) thread: Option<thread::JoinHandle<()>>,
+}
+
+/// For the console, the session history and the log, when a capture gave neither a picture nor a
+/// reason. A client has given up on the picture by itself by then, after 10 seconds.
+fn start_error(error: std::sync::mpsc::RecvTimeoutError) -> anyhow::Error {
+    use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
+    match error {
+        Timeout => anyhow::anyhow!(
+            "the picture did not arrive within {} seconds. Start the stream again; if it happens again, restart Rubylight on the PC",
+            CAPTURE_START_WAIT.as_secs()
+        ),
+        Disconnected => anyhow::anyhow!("the capture ended while it opened"),
+    }
 }
 
 pub(super) fn finish_worker(worker: thread::JoinHandle<()>, name: &str) {
@@ -676,6 +691,7 @@ impl Media {
                 let mut amd_fallback_warning: Option<(String, String)> = None;
                 let mut fullscreen_exited_since: Option<Instant> = None;
                 let mut stall = PhysicalWgcStall::default();
+                let mut quiet = QuietAfterChange::default();
                 let mut origin = 0u64;
                 while !worker_stop.load(Ordering::Acquire) {
                     apply_cursor_policy(
@@ -913,6 +929,7 @@ impl Media {
                             );
                             *worker_backend.lock().unwrap() = capture.backend();
                             last_frame = Instant::now();
+                            quiet.changed(last_frame);
                             target_rev = reopened_rev;
                             let _ = target_watch.refresh(&worker_targets);
                         } else {
@@ -1109,8 +1126,14 @@ impl Media {
                                     continue;
                                 }
                             }
-                            let (diag, stall_recovery) =
+                            let (diag, mut stall_recovery) =
                                 stall.on_empty_poll(idle, display, current_backend, automatic);
+                            let quiet_again = stall_recovery == PhysicalWgcRecovery::None
+                                && display
+                                && quiet.open_again(idle, current_backend, now);
+                            if quiet_again {
+                                stall_recovery = PhysicalWgcRecovery::ReopenWgc;
+                            }
                             if let Some(diag) = diag {
                                 tracing::info!(
                                     output = %target.0,
@@ -1126,6 +1149,14 @@ impl Media {
                             }
                             if stall_recovery != PhysicalWgcRecovery::None {
                                 let chosen = match stall_recovery {
+                                    _ if quiet_again => {
+                                        tracing::info!(
+                                            output = %target.0,
+                                            idle_ms = idle.as_millis() as u64,
+                                            "no picture since the capture opened again after a display change; opening it once more"
+                                        );
+                                        kind.as_str()
+                                    }
                                     PhysicalWgcRecovery::ReopenWgc => {
                                         tracing::warn!(
                                             output = %target.0,
@@ -1393,6 +1424,7 @@ impl Media {
                             );
                             *worker_backend.lock().unwrap() = capture.backend();
                             last_frame = Instant::now();
+                            quiet.changed(last_frame);
                         }
                     }
                 }
@@ -1430,7 +1462,7 @@ impl Media {
         });
         if let Err(error) = started_rx
             .recv_timeout(CAPTURE_START_WAIT)
-            .map_err(anyhow::Error::from)
+            .map_err(start_error)
             .and_then(|res| res.map_err(|e| anyhow::anyhow!(e)))
         {
             drop(latest);

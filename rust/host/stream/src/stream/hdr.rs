@@ -247,7 +247,7 @@ fn hdr_fallback_warning(mid_stream: bool) -> &'static str {
     if mid_stream {
         "Display HDR turned off during the stream; this stream fell back to 10-bit SDR and will return to HDR automatically if HDR turns back on."
     } else if cfg!(target_os = "macos") {
-        "This display can't send HDR from a Mac, so this stream uses 10-bit SDR. For HDR, choose a physical HDR display on a Mac with macOS 15 or later."
+        butterpollo_media_policy::display_policy::NO_HDR_ON_A_MAC
     } else {
         "Requested display HDR state was not applied; capture source HDR is off, so this stream fell back to SDR. Check Windows HDR and the display settings, or reconnect with HDR disabled."
     }
@@ -307,6 +307,54 @@ mod tests {
         );
         assert!(!sdr_session.restore_hdr(restored_meta));
         assert!(!sdr_session.hdr_active());
+    }
+
+    /// Issue #490, from the announce to the first picture: Nightjar asks for HDR in BT.2020, a
+    /// virtual display has no HDR on a Mac, and the stream still has to start.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn hdr_from_a_display_without_it_opens_the_encoder_in_sdr_and_says_so() {
+        use butterpollo_win_graphics::capture::{Device, Image};
+        let announce = "v=0\r\na=x-nv-video[0].clientViewportWd:640 \r\n\
+            a=x-nv-video[0].clientViewportHt:368 \r\na=x-nv-video[0].maxFPS:60 \r\n\
+            a=x-nv-vqos[0].bitStreamFormat:1 \r\na=x-nv-video[0].dynamicRangeMode:1 \r\n\
+            a=x-nv-video[0].encoderCscMode:4 \r\n";
+        let asked =
+            butterpollo_media_policy::rtsp::Negotiated::from_sdp(announce.as_bytes()).unwrap();
+        assert!(asked.hdr);
+        assert_eq!(asked.color_matrix(), 2);
+        let f = crate::state::test_support::Fixture::new();
+        let session = Session::new(f.launch(f.client(u32::MAX), Role::Stream), asked);
+        let media = Media::loopback().unwrap();
+        let image = GpuImage::upload(
+            &Device::none(),
+            &Image {
+                width: 640,
+                height: 368,
+                stride: 640 * 4,
+                bytes: vec![90; 640 * 368 * 4],
+                captured: Instant::now(),
+                pixel: Pixel::Bgra8,
+            },
+        )
+        .unwrap();
+        let mut stream = session.effective_config();
+        assert!(media.fallback_hdr_if_sdr(&session, &mut stream, &image, false));
+        assert!(!session.hdr_active());
+        let notices = session.launch.warnings.snapshot();
+        assert!(notices.iter().any(|w| w.code == "display_hdr"
+            && w.message.contains("can't send HDR from a Mac")));
+        let mut encoder = crate::win_bridge::new_encoder_gpu(
+            &stream,
+            &image,
+            &butterpollo_config::config::Config::default(),
+            &session.launch.warnings,
+            false,
+        )
+        .unwrap();
+        let mut pictures = encoder.encode_gpu(&image, true, 0).unwrap();
+        pictures.extend(encoder.finish().unwrap());
+        assert!(!pictures.is_empty());
     }
 
     #[test]

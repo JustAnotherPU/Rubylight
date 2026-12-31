@@ -1,0 +1,2 @@
+# Linux
+- **Virtual displays on Debian and Ubuntu.** Your Linux PC gets a display in the size and refresh rate of your device, even without a monitor or a dummy plug. The driver for it is now an ordinary package for Debian 13 and Ubuntu 24.04 or newer: download `rubylight-vdisplay-dkms` from the files below. [The guide](https://github.com/RamazanKara/Rubylight/blob/main/docs/linux-vdisplay-install.md) has the commands, also for Secure Boot. Thanks to [@yeyeoke](https://github.com/RamazanKara/Rubylight/issues/486) for the idea.

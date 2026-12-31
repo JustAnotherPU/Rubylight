@@ -366,7 +366,7 @@ pub(crate) fn receive(
         return true;
     };
     if peer.port() < 1024
-        || job.route.address != peer.ip().to_canonical()
+        || job.route.address != crate::network::media_client(peer)
         || job.offer.token() != Some(token)
         || job.created.elapsed() > Duration::from_secs(2)
         || !job.live.load(Ordering::Acquire)

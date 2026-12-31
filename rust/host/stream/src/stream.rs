@@ -45,6 +45,7 @@ use audio_sink::{AudioPace, AudioSink, GameStreamAudio, WebRtcAudio};
 use butterpollo_media_policy::audio_passthrough::Codec;
 pub(crate) use config::{
     after_stream_overrides, check_speakers, console_sdl_gamepad, library_app, pair_display,
+    routes_pc_sound,
 };
 #[cfg(test)]
 use config::{apply_overrides, sets_peak};
@@ -366,7 +367,7 @@ fn ping_session(
     peer: SocketAddr,
     is_audio: bool,
 ) -> Option<PingTarget> {
-    let ip = peer.ip().to_canonical();
+    let ip = crate::network::media_client(peer);
     let from_ip = |s: &&Arc<Session>| s.client_ip() == ip;
     let only_one_active = sessions.active.values().filter(from_ip).count() == 1;
     if let Some(s) = sessions.active.values().filter(from_ip).find(|s| {

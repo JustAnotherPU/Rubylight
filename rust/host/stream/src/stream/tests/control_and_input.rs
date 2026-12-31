@@ -724,3 +724,32 @@ fn early_audio_ping_while_launch_is_pending_records_peer_before_play() {
     let bare = super::super::ping_session(&sessions.lock().unwrap(), &peers, b"PING", peer, true);
     assert!(bare.is_none());
 }
+
+/// On a host that listens on one address, the devices of the built-in Tailscale all send from it.
+#[test]
+fn a_bare_ping_counts_only_from_the_tailnet_device_that_launched() {
+    use rubylight_traverse::host::media_source;
+    let f = crate::state::test_support::Fixture::new();
+    let mut launch = f.launch(f.client(u32::MAX), Role::Stream);
+    launch.peer = "127.78.4.5".parse().unwrap();
+    launch.ping = "0123456789abcdef".into();
+    let s = Session::new(launch, Default::default());
+    let mut sessions = f.host.sessions.lock().unwrap();
+    sessions.active.insert(s.launch.id.clone(), s.clone());
+    let peers = Mutex::new(Peers::default());
+    let bind = std::net::Ipv4Addr::new(192, 0, 2, 62);
+    let finds = |ping: &[u8], port: u16| {
+        super::super::ping_session(&sessions, &peers, ping, (bind, port).into(), false).is_some()
+    };
+    media_source(bind.into(), 0x7f4e_0405, 50001);
+    media_source(bind.into(), 0x7f4e_0406, 50002);
+    for ping in [&b"PING"[..], b"0123456789abcdef"] {
+        assert!(finds(ping, 50001));
+        assert!(!finds(ping, 50002));
+        assert!(!finds(ping, 50003));
+    }
+    assert!(sessions.expects_media("127.78.4.5".parse().unwrap()));
+    assert!(!sessions.expects_media("127.78.4.6".parse().unwrap()));
+    media_source(bind.into(), 0, 50001);
+    media_source(bind.into(), 0, 50002);
+}

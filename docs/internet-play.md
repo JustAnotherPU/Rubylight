@@ -109,7 +109,8 @@ LAN, IPv6 and forwarded connections retain their head start.
    `fd7a:115c:a1e0::/48`. Use the name of the node running Rubylight.
    Pair with the usual PIN. No earlier LAN connection is needed. Nightjar
    keeps the address you entered and learns the private paths over paired
-   HTTPS. A reachable system VPN can still provide the ordinary network path.
+   HTTPS. A device with the ordinary Tailscale app needs no second membership:
+   it streams to the same address through that app.
    For ZeroTier alone, first reach the paired PC over the LAN or a VPN to
    learn its private addresses.
 
@@ -143,12 +144,23 @@ or private state in diagnostics. Internet Play v1 carries only the host's availa
 network selectors and addresses over paired HTTPS. Invited devices cannot use
 these listeners. The provider UDP port is 47998 inside the membership only.
 The in-app Tailscale node also listens on the host’s configured GameStream
-HTTP and HTTPS ports for initial pairing. Allow these two TCP ports and
-UDP 47998 in the tailnet policy. The bridge preserves the existing pairing
-checks and classifies connections as internet traffic. It forwards no web
-console port. Peer-map lookup matches an IPv6 address or MagicDNS name to
-the same peer’s assigned IPv4 address. The stream uses the authenticated
-Internet Play tunnel for launch, RTSP and media.
+ports, on its IPv4 and IPv6 addresses: TCP for HTTP, HTTPS (also for initial
+pairing) and RTSP, UDP for video, control, audio and the microphone. A device
+with the ordinary Tailscale app, or any Moonlight client on it, streams to the
+PC’s tailnet address this way, without the tunnel. Allow these ports and UDP
+47998 in the tailnet policy. The host sees each such device at a 127.78.x.y
+address of its own, preserves the existing pairing checks and classifies its
+connections as internet traffic. A host with a `bind_address` gets them from
+that address, and looks up which device each stands for before it compares it
+with a launch. Media ports take a device’s packets while it has a launch or a
+stream, which needs pairing. Each device has its own share of the flows and
+connections. With the default ports, video shares UDP
+47998 with the tunnel, whose datagrams are told apart by their first four
+bytes. Video packets are capped to fit Tailscale’s 1280-byte MTU: it drops
+fragments over IPv6. The node forwards no web console port. Peer-map lookup
+matches an IPv6 address or MagicDNS name to the same peer’s assigned IPv4
+address. Between two in-app nodes the stream uses the authenticated Internet Play tunnel for launch,
+RTSP and media.
 A live authenticated reply refreshes the PC's session after a restart. Native
 Internet Play and the private networks try to connect in parallel. A ready
 direct connection wins. Nightjar allows a pending direct attempt up to 200 ms

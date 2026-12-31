@@ -311,6 +311,11 @@ pub struct GpuImage {
     pub desktop_updated: bool,
 }
 impl GpuImage {
+    #[cfg(test)]
+    pub(super) fn blank() -> Self {
+        let picture = Picture::own(1, 1, 4, 0x34325258, vec![0; 4]);
+        Self::new(Device::none(), picture, Pixel::Bgra8)
+    }
     pub(super) fn new(gpu: Device, picture: Picture, pixel: Pixel) -> Self {
         let now = Instant::now();
         Self {
@@ -332,6 +337,14 @@ impl GpuImage {
             origin: 0,
             desktop_updated: true,
         }
+    }
+    /// Only new desktop pixels take the publication `next`. A pointer that moved keeps the
+    /// desktop's, or its move passes for a new picture and takes the game's place in the stream.
+    pub(super) fn keep_origin(&mut self, shown: &mut u64, next: u64) {
+        if self.desktop_updated || *shown == 0 {
+            *shown = next;
+        }
+        self.origin = *shown;
     }
     pub fn cursor_separated(&self) -> bool {
         self.separated_cursor

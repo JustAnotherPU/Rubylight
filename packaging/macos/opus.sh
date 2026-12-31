@@ -11,6 +11,7 @@ echo '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1  opus.tar
 tar xf opus.tar.gz
 cd opus-1.6.1
 export MACOSX_DEPLOYMENT_TARGET=13.0
-./configure --prefix="$prefix" --disable-static --disable-doc --disable-extra-programs
+# Without the default -g, which writes the build folder into the library.
+CFLAGS=-O2 ./configure --prefix="$prefix" --disable-static --disable-doc --disable-extra-programs
 make -j4 install
 cp COPYING "$prefix/"

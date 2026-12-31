@@ -190,6 +190,8 @@ and src/VirtualTap.hpp. Nightjar added tsnet/pairing.go and extended its
 moonlight-android HTTP transport, launch and pairing tests. The same day
 Rubylight and Nightjar confirmed the embedded bridge before routing requests
 and isolated each tailnet peer's pairing attempts, including on LAN binds.
+On 2026-12-31 Rubylight added tsnet/streaming.go, which carries RTSP and the
+media ports of devices with the ordinary Tailscale app.
 See the patch in
 client/protocol/traverse/libzt/rubylight.patch, rust/THIRD_PARTY.md and
 the dependency notices and source archive accompanying the SDKs.
@@ -239,6 +241,8 @@ and pyrowave_send/transport.rs. The PyroWave protocol attribution below applies.
 Nightjar shortened an internal output command name in
 client/protocol/desktop-media/src/steam_controller_2026/reports.rs and
 worker.rs. The Steam Controller (2026) attribution below applies.
+On 2026-12-31 it changed controller.rs, manager.rs and scan.rs in the same
+folder so what is held in Steam's menu waits until it is let go.
 
 For the Steam Machine receiver, Nightjar updated controller_identity.rs,
 sc26_hid.rs, the desktop steam_controller_2026 driver and Android's
@@ -250,7 +254,10 @@ hidapi/steam/controller_structs.h (Valve Corporation), zlib license.
 Nightjar updated the 8BitDo receiver handling in AbstractXboxController.java,
 Xbox360Controller.java and UsbDriverService.java under
 client/app/src/main/java/com/limelight/binding/input/driver/. The Moonlight
-Android attribution below applies.
+Android attribution below applies. On 2026-12-31 it changed Xbox360Controller.java
+and UsbDriverService.java again: they answer a receiver in Xbox mode sooner and
+leave one that shows up as a Switch pad alone at first. EightBitDoReceiver.java
+in the same folder is new, and no code was copied for it.
 
 Rubylight updated Nonary's Sunshine Playnite Connector (Vibepollo 2.0.0,
 GPL-3.0) on 2026-12-27. The staged SunshinePlaynite.psm1 now reports the
@@ -722,6 +729,14 @@ NickMagic25 adapted src/video/uikit/SDL_uikitview.m and src/events/SDL_touch.c i
 (https://github.com/libsdl-org/SDL, zlib, Copyright (C) 1997-2026 Sam Lantinga) on 2026-12-27
 (#413). On 2026-12-28, RamazanKara's Rubylight adapted it to follow tvos-back-leaves.patch and
 retain Back ownership in client/protocol/vendor/sdl3-src/patches/tvos-remote-keys.patch. The
+original notice remains in the source and in third-party/licenses/SDL-LICENSE.txt.
+
+SDL (Siri Remote swipes on Apple TV in Nightjar)
+
+cliwen21 adapted src/video/uikit/SDL_uikitview.m in SDL 3.4.20
+(https://github.com/libsdl-org/SDL, zlib, Copyright (C) 1997-2026 Sam Lantinga) on 2026-12-29
+(#479). On 2026-12-31, RamazanKara's Rubylight adapted it to follow tvos-remote-keys.patch and
+marked cancelled presses in client/protocol/vendor/sdl3-src/patches/tvos-remote-swipe.patch. The
 original notice remains in the source and in third-party/licenses/SDL-LICENSE.txt.
 
 SDL (iOS/tvOS CoreAudio session ownership and close in Nightjar)
@@ -1334,6 +1349,13 @@ These components ship with their license texts beside them:
     (https://github.com/JetBrains/JetBrainsMono).
   - plugin_pixel, Pixelify Sans © 2021 The Pixelify Sans Project Authors
     (https://github.com/eifetx/Pixelify-Sans).
+- The fonts egui draws with, embedded unchanged in Nightjar for Windows, Linux, macOS, iPhone,
+  iPad, Apple TV and LG TVs through the crate epaint_default_fonts (https://github.com/emilk/egui):
+  - Hack © 2018 Source Foundry Authors (MIT) and © 2003 Bitstream, Inc. (Bitstream Vera License);
+  - Noto Emoji © 2013 Google Inc. (SIL Open Font License 1.1);
+  - Ubuntu Light © 2011 Canonical Ltd. (Ubuntu Font Licence 1.0);
+  - five signs of emoji-icon-font © 2014 John Slegers (MIT).
+  Their texts are in client/protocol/desktop/assets/EguiFonts-LICENSES.txt, which the packages carry.
 - Figtree font (SIL Open Font License 1.1, Copyright 2022 The Figtree Project Authors,
   https://github.com/erikdkennedy/figtree), in Nightjar and in the Rubylight host:
   - Nightjar's Android, desktop and website copies: text in

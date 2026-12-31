@@ -439,6 +439,33 @@ def render(result):
 # ---- let a model look -------------------------------------------------------------------------
 
 
+def last_errors(here, count=5):
+    """Why opencode stopped, as the public log may show it: its last errors without the key or the account."""
+    found = []
+    for line in (here / "output.jsonl").read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or event.get("type") != "error":
+            continue
+        error = event.get("error")
+        if not isinstance(error, dict):
+            found.append(str(error))
+            continue
+        # Not the whole response: it names the account.
+        text = " ".join(str(error[key]) for key in ("type", "status", "message") if error.get(key))
+        if isinstance(wait := error.get("retryAfterMs"), (int, float)):
+            again = datetime.datetime.now(datetime.UTC) + datetime.timedelta(milliseconds=wait)
+            text += f" (again from {again:%Y-%m-%d %H:%M} UTC)"
+        found.append(text)
+    found += (here / "errors.txt").read_text(encoding="utf-8", errors="replace").splitlines()
+    key = os.environ.get("OPENCODE_API_KEY")
+    lines = [" ".join((line.replace(key, "[key]") if key else line).split()) for line in found]
+    lines = [PRIVATE.sub("[removed]", re.sub(r"\borg_\w+", "[account]", line))[:500] for line in lines if line]
+    return "".join(f"\nopencode: {line}" for line in lines[-count:]) or "\nopencode gave no error"
+
+
 def ask_model(work, instructions, message, second, model, timeout):
     """What one run of opencode hands in. It can use nothing but tools/triage_tools.py; a failed run has no result."""
     name, handed_in = ("second", work / "verdict.json") if second else ("first", work / "reply.json")
@@ -456,12 +483,15 @@ def ask_model(work, instructions, message, second, model, timeout):
     for secret in ("GH_TOKEN", "GITHUB_TOKEN"):
         env.pop(secret, None)
     with (here / "output.jsonl").open("wb") as output, (here / "errors.txt").open("wb") as errors:
-        done = subprocess.run(["opencode", "run", "--standalone", "--archived", "--agent", "triage", "--model", model,
-                               "--format", "json", message], cwd=here, env=env, stdin=subprocess.DEVNULL, stdout=output,
-                              stderr=errors, timeout=timeout)
-    if done.returncode or not handed_in.exists():
-        raise RuntimeError(f"the {name} look failed (opencode exit {done.returncode}, "
-                           f"{'a' if handed_in.exists() else 'no'} result); see {here}")
+        try:
+            ended = subprocess.run(["opencode", "run", "--standalone", "--archived", "--agent", "triage", "--model", model,
+                                    "--format", "json", message], cwd=here, env=env, stdin=subprocess.DEVNULL, stdout=output,
+                                   stderr=errors, timeout=timeout).returncode
+        except subprocess.TimeoutExpired:
+            ended = f"stopped after {timeout} s"
+    if ended or not handed_in.exists():
+        raise RuntimeError(f"the {name} look failed (opencode exit {ended}, {'a' if handed_in.exists() else 'no'} result); "
+                           f"see {here}{last_errors(here)}")
     return json.loads(handed_in.read_text(encoding="utf-8"))
 
 

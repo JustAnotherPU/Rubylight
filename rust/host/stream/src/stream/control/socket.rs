@@ -141,7 +141,7 @@ pub(in crate::stream) fn end_unattended_sessions(
         };
         if since.elapsed() > ping_timeout {
             let received: Vec<_> = control
-                .sources_from(s.client_ip())
+                .sources_where(|peer| crate::network::media_client(peer) == s.client_ip())
                 .iter()
                 .map(|(peer, local)| format!("{peer} on {local}"))
                 .collect();
@@ -443,7 +443,7 @@ pub(super) fn follow_roam(
             // The old path's media addresses are stale; the first pings from the new path
             // replace them.
             stale.extend(media.peers.lock().unwrap().remove(&commit.id));
-            let ip = commit.new.ip();
+            let ip = crate::network::media_client(commit.new);
             let off_lan = crate::video_send::link_watch::RouteScope::of(ip).is_wan();
             s.roamed_with_scope(ip, Instant::now(), off_lan);
         }

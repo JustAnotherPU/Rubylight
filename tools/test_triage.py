@@ -202,6 +202,31 @@ class Look(Prepared):
                 self.look(*given, codes=codes)
             self.assertFalse((self.work / "result.json").exists())
 
+    def test_a_failed_run_says_why_without_the_key_or_the_account(self):
+        limit = {"type": "provider.go-limit", "status": 429, "message": "monthly usage limit reached", "retryAfterMs": 86_400_000,
+                 "response": {"body": "turn on Use balance at https://opencode.ai/console/org_01ABC/go"}}
+        said = "\n".join(["not json", '"text"', json.dumps({"type": "text", "part": {"text": "a line of a log"}}),
+                          json.dumps({"type": "error", "error": limit}), json.dumps({"type": "error", "error": "plain"})])
+
+        def run(command, cwd, stdout, stderr, timeout, **_):
+            stdout.write(said.encode())
+            stderr.write(b"key-123 of org_01ABC\n::error::refused for alice@example.com\n")
+            stdout.flush(), stderr.flush()
+            if late:
+                raise subprocess.TimeoutExpired(command, timeout)
+            return subprocess.CompletedProcess(command, 1)
+
+        for late in (False, True):
+            with mock.patch.object(triage.subprocess, "run", run), mock.patch.dict(triage.os.environ, OPENCODE_API_KEY="key-123"), \
+                    self.assertRaises(RuntimeError) as failed:
+                triage.look(self.work)
+            text = str(failed.exception)
+            self.assertIn("stopped after 660 s" if late else "opencode exit 1", text)
+            self.assertRegex(text, r"\nopencode: provider\.go-limit 429 monthly usage limit reached \(again from \d{4}-\d\d-\d\d ")
+            self.assertIn("\nopencode: plain\nopencode: [key] of [account]\nopencode: ::error::refused for [removed]", text)
+            for part in ("key-123", "org_01ABC", "alice", "a line of a log"):
+                self.assertNotIn(part, text)
+
     def test_the_public_result_holds_no_quotes_and_nothing_personal(self):
         reason = r"The log at C:\Users\Alice\x and /home/bob/x names alice@example.com, 10.0.0.7 and 0a:1b:2c:3d:4e:5f."
         text = json.dumps(self.look({**self.reply(), "reason": reason}, {"post": False, "reason": reason}))

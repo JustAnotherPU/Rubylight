@@ -1,5 +1,6 @@
 // A window that changes with every refresh of the display it is on, for stream.py. It goes to a stream's virtual
-// display once there is one, and never takes the keyboard.
+// display once there is one, and never takes the keyboard. Its upper part holds still colours; with MOTION_PATCHES
+// set, that file says where they are as shares of the screen: left, top, width and height of the whole row.
 #import <AppKit/AppKit.h>
 #import <CoreAudio/CoreAudio.h>
 #import <QuartzCore/QuartzCore.h>
@@ -31,10 +32,26 @@
         _bar = [CALayer layer];
         _bar.backgroundColor = NSColor.systemYellowColor.CGColor;
         [_window.contentView.layer addSublayer:_bar];
+        // The same order as PATCHES in stream.py.
+        static const CGFloat colours[8][3] = {{1, 1, 1}, {.75, .75, 0}, {0, .75, .75}, {0, .75, 0},
+                                              {.75, 0, .75}, {.75, 0, 0}, {0, 0, .75}, {.25, .25, .25}};
+        for (int i = 0; i < 8; i++) {
+            CALayer *patch = [CALayer layer];
+            const CGFloat *c = colours[i];
+            patch.backgroundColor = [NSColor colorWithSRGBRed:c[0] green:c[1] blue:c[2] alpha:1].CGColor;
+            patch.frame = CGRectMake(i * 80, 240, 80, 120);
+            [_window.contentView.layer addSublayer:patch];
+        }
     }
     NSRect at = screen.visibleFrame;
     [_window setFrameOrigin:NSMakePoint(NSMidX(at) - 320, NSMidY(at) - 180)];
     [_window orderFrontRegardless];
+    const char *patches = getenv("MOTION_PATCHES");
+    if (patches && [screen.localizedName isEqualToString:@"Rubylight"]) {
+        NSRect all = screen.frame, row = NSOffsetRect(NSMakeRect(0, 240, 640, 120), NSMinX(_window.frame), NSMinY(_window.frame));
+        [[NSString stringWithFormat:@"%f %f %f %f", (NSMinX(row) - NSMinX(all)) / NSWidth(all), (NSMaxY(all) - NSMaxY(row)) / NSHeight(all),
+          NSWidth(row) / NSWidth(all), NSHeight(row) / NSHeight(all)] writeToFile:@(patches) atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }
     _link = [screen displayLinkWithTarget:self selector:@selector(tick:)];
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
@@ -54,7 +71,7 @@
     }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    _bar.frame = CGRectMake((_count++ * 8) % 600, 0, 40, 360);
+    _bar.frame = CGRectMake((_count++ * 8) % 600, 0, 40, 240);
     [CATransaction commit];
 }
 @end

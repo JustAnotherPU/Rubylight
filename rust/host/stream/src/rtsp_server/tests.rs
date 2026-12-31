@@ -517,3 +517,52 @@ async fn main10_alone_does_not_advertise_legacy_hevc() {
     assert!(described.contains("a=x-rl-hevc-main10:1\r\n"));
     assert!(!described.contains("sprop-parameter-sets=AAAAAU"));
 }
+
+/// On a host that listens on one address, the devices of the built-in Tailscale all connect from
+/// it. An unencrypted launch still belongs to one of them.
+#[tokio::test]
+async fn a_tailnet_launch_is_answered_only_for_its_own_device() {
+    use rubylight_traverse::host::pairing_source;
+    use std::net::Ipv4Addr;
+    let f = crate::state::test_support::Fixture::new();
+    let mut launch = f.launch(f.client(0), butterpollo_session::session::Role::Stream);
+    let device = Ipv4Addr::new(127, 78, 4, 5);
+    launch.peer = device.into();
+    let rtsp = Rtsp::new(&f.host, launch, "");
+    let bind = Ipv4Addr::LOCALHOST;
+    let listener = tokio::net::TcpListener::bind((bind, 0)).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(serve_listener(
+        listener,
+        rtsp.host.clone(),
+        rtsp.media.clone(),
+    ));
+    let ask = async |from: Option<Ipv4Addr>| {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        let mut stream = if let Some(alias) = from {
+            let port = pairing_source(bind.into(), alias.into(), 0);
+            socket.bind((bind, port).into()).unwrap();
+            let stream = socket.connect(address).await.unwrap();
+            // Go sends the first byte once the host has taken the connection.
+            let taken = tokio::task::spawn_blocking(move || {
+                pairing_source(bind.into(), alias.into(), port)
+            });
+            assert_eq!(taken.await.unwrap(), 1);
+            stream
+        } else {
+            socket.connect(address).await.unwrap()
+        };
+        let mut reply = Vec::new();
+        // A refused connection may end before it takes the request.
+        let _ = stream
+            .write_all(b"OPTIONS rtsp://pc RTSP/1.0\r\nCSeq: 1\r\n\r\n")
+            .await;
+        let _ = stream.read_to_end(&mut reply).await;
+        String::from_utf8_lossy(&reply).into_owned()
+    };
+    assert_eq!(ask(Some(Ipv4Addr::new(127, 78, 4, 6))).await, "");
+    assert_eq!(ask(None).await, "");
+    let answer = ask(Some(device)).await;
+    assert!(answer.starts_with("RTSP/1.0 200 OK"), "{answer}");
+    server.abort();
+}

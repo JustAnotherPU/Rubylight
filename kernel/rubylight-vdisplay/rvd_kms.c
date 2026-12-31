@@ -35,6 +35,7 @@
 
 #define COLOR_LUT_SIZE	RVD_LUT_SIZE
 #define LEGACY_LUT_SIZE	256
+#define CHANGE_GAP_MS	10
 
 /* Modes */
 
@@ -154,8 +155,7 @@ static void hotplug_event(struct rvd_slot *slot)
 	drm_dev_exit(idx);
 }
 
-/* A display was plugged in or out, or changed. Does not wait for the compositor. */
-void rvd_hotplug(struct rvd_slot *slot)
+static void update_status(struct rvd_slot *slot)
 {
 	struct mutex *lock = &slot->rvd->drm.mode_config.mutex;
 	struct drm_connector *connector = &slot->connector;
@@ -170,12 +170,48 @@ void rvd_hotplug(struct rvd_slot *slot)
 		connector->epoch_counter++;
 		mutex_unlock(lock);
 	}
+}
+
+/* A display was plugged in or out. Does not wait for the compositor. */
+void rvd_hotplug(struct rvd_slot *slot)
+{
+	update_status(slot);
 	hotplug_event(slot);
+}
+
+/*
+ * A display was changed, which its owner may do at any rate. udev needs
+ * milliseconds for an event and would be busy for hours, so changes in quick
+ * succession share one that follows the last of them.
+ */
+void rvd_changed(struct rvd_slot *slot)
+{
+	u64 now = ktime_get_ns();
+	unsigned long flags;
+	bool first;
+	int idx;
+
+	/* Not after rvd_kms_fini() has cancelled the work */
+	if (!drm_dev_enter(&slot->rvd->drm, &idx))
+		return;
+	spin_lock_irqsave(&slot->lock, flags);
+	first = now >= slot->changed_ns + CHANGE_GAP_MS * NSEC_PER_MSEC;
+	if (first)
+		slot->changed_ns = now;
+	spin_unlock_irqrestore(&slot->lock, flags);
+
+	update_status(slot);
+	if (first)
+		hotplug_event(slot);
+	else
+		queue_delayed_work(system_highpri_wq, &slot->replug,
+				   msecs_to_jiffies(CHANGE_GAP_MS));
+	drm_dev_exit(idx);
 }
 
 static void replug_work(struct work_struct *work)
 {
-	hotplug_event(container_of(work, struct rvd_slot, replug));
+	hotplug_event(container_of(to_delayed_work(work), struct rvd_slot, replug));
 }
 
 static enum drm_connector_status connector_detect(struct drm_connector *connector, bool force)
@@ -191,7 +227,7 @@ static enum drm_connector_status connector_detect(struct drm_connector *connecto
 		/* The compositor still has the last monitor. Now it has seen it go. */
 		slot->hide = false;
 		slot->stale = false;
-		queue_work(system_highpri_wq, &slot->replug);
+		mod_delayed_work(system_highpri_wq, &slot->replug, 0);
 	} else {
 		status = connector_status_connected;
 		slot->probed = true;
@@ -359,8 +395,10 @@ static u64 *primary_modifiers(void)
 	if (rvd_linear_only)
 		goto linear;
 
+#ifdef AMD_FMT_MOD_TILE_VER_GFX12	/* since 6.11 */
 	add_modifier(list, &count, AMD_MOD(GFX12, GFX12_256K_2D));
 	add_modifier(list, &count, AMD_MOD(GFX12, GFX12_64K_2D));
+#endif
 	for (i = 6; i >= 3; i--) {
 		for (j = 5; j >= 0; j--) {
 			u64 bits = AMD_FMT_MOD_SET(PIPE_XOR_BITS, i) | AMD_FMT_MOD_SET(PACKERS, j);
@@ -1240,8 +1278,20 @@ err_planes:
 	return ret;
 }
 
+#ifndef RVD_HAVE_FB_INFO
+static struct drm_framebuffer *fb_create_lookup(struct drm_device *dev, struct drm_file *file,
+						const struct drm_mode_fb_cmd2 *cmd)
+{
+	return rvd_fb_create(dev, file, drm_get_format_info(dev, cmd), cmd);
+}
+#endif
+
 static const struct drm_mode_config_funcs mode_config_funcs = {
+#ifdef RVD_HAVE_FB_INFO
 	.fb_create = rvd_fb_create,
+#else
+	.fb_create = fb_create_lookup,
+#endif
 	.atomic_check = drm_atomic_helper_check,
 	.atomic_commit = atomic_commit,
 };
@@ -1279,7 +1329,7 @@ static int slot_init(struct rvd_device *rvd, u32 index, const u64 *modifiers)
 	slot->rvd = rvd;
 	slot->index = index;
 	spin_lock_init(&slot->lock);
-	INIT_WORK(&slot->replug, replug_work);
+	INIT_DELAYED_WORK(&slot->replug, replug_work);
 	rvd_vblank_init(slot);
 	rvd_crc_init(slot);
 
@@ -1419,7 +1469,7 @@ void rvd_kms_fini(struct rvd_device *rvd)
 		struct rvd_slot *slot = &rvd->slots[i];
 		struct rvd_scanout *scan = &slot->scan;
 
-		cancel_work_sync(&slot->replug);
+		cancel_delayed_work_sync(&slot->replug);
 		rvd_crc_fini(slot);
 		rvd_frame_put(scan->frame);
 		scan->frame = NULL;

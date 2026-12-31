@@ -835,7 +835,11 @@ pub fn start(h: Shared, bind: IpAddr) -> Option<InternetPlay> {
         return None;
     }
     if let Ok(ports) = ports(&h.config_snapshot()) {
-        traverse::overlay::pairing_ports(bind, ports.http, ports.https);
+        let host = std::sync::Arc::downgrade(&h);
+        traverse::overlay::host_ports(bind, ports, move |device| {
+            host.upgrade()
+                .is_some_and(|h| h.sessions.lock().unwrap().expects_media(device))
+        });
     }
     *BIND.lock().unwrap() = Some(bind);
     refresh_networks(&h);

@@ -70,15 +70,24 @@ fn acquire_peer_permit(
 
 pub async fn serve(address: SocketAddr, h: Shared, media: Arc<crate::stream::Media>) -> Result<()> {
     let listener = crate::network::tcp(address)?;
+    tracing::debug!(%address,"RTSP listener ready");
+    serve_listener(listener, h, media).await
+}
+async fn serve_listener(
+    listener: tokio::net::TcpListener,
+    h: Shared,
+    media: Arc<crate::stream::Media>,
+) -> Result<()> {
     let configurations = Arc::new(Mutex::new(HashMap::new()));
     let microphones = Arc::new(Mutex::new(HashSet::new()));
     let connections = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
     let peer_connections = Arc::new(Mutex::new(HashMap::new()));
     let refused_warn = Arc::new(Mutex::new(crate::network::Throttle::new()));
     let unauthorized_warn = Arc::new(Mutex::new(crate::network::Throttle::new()));
-    tracing::debug!(%address,"RTSP listener ready");
     loop {
         let (socket, peer) = crate::network::accept(&listener).await;
+        // By the address its launch has, as in `tls`.
+        let peer = rubylight_traverse::host::pairing_peer(peer);
         let Ok(permit) = connections.clone().try_acquire_owned() else {
             if let Some(skipped) = refused_warn.lock().unwrap().allow() {
                 tracing::warn!(%peer, skipped, "RTSP connection rejected: connection cap reached");
