@@ -141,7 +141,8 @@ and files also need their own settings and permissions. Items marked as conceale
 a password manager are skipped. Unmarked passwords look like ordinary text.
 
 Windows keys act as Command, Alt as Option and Ctrl as Control. The Mac types with its own keyboard
-layout: select the input source that matches your device's keyboard. The host also passes relative mouse movement, horizontal
+layout: select the input source that matches your device's keyboard. The British layout follows a British PC
+keyboard, so from a British Mac the key beside the 1 and the one beside the left Shift are swapped. The host also passes relative mouse movement, horizontal
 and vertical scrolling, play/pause and track changes. The volume keys set the Mac’s own speakers, so they do
 nothing while a stream keeps those quiet. Two fingers on a trackpad scroll smoothly and run
 on after a flick. macOS takes no pinch, rotate or three-finger gestures from another program. Touch and pen act as a pointer.
