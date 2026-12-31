@@ -1595,3 +1595,8 @@ client by the window names in Steam's own log, and finding the processes of a ru
 gameprocess_log.txt, are ideas of MoonDeck Buddy (FrogTheFrog and contributors, LGPL-3.0,
 src/lib/steam/steamwebhelperlogtracker.cpp and steamgameprocesslogtracker.cpp).
 https://github.com/FrogTheFrog/moondeck-buddy
+
+Design reference (no source copied), 2026-12-31: the options and the shape of the NixOS module and
+its virtual machine test (packaging/nix/module.nix and test.nix) follow services.sunshine in nixpkgs
+(nixpkgs contributors, MIT, nixos/modules/services/networking/sunshine.nix and nixos/tests/sunshine.nix).
+https://github.com/NixOS/nixpkgs

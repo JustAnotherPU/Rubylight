@@ -20,6 +20,7 @@ like: it is short.
 | Fedora 40 or newer, Nobara, Bazzite, openSUSE Tumbleweed | `rubylight-<version>-linux-x86_64.rpm` |
 | Arch Linux, CachyOS, EndeavourOS, Manjaro | `rubylight-<version>-linux-x86_64.pkg.tar.zst` |
 | SteamOS 3.8 or newer | The same file, [in your home folder](#steamos) |
+| NixOS | [The flake](linux-nixos.md) |
 
 You need a 64-bit Intel or AMD processor and a desktop with PipeWire, which these distributions
 have. On Bazzite, Silverblue and other image-based systems, restart the PC after installation.

@@ -66,6 +66,11 @@ class LinuxPackaging(unittest.TestCase):
                 if 'MODE=' in line:
                     self.assertIn(f'GROUP="{group[1]}", MODE="0660"', line)
 
+    def test_nix_builds_the_pinned_pyrowave(self):
+        pinned = re.search(r'^PINNED_COMMIT=(\w+)$', (ROOT.parent.parent / 'rust/tools/build_pyrowave.sh').read_text(encoding='utf-8'), re.MULTILINE)
+        nix = (ROOT.parent / 'nix/pyrowave.nix').read_text(encoding='utf-8')
+        self.assertIn(f'commit = "{pinned[1]}";', nix, 'update the commit and the hashes in packaging/nix/pyrowave.nix')
+
     def test_rpm_recommends_setcap_and_libpsx_across_fedora_and_opensuse(self):
         script = ROOT / 'package.sh'
         text = script.read_text(encoding='utf-8')

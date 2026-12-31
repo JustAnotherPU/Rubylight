@@ -156,6 +156,7 @@ This table has the areas whose files are named differently, and what their heade
 | Private Work desktop | `rust/linux/io/src/workstation/supervisor/`: `card.rs` for the graphics card it may use, `display.rs` for its X server and `screen.rs` for what Xwayland draws on. `identity/modifiers.rs` holds Shift, Ctrl and Alt under Xwayland. `rust/linux/desktop/src/x11/private.rs`, `rust/linux/graphics/src/capture/x11/buffer.rs` and [Linux Work checks](linux.md#verification). |
 | Packages, installer and updates | `packaging/linux/package.sh`, `packaging/linux/install.sh`, `rust/host/stream/src/updater/package.rs`, `rust/host/src/bin/rubylight-update.rs`; `packaging/linux/check-package.sh` tries a package in a container. |
 | Virtual display driver and its packages | `kernel/rubylight-vdisplay/`; its `Kbuild` looks up what a kernel has. `packaging/dkms/stage.sh` lays out the files for `packaging/dkms/PKGBUILD` and `packaging/dkms/package-deb.sh`; `packaging/dkms/deb/build` runs DKMS for each kernel, and `packaging/dkms/check-deb.sh` tries the `.deb` in a container. |
+| NixOS | `packaging/nix/`: `package.nix` stages the same files as the other packages, `module.nix` has the options, `test.nix` starts the service in two virtual machines. |
 | Build and console | `packaging/linux/build.sh`, `packaging/linux/stage.sh`, `rust/web/src/lib/schema/linux.ts` and [Linux installation](linux-install.md). |
 
 ### macOS host
