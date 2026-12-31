@@ -348,7 +348,7 @@ Check the stream card in the console first.
 
 - **"…its device permissions do not allow it"**: the device lacks that input permission. Devices paired after the first get the permissions chosen at pairing (**Watch only** has no input), or view-only permissions when no choice was made. On **Devices**, select **Settings** beside the device, tick **Controllers** (or Touch, Pen, Mouse, Keyboard) under **Custom permissions**, select **Save** and reconnect.
 - **The stream card says nothing**: check that **Controller input** is on under **Settings → Sound & controls**, and in the settings of the device and of the game.
-- **"Virtual gamepad driver unavailable"**: the virtual gamepad driver could not be opened. If **Home** shows "Controllers don't work in games", select **Set up again** there; otherwise run the installer again with the gamepad driver selected.
+- **"Virtual gamepad driver unavailable"**: the virtual gamepad driver could not be opened. If **Home** shows "Controllers don't work in games", select **Set up again** there; otherwise run the installer again: it sets the driver up, unless its box behind **Options…** is clear.
 - **"Virtual controllers need administrator rights…"**: a portable host was started without them. Close it and start it with **Run as administrator**. An installed Rubylight needs nothing.
 - **"This Rubylight was started without administrator rights, so a stream with a controller can't start…"**: the same cause, on a device that has a controller and waits for it before the game starts. Start the host with **Run as administrator**, or install Rubylight.
 - **"Xbox 360 (ViGEmBus) controller unavailable"** or **"DualShock 4 (ViGEmBus) controller unavailable"**: that controller type is chosen and ViGEmBus could not be opened. The installer doesn't bring it: install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases), or choose another controller type.
@@ -384,7 +384,7 @@ Steam's `logs/controller.txt` shows each arrival. Rubylight uses ViGEmBus only w
 
 With the virtual DualSense from the virtual gamepad driver, Steam's rumble stop (after **Identify Controller**, for example) can be lost, because the driver reports it as the previous rumble. Until the driver is fixed, use one of these:
 
-- Run the installer again with **Install USB audio and haptics support** selected and choose **DualSense (USB/IP, waveform haptics)** as the [controller type](configuration.md#controllers). That DualSense stops when Steam stops it.
+- Run the installer again, select **Install USB audio and haptics support** behind **Options…**, and choose **DualSense (USB/IP, waveform haptics)** as the [controller type](configuration.md#controllers). That DualSense stops when Steam stops it.
 - Choose **DualShock 4** as the controller type.
 
 ## RPCS3 says a DualSense report has the wrong size
@@ -397,7 +397,7 @@ With the DualSense [controller type](configuration.md#controllers), Windows sees
 
 - **Steam Input:** for a game started through Steam, Playnite launches of Steam games included, Steam Input hands a PlayStation pad to the game as a virtual Xbox 360 controller. Big Picture doesn't change that. Choose **Disable Steam Input** under the game's **Properties → Controller** in Steam: a game with its own DualSense support then sees the pad and switches prompts. A game without it stops seeing the controller; turn Steam Input back on for that one and pick the icon style in the game.
 - **Other remappers:** DS4Windows, DSX or a similar tool on the host can add its own Xbox pad. During a stream, Windows' Game Controllers panel (`joy.cpl`) should list only **Wireless Controller**.
-- **USB DualSense:** some games only treat a controller as a DualSense when it is a USB device, as a cabled one is. Run the installer again with **Install USB audio and haptics support** selected on the **Steam Deck and DualSense USB audio and haptics** page, then choose **DualSense (USB/IP, waveform haptics)** as the controller type. Windows then sees a USB DualSense with its audio interface. It works with any Moonlight client; waveform haptics need a client that sends them ([DualSense waveform haptics](dualsense-haptics.md)). Connect to Desktop first, wait for the controller, then start the game, and switch Windows' sound output back if it moves to the controller.
+- **USB DualSense:** some games only treat a controller as a DualSense when it is a USB device, as a cabled one is. Run the installer again, select **Install USB audio and haptics support** behind **Options…**, then choose **DualSense (USB/IP, waveform haptics)** as the controller type. Windows then sees a USB DualSense with its audio interface. It works with any Moonlight client; waveform haptics need a client that sends them ([DualSense waveform haptics](dualsense-haptics.md)). Connect to Desktop first, wait for the controller, then start the game, and switch Windows' sound output back if it moves to the controller.
 - **Order:** some games choose their prompts once, at launch. Connect the controller before starting the game.
 
 If none of these help, the game shows PlayStation prompts only through its own Sony-specific path; its icon setting is then the way to change them.

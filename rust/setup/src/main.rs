@@ -582,9 +582,7 @@ fn run_install(args: &Arguments) -> i32 {
     // Sampled for the dialogs below and re-probed before installing (see
     // the re-probe after them); a quiet run keeps this value.
     let mut activity = Activity::Idle;
-    // A quiet run applies the saved Wake-on-LAN choice; an update that did not ask leaves the
-    // adapters as they are, as an update from the console does.
-    let mut apply_wake = true;
+    let mut pages = questions::Pages::default();
     if !args.quiet {
         if !args.side_by_side
             && !args.replace_host
@@ -596,10 +594,10 @@ fn run_install(args: &Arguments) -> i32 {
                 &hosts.heading,
                 &hosts.text,
                 &hosts.replace,
-                Some(&hosts.keep),
+                &[&hosts.keep],
                 None,
             );
-            if choice.other {
+            if choice.other.is_some() {
                 side_by_side = true;
             } else if !choice.accepted {
                 return CANCELLED;
@@ -620,46 +618,29 @@ fn run_install(args: &Arguments) -> i32 {
             || (!side_by_side
                 && (!found.other_hosts().is_empty() || !found.other_services.is_empty()));
         let choosable = args.install_dir.is_none() && detect::folder_choosable(&found);
-        let every_page = questions::Pages::all(args.usbip_driver, args.wake_on_lan);
+        let every_page =
+            questions::Pages::all(args.no_gamepad_driver, args.usbip_driver, args.wake_on_lan);
+        let others = questions::others(choosable, every_page);
         let mut updating;
-        let mut pages;
         loop {
             updating = install::updates_in_place(&found, &folder);
-            pages = if updating {
-                every_page.unanswered(&install::profile())
-            } else {
-                every_page
-            };
             let mut text = detect::summary(&found, &folder, side_by_side, updating);
             if let Some(streams) = questions::streams(activity, updating, previous_host) {
                 text.push_str("\n\n");
                 text.push_str(streams);
             }
-            // One second button: an installation in place has no folder to change.
-            let options = !choosable && pages != every_page;
             let choice = ui::ask(
                 TITLE,
                 &questions::heading(updating),
                 &text,
-                if pages.any() {
-                    "Next"
-                } else {
-                    questions::start(updating)
-                },
-                if choosable {
-                    Some("Change folder…")
-                } else {
-                    options.then_some(questions::CHANGE_OPTIONS)
-                },
-                (!args.no_gamepad_driver).then_some((
-                    "Install the virtual gamepad driver for controllers",
-                    gamepad_driver,
-                )),
+                questions::start(updating),
+                &others,
+                None,
             );
-            gamepad_driver = !args.no_gamepad_driver && choice.checked;
-            if choice.other && options {
+            let other = choice.other.map(|index| others[index]);
+            if other == Some(questions::OPTIONS) {
                 pages = every_page;
-            } else if choice.other {
+            } else if other == Some(questions::CHANGE_FOLDER) {
                 if let Some(picked) = ui::pick_folder("Choose where to install Rubylight", &folder)
                 {
                     if system::local_drive(&picked) {
@@ -678,6 +659,25 @@ fn run_install(args: &Arguments) -> i32 {
             end_streams |= activity != Activity::Idle || previous_host;
             break;
         }
+        if pages.gamepad {
+            let [heading, text, checkbox] = questions::GAMEPAD;
+            let choice = ui::ask(
+                TITLE,
+                heading,
+                text,
+                if pages.usbip || pages.wake {
+                    "Next"
+                } else {
+                    questions::start(updating)
+                },
+                &[],
+                Some((checkbox, gamepad_driver)),
+            );
+            if !choice.accepted {
+                return CANCELLED;
+            }
+            gamepad_driver = choice.checked;
+        }
         if pages.usbip {
             let choice = ui::ask(
                 TITLE,
@@ -688,7 +688,7 @@ fn run_install(args: &Arguments) -> i32 {
                 } else {
                     questions::start(updating)
                 },
-                None,
+                &[],
                 Some(("Install USB audio and haptics support", usbip_driver)),
             );
             if !choice.accepted {
@@ -696,7 +696,6 @@ fn run_install(args: &Arguments) -> i32 {
             }
             usbip_driver = choice.checked;
         }
-        apply_wake = pages.wake || args.wake_on_lan.is_some();
         if pages.wake {
             let adapters = wake::adapters().unwrap_or_else(|error| {
                 log::line(format!(
@@ -709,7 +708,7 @@ fn run_install(args: &Arguments) -> i32 {
                 "Wake this PC from a client",
                 &wake::question(&adapters),
                 questions::start(updating),
-                None,
+                &[],
                 Some(("Turn on Wake-on-LAN", wake_on_lan)),
             );
             if !choice.accepted {
@@ -736,7 +735,7 @@ fn run_install(args: &Arguments) -> i32 {
                 &questions::heading(updating),
                 text,
                 questions::start(updating),
-                None,
+                &[],
                 None,
             );
             if !choice.accepted {
@@ -745,9 +744,12 @@ fn run_install(args: &Arguments) -> i32 {
         }
         end_streams |= activity_now != Activity::Idle;
     }
-    // A quiet run asks nothing: without an option it gives no answer to save.
-    let usbip_answer = args.usbip_driver.or((!args.quiet).then_some(usbip_driver));
-    let wake_answer = args.wake_on_lan.or((!args.quiet).then_some(wake_on_lan));
+    // Whoever was not asked, by an option or a page, gave no answer to save.
+    let usbip_answer = args.usbip_driver.or(pages.usbip.then_some(usbip_driver));
+    let wake_answer = args.wake_on_lan.or(pages.wake.then_some(wake_on_lan));
+    // A quiet run applies the saved Wake-on-LAN choice; a window that did not ask leaves the
+    // adapters as they are, as an update from the console does.
+    let apply_wake = args.quiet || wake_answer.is_some();
     log::keep(&install::profile());
     let options = install::Options {
         install_dir: Some(folder),
@@ -860,7 +862,7 @@ fn run_uninstall(args: &Arguments) -> i32 {
                 "Streaming stops and the Rubylight service is removed. Drivers stay installed unless you run uninstall with --remove-drivers; shared USBip always stays installed and can be removed separately in Windows Settings."
             },
             "Remove Rubylight",
-            None,
+            &[],
             Some((
                 "Factory reset: delete all settings, paired devices, logs, clips, backups and co-op copies",
                 args.factory_reset,
