@@ -153,7 +153,10 @@ pub fn run() -> Result<()> {
     butterpollo_win_graphics::capture::enable_dpi_awareness();
     // While this is the only thread.
     #[cfg(target_os = "linux")]
-    butterpollo_win_io::game_mode::adopt_display();
+    {
+        butterpollo_win_io::game_mode::adopt_display();
+        butterpollo_win_io::process::adopt_games_folders();
+    }
     #[cfg(windows)]
     butterpollo_win_io::workstation::webauthn::set_companion(include_bytes!(concat!(
         env!("OUT_DIR"),
