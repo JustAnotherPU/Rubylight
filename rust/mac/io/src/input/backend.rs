@@ -125,6 +125,12 @@ impl Backend {
         Some((state.sink.cursor_visible(), pos))
     }
 
+    /// Whether somebody uses the Mac's own mouse or keyboard.
+    pub(super) fn person_at_the_mac(&self) -> bool {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.sink.person_at_the_mac()
+    }
+
     /// Clears transient per-stream accumulators (sub-pixel scroll and partial UTF-16 surrogates).
     pub(crate) fn clear_transient(&self) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);

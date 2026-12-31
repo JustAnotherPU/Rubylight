@@ -265,18 +265,37 @@ impl Snapshot {
         ids
     }
     fn matches_desktop(&self, shown: &[butterpollo_media_policy::topology::Node]) -> bool {
+        let rate = |hz: f64| (hz * 1000.0).round();
+        self.matches_places(shown)
+            && self.shown_as(shown, |want, now| {
+                rate(now.mode.refresh_hz) == rate(want.mode.refresh_hz)
+            })
+    }
+    /// The saved desktop, but a display may still run at another rate: Windows can give one a
+    /// slower rate as a stream starts and keep it there.
+    fn matches_places(&self, shown: &[butterpollo_media_policy::topology::Node]) -> bool {
+        self.shown_as(shown, |want, now| {
+            now.primary == want.primary && now.desired_position == want.desired_position
+        })
+    }
+    /// Whether exactly the saved displays are on, each in its saved size and `right`.
+    fn shown_as(
+        &self,
+        shown: &[butterpollo_media_policy::topology::Node],
+        right: impl Fn(
+            &butterpollo_media_policy::topology::Node,
+            &butterpollo_media_policy::topology::Node,
+        ) -> bool,
+    ) -> bool {
         let mut saved = self.nodes.iter().filter(|n| n.active);
         shown.len() == saved.clone().count()
             && saved.all(|want| {
                 shown.iter().any(|now| {
                     now.active
                         && now.device_id == want.device_id
-                        && now.primary == want.primary
-                        && now.desired_position == want.desired_position
                         && now.mode.width == want.mode.width
                         && now.mode.height == want.mode.height
-                        && (now.mode.refresh_hz * 1000.0).round()
-                            == (want.mode.refresh_hz * 1000.0).round()
+                        && right(want, now)
                 })
             })
     }
@@ -290,8 +309,7 @@ impl Snapshot {
         mut read: impl FnMut() -> Result<Vec<butterpollo_media_policy::topology::Node>>,
         mut apply: impl FnMut(&[String], bool) -> Result<()>,
     ) -> Result<()> {
-        let mut matches = || read().is_ok_and(|shown| self.matches_desktop(&shown));
-        if !matches!(keep(), Ok(true)) || !matches() {
+        if !matches!(keep(), Ok(true)) || !read().is_ok_and(|shown| self.matches_places(&shown)) {
             return apply(ids, true);
         }
         let result = apply(ids, false);
@@ -299,7 +317,11 @@ impl Snapshot {
         // dark while Windows settles, or a retained virtual path can return.
         // Keep the original IDs. Repeating the available-display lookup
         // after a source-name failure could silently drop that display.
-        if matches() { result } else { apply(ids, true) }
+        if read().is_ok_and(|shown| self.matches_desktop(&shown)) {
+            result
+        } else {
+            apply(ids, true)
+        }
     }
 
     pub fn restore_excluding(&self, excluded: &[String]) -> Result<()> {
@@ -324,17 +346,6 @@ impl Snapshot {
             },
             |ids, activate| self.apply_restore(excluded, &active.monitors, ids, activate),
             |ids| {
-                let preserve = |id: &str| excluded.iter().any(|e| id.eq_ignore_ascii_case(e));
-                let primary = self
-                    .nodes
-                    .iter()
-                    .find(|n| {
-                        n.active
-                            && n.primary
-                            && !preserve(&n.device_id)
-                            && ids.contains(&n.device_id)
-                    })
-                    .map(|n| n.device_id.as_str());
                 // The stream's virtual display is still connected until the lease drops.
                 // SDC_ALLOW_CHANGES can retime an unchanged 120 Hz screen to 60 Hz even
                 // with its mode supplied. Keep the active timings when only pruning it.
@@ -357,14 +368,19 @@ impl Snapshot {
                             .filter(|m| ids.contains(&m.device_id))
                             .cloned()
                             .collect();
-                        if !self.matches_desktop(&current.nodes_of(wanted)?) {
+                        if !self.shown_as(&current.nodes_of(wanted)?, |_, _| true) {
                             return Ok(false);
                         }
                         Ok(current.keep_desktop(
                             &active,
                             ids,
                             &self.sources,
-                            primary,
+                            &self
+                                .nodes
+                                .iter()
+                                .filter(|n| n.active)
+                                .map(|n| (n.device_id.clone(), n.desired_position))
+                                .collect(),
                             |paths, modes, flags| {
                                 // SAFETY: The compacted paths and referenced modes live through this call.
                                 unsafe { SetDisplayConfig(Some(paths), Some(modes), flags) }

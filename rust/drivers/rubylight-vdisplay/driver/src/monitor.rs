@@ -139,10 +139,16 @@ fn take<T>(slot: &Mutex<Option<T>>) -> Option<T> {
 impl Monitor {
     fn updated_modes(&self, width: u32, height: u32, applied: u32, history: &[Mode]) -> Vec<Mode> {
         // A custom rate can be slower than the stream. Only this arrival's
-        // advertised rate may raise the ceiling, never a previous session's.
+        // advertised rate may raise the ceiling, never a previous session's. One within 1 Hz
+        // is the same rate to a player, and Windows would mix the two up.
         let mut refresh_mhz = vec![applied];
-        if self.arrival_rate > applied {
+        if self.arrival_rate > applied + 1_000 {
             refresh_mhz.push(self.arrival_rate);
+        }
+        // Windows switches a display off whose current mode leaves the list, so the rates from
+        // before stay with a new one. Only the next offer at the same rate leaves them out.
+        if let Some(before) = history.first().filter(|m| m.refresh_mhz[..1] != [applied]) {
+            refresh_mhz.extend(&before.refresh_mhz);
         }
         modes::advertised_screens(
             self.pair.get(),
@@ -911,8 +917,9 @@ pub fn create_monitor(
 }
 
 /// `IOCTL_UPDATE_MODES`: lead the live monitor's list with a new mode and push the target
-/// list with `IddCxMonitorUpdateModes2`. The list is a union (the OS pins the settable set at
-/// arrival), and the stored list reverts if the DDI fails. The DDI runs with no lock held:
+/// list with `IddCxMonitorUpdateModes2`. Sizes stay listed (the OS pins the settable set at
+/// arrival), rates only until the same rate is offered again ([`Monitor::updated_modes`]), and
+/// the stored list reverts if the DDI fails. The DDI runs with no lock held:
 /// it re-enters the mode callbacks.
 pub fn update_monitor_modes(
     owner: u32,

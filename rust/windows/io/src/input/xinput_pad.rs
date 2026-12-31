@@ -4,6 +4,7 @@
 //! for. It is there as long as this file holds its two handles: the driver hides the pad when
 //! the first closes, and Windows removes the device with the second, also when the host dies.
 
+use super::gamepad_backend::Hold;
 use anyhow::{Context, Result, anyhow, bail};
 use rubylight_vgamepad_proto::xinput::{
     HARDWARE_ID, HOST_INTERFACE_GUID, MAX_PADS, container_id,
@@ -104,6 +105,11 @@ impl Drop for Player {
     fn drop(&mut self) {
         PLAYERS.lock().unwrap()[usize::from(self.0)] = false;
     }
+}
+
+/// Whether one of the four players is free, for all sessions together.
+pub(super) fn place_free() -> bool {
+    PLAYERS.lock().unwrap().iter().any(|taken| !taken)
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -619,6 +625,8 @@ pub(super) struct Client {
     pads: BTreeMap<u32, Place>,
     /// Starts whose controller left. Each may hold its player number for a moment longer.
     leaving: Vec<JoinHandle<()>>,
+    /// The place [`Self::hold`] took for the next pad.
+    held: Option<Player>,
     /// Who may read these pads.
     readers: Readers,
     /// When a pad last would not start, and why.
@@ -647,6 +655,7 @@ impl Client {
         Self {
             pads: BTreeMap::new(),
             leaving: Vec::new(),
+            held: None,
             readers,
             failed: None,
             misses: 0,
@@ -723,12 +732,29 @@ impl Client {
             Player::reserve()
         })
     }
+    /// Takes a place for the next pad, while what it replaces still plays.
+    pub(super) fn hold(&mut self) -> Hold {
+        if self.resting().is_some() {
+            return Hold::Resting;
+        }
+        if self.held.is_none() {
+            self.held = self.reserve().ok();
+        }
+        if self.held.is_some() {
+            Hold::Held
+        } else {
+            Hold::Full
+        }
+    }
     /// Starts a pad and returns at once; [`Self::submit`] and [`Self::feedback`] take it in,
     /// and [`Self::started`] says when.
     pub(super) fn plug(&mut self, slot: u32) -> Result<()> {
         // The old pad gives its player number back first.
         self.remove(slot);
-        let player = self.reserve()?;
+        let player = match self.held.take() {
+            Some(player) => player,
+            None => self.reserve()?,
+        };
         if let Some(why) = self.resting() {
             bail!("{why}");
         }
