@@ -311,8 +311,16 @@ pub(super) fn abandoned(journal: &mut Journal, recorded: &[String], alone: bool)
         .is_some_and(|baseline| !baseline.is_empty())
 }
 
-fn in_use() -> bool {
+pub(super) fn in_use() -> bool {
     *crate::lock_unpoisoned(&USERS) > 0
+}
+
+/// Whether the scales are still being put back on a thread of their own, up to 6.5 s after
+/// the last virtual display went.
+pub fn restore_settling() -> bool {
+    crate::lock_unpoisoned(&RESTORE_THREAD)
+        .as_ref()
+        .is_some_and(|thread| !thread.is_finished())
 }
 
 /// Record the scales unless display recovery is not set up, as in a probe;
@@ -428,25 +436,33 @@ fn restore(expected_generation: u64) -> Result<()> {
         if aborted() {
             return;
         }
-        // A display a stream leased meanwhile left the baseline: not a drift.
-        drifted = outcome
-            .drifted
-            .iter()
-            .filter(|id| in_baseline(journal, id))
-            .cloned()
-            .collect();
-        if let Some(entry) = journal.entries.get_mut(ID) {
-            entry.stale = false;
-            // Settled scales clear the baseline; a drifted scale keeps its
-            // entry so the next restore retries it, like other entries.
-            super::restore::retain_drifted_baseline(&mut entry.dpi_baseline, &drifted);
-        }
+        drifted = note_restored(journal, &outcome);
     })?;
     if drifted.is_empty() {
         Ok(())
     } else {
         anyhow::bail!("the Windows scale did not stay on {}", drifted.join(", "))
     }
+}
+
+/// Keep what is still owed after a restore: the scales of the displays that drifted, which this
+/// returns, and of those that were away. A monitor that is switched on again can take longer
+/// than this restore, and [`super::recover_pending`] sets its scale once it is there.
+fn note_restored(journal: &mut Journal, outcome: &dpi_settle::Settled) -> Vec<String> {
+    // A display a stream leased meanwhile left the baseline: not a drift.
+    let drifted: Vec<_> = outcome
+        .drifted
+        .iter()
+        .filter(|id| in_baseline(journal, id))
+        .cloned()
+        .collect();
+    if let Some(entry) = journal.entries.get_mut(ID) {
+        entry.stale = false;
+        entry.absent_since_unix_ms = None;
+        let owed = [&drifted[..], &outcome.absent].concat();
+        super::restore::retain_drifted_baseline(&mut entry.dpi_baseline, &owed);
+    }
+    drifted
 }
 
 fn in_baseline(journal: &Journal, id: &str) -> bool {
@@ -492,7 +508,7 @@ pub(super) fn wait_for_virtual_displays(bound: Duration, abort: impl Fn() -> boo
     if !abort() {
         tracing::info!(
             waited_ms = started.elapsed().as_millis() as u64,
-            "a virtual display is still listed; checking the scales anyway"
+            "a virtual display is still listed; restoring anyway"
         );
     }
 }
@@ -771,6 +787,32 @@ mod tests {
     }
 
     #[test]
+    fn a_monitor_that_wakes_late_keeps_its_scale_until_it_is_there() {
+        let mut journal = Journal::default();
+        merge(
+            &mut journal,
+            scales(&[("desk", 150), ("side", 125), ("waking", 200)]),
+        );
+        let drifted = note_restored(
+            &mut journal,
+            &dpi_settle::Settled {
+                absent: vec!["waking".into()],
+                // Another stream leased the second one meanwhile.
+                drifted: vec!["side".into(), "leased".into()],
+                ..Default::default()
+            },
+        );
+        assert_eq!(drifted, ["side"]);
+        assert_eq!(
+            journal.entries[ID].dpi_baseline,
+            Some(scales(&[("side", 125), ("waking", 200)]))
+        );
+        // All there and right: nothing is owed.
+        note_restored(&mut journal, &dpi_settle::Settled::default());
+        assert_eq!(journal.entries[ID].dpi_baseline, None);
+    }
+
+    #[test]
     fn a_journal_from_an_older_host_reads_without_the_new_fields() {
         let old = r#"{"pid":4,"started":9,"entries":{"primary":{"output":"DISPLAY1","mode":null,"hdr":null,"scale":[150,100]}}}"#;
         let journal: Journal = serde_json::from_str(old).unwrap();
@@ -810,7 +852,9 @@ mod tests {
             done_thread.store(true, Ordering::Release);
         });
         *crate::lock_unpoisoned(&RESTORE_THREAD) = Some(handle);
+        assert!(restore_settling());
         join_pending_restore();
+        assert!(!restore_settling());
         assert!(done.load(Ordering::Acquire));
         assert!(crate::lock_unpoisoned(&RESTORE_THREAD).is_none());
         // Calling again when idle is a clean no-op.

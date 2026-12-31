@@ -1,0 +1,3 @@
+# Windows
+- **Your monitors come back as you left them, also the one that was late.** A TV or monitor that was switched off, or slow to wake, when a stream ended kept the stream’s HDR, resolution or scaling until Rubylight started again. Now Rubylight tries again while nobody streams, and puts them back once the monitor is there. HDR and scaling that only the stream used no longer stay on your monitor either. Sleep, sign-out and shutdown wait until everything is back, and a layout restored after a crash now stays.
+- **Another player’s stream no longer decides how your monitors come back.** When a stream that had your monitors off ends while a separate one goes on, they return with their own resolution, refresh rate, HDR and scaling.

@@ -48,6 +48,15 @@ pub(super) fn expired_absent(
     now_unix_ms.saturating_sub(since) >= grace_ms
 }
 
+/// Whether a monitor that is gone from every target can still be waking: one that just got its
+/// signal back drops off the list and returns some seconds later. Counted from the first look
+/// that misses it.
+pub(super) fn may_be_waking(absent_since_unix_ms: &mut Option<u64>, now_unix_ms: u64) -> bool {
+    let since = *absent_since_unix_ms.get_or_insert(now_unix_ms);
+    let gone = Duration::from_millis(now_unix_ms.saturating_sub(since));
+    gone <= crate::display_arrangement::WAKE_RETURN
+}
+
 fn now_unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -57,7 +66,7 @@ fn now_unix_ms() -> u64 {
 
 /// Whether an entry carries per-display settings (as opposed to the global
 /// limiter/audio/arrangement/baseline entries recovery also keeps).
-fn is_display_entry(entry: &Entry) -> bool {
+pub(super) fn is_display_entry(entry: &Entry) -> bool {
     entry.profile.is_some()
         || entry.hdr.is_some()
         || entry.mode.is_some()
@@ -131,6 +140,8 @@ pub(super) fn recover_with_scope(path: &Path, scope: RecoverScope) -> Result<()>
 /// Keep the observations distinct: restoring an arrangement can wake displays.
 pub(super) struct Replay<'a> {
     pub hooks: RecoveryHooks,
+    /// Waits until the dead host's virtual displays have left Windows.
+    pub departed: &'a dyn Fn(),
     pub capture: &'a dyn Fn() -> Result<Snapshot>,
     pub arrange: &'a dyn Fn(&Snapshot, &[Node]) -> Result<()>,
     pub active: &'a dyn Fn() -> Result<RecoveryListing>,
@@ -156,6 +167,8 @@ fn recover_inline(path: &Path, scope: RecoverScope) -> Result<()> {
                 audio: hooks::audio,
                 microphone: hooks::microphone,
             },
+            // None are waited for that this host made since.
+            departed: &|| dpi::wait_for_virtual_displays(dpi::LEAVE_AFTER_CRASH, dpi::in_use),
             capture: &Snapshot::capture_for_recovery,
             arrange: &crate::display_arrangement::restore_arrangement,
             active: &|| Ok(Topology::query()?.recovery_monitors()),
@@ -227,13 +240,19 @@ pub(super) fn replay(path: &Path, scope: RecoverScope, desktop: Replay<'_>) -> R
         }
     }
 
-    if !journal.entries.values().any(|e| {
-        (!stale_only || e.has_stale_pending())
-            && (is_display_entry(e) || e.layout_pending() || e.dpi_baseline.is_some())
-    }) {
+    if !journal
+        .entries
+        .values()
+        .any(|e| (!stale_only || e.has_stale_pending()) && e.concerns_displays())
+    {
         return finish(path, journal, stale_only, forget, failures);
     }
 
+    // Windows arranges the displays once more as a dead host's virtual one leaves, a moment
+    // after the host. Restored before that, the layout would be undone with its record gone.
+    if journal.pid != current_pid {
+        (desktop.departed)();
+    }
     // Before any display write, as what a step moves must not look like a person's change.
     let shown = match before_layout_replay(path, &mut journal, stale_only, desktop.capture) {
         Ok(found) => found,
@@ -574,11 +593,6 @@ pub(super) fn replay(path: &Path, scope: RecoverScope, desktop: Replay<'_>) -> R
         }
     }
     if !scales.is_empty() && !active_unreadable {
-        if !stale_only {
-            // The dead host's virtual display can still be listed for a few
-            // seconds, and Windows can move a scale again as it leaves.
-            dpi::wait_for_virtual_displays(dpi::LEAVE_AFTER_CRASH, || false);
-        }
         let outcome = dpi::settle(&scales, |_, set| set());
         // Preserve per-display `entry.scale` for any display whose scale drifted
         // back during settle (previously cleared when `set_dpi_scale` succeeded).
@@ -602,19 +616,26 @@ pub(super) fn replay(path: &Path, scope: RecoverScope, desktop: Replay<'_>) -> R
         // Keep `dpi_baseline` entries for displays that drifted AND for absent
         // displays that are still connected (e.g. waking/inactive) or while an
         // arrangement restore is still pending so their baseline is not wiped.
-        let mut keep_baseline = outcome.drifted.clone();
-        for id in &outcome.absent {
-            if (has_pending_arrangements
+        let (away, gone): (Vec<_>, Vec<_>) = outcome.absent.iter().cloned().partition(|id| {
+            has_pending_arrangements
                 || available_ids
                     .as_ref()
-                    .is_none_or(|available| available.contains(id)))
-                && !keep_baseline.contains(id)
-            {
-                keep_baseline.push(id.clone());
+                    .is_none_or(|available| available.contains(id))
+        });
+        let mut keep_baseline = outcome.drifted.clone();
+        keep_baseline.extend(away);
+        for entry in kept
+            .entries
+            .values_mut()
+            .filter(|e| (!stale_only || e.stale) && e.dpi_baseline.is_some())
+        {
+            let mut keep = keep_baseline.clone();
+            if gone.is_empty() {
+                entry.absent_since_unix_ms = None;
+            } else if may_be_waking(&mut entry.absent_since_unix_ms, now_unix_ms()) {
+                keep.extend(gone.iter().cloned());
             }
-        }
-        for entry in kept.entries.values_mut().filter(|e| !stale_only || e.stale) {
-            retain_drifted_baseline(&mut entry.dpi_baseline, &keep_baseline);
+            retain_drifted_baseline(&mut entry.dpi_baseline, &keep);
         }
         if !outcome.drifted.is_empty() {
             step(
@@ -661,10 +682,10 @@ pub(super) fn replay(path: &Path, scope: RecoverScope, desktop: Replay<'_>) -> R
             }
         }
     }
-    let has_pending_display = kept.entries.values().any(|e| {
-        (!stale_only || e.has_stale_pending())
-            && (is_display_entry(e) || e.layout_pending() || e.dpi_baseline.is_some())
-    });
+    let has_pending_display = kept
+        .entries
+        .values()
+        .any(|e| (!stale_only || e.has_stale_pending()) && e.concerns_displays());
     let listing_incomplete = active_failed || !active_complete || layout_incomplete;
     // A reset that could not read the complete display listing while display
     // restoration is still pending must keep the recovery journal intact and

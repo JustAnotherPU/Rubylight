@@ -23,7 +23,7 @@ mod passes;
 mod restore;
 mod watcher;
 
-pub use dpi::{DpiBaseline, join_pending_restore, settle_scale, while_leasing};
+pub use dpi::{DpiBaseline, join_pending_restore, restore_settling, settle_scale, while_leasing};
 pub use hooks::{RecoveryHooks, initialize_with, set_hooks, wait_and_recover_with};
 #[cfg(test)]
 use restore::{
@@ -200,6 +200,10 @@ impl Entry {
     fn pending(&self) -> bool {
         self.guard_pending() || self.profile.is_some() || self.position.is_some()
     }
+    /// Whether it is about a display, not the frame limiter or a sound device.
+    fn concerns_displays(&self) -> bool {
+        restore::is_display_entry(self) || self.layout_pending() || self.dpi_baseline.is_some()
+    }
 }
 
 /// Keep the final turn for every later layout, including a successful
@@ -241,7 +245,8 @@ struct Journal {
 }
 
 static PATH: OnceLock<PathBuf> = OnceLock::new();
-static PENDING_STARTUP: AtomicBool = AtomicBool::new(false);
+/// Whether [`recover_pending`] has something to look at ([`note_pending`]).
+static PENDING: AtomicBool = AtomicBool::new(false);
 
 fn quarantine_corrupt(path: &Path) -> PathBuf {
     let quarantine = path.with_extension("corrupt.json");
@@ -309,7 +314,7 @@ fn initialize_in(
     path: &Path,
     recover_fn: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<Option<anyhow::Error>> {
-    initialize_in_with(path, &PENDING_STARTUP, recover_fn)
+    initialize_in_with(path, &PENDING, recover_fn)
 }
 
 fn initialize_in_with(
@@ -352,24 +357,79 @@ fn initialize_in_with(
     Ok(incomplete)
 }
 
-/// Whether startup recovery left unfinished display restoration from an earlier
-/// interrupted session.
+/// Whether the journal holds display settings: an earlier host's, or this one's, which a
+/// running stream still uses or an ended one could not put back. [`recover_pending`] tells
+/// them apart once no stream runs.
 pub fn has_pending() -> bool {
-    PENDING_STARTUP.load(Ordering::Acquire)
+    PENDING.load(Ordering::Acquire)
 }
 
-/// Retry unfinished startup display recovery, if any entries remain from a
-/// previous host. Returns `Ok(true)` when leftover entries were restored,
-/// `Ok(false)` when nothing remains or only live entries of this host exist.
+/// Note after each write whether the journal holds anything for [`recover_pending`].
+fn note_pending(journal: &Journal) {
+    PENDING.store(to_look_at(journal), Ordering::Release);
+}
+fn to_look_at(journal: &Journal) -> bool {
+    journal
+        .entries
+        .values()
+        .any(|entry| entry.has_stale_pending() || entry.concerns_displays())
+}
+
+/// Restore what an earlier host or an ended stream left changed. Only for a host at rest:
+/// it is the one place that decides what is owed ([`Journal::mark_owed`]) and tries it again.
+/// Returns `Ok(true)` when something was restored, `Ok(false)` when nothing remains, only
+/// live entries of this host exist, or a stream's end is still at work.
 pub fn recover_pending() -> Result<bool> {
     if !has_pending() {
         return Ok(false);
     }
     let Some(path) = PATH.get() else {
-        PENDING_STARTUP.store(false, Ordering::Release);
+        PENDING.store(false, Ordering::Release);
         return Ok(false);
     };
-    recover_pending_at_with(path, &PENDING_STARTUP, recover)
+    // Before the journal's lock, which the watch and the restore take themselves.
+    if crate::display_arrangement::wake_watch_settling() || restore_settling() {
+        return Ok(false);
+    }
+    mark_owed_at(path, leased, crate::hdr_profile::leased)?;
+    let recovered = recover_pending_at_with(path, &PENDING, recover);
+    // The positions are in memory as well: forget those that are back.
+    let positions = crate::display::restore_positions();
+    if path.exists() {
+        finish_watch(path)?;
+    }
+    recovered.and_then(|recovered| positions.map(|()| recovered))
+}
+
+/// Whether anything in this host still holds what the entry `id` is to restore; its own end
+/// restores that.
+fn leased(id: &str) -> bool {
+    match id {
+        "display-arrangement" => crate::display_arrangement::layout_held(),
+        "display-activation" => crate::display_arrangement::activation_held(),
+        dpi::ID => dpi::in_use(),
+        _ => crate::display::leased_displays()
+            .iter()
+            .any(|held| held == id),
+    }
+}
+
+/// [`Journal::mark_owed`] on this host's own journal. One that cannot be read is left to
+/// [`recover_pending_at_with`].
+fn mark_owed_at(
+    path: &Path,
+    leased: impl Fn(&str) -> bool,
+    profile_leased: impl Fn(&str) -> bool,
+) -> Result<()> {
+    let _guard = lock(path)?;
+    if path.exists()
+        && let Ok(mut journal) = read_journal(path)
+        && journal.pid == std::process::id()
+        && journal.mark_owed(leased, profile_leased)
+    {
+        butterpollo_session::state::write_json(path, &journal)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -684,20 +744,14 @@ fn change_journal(update: impl FnOnce(&mut Journal)) -> Result<()> {
     let current_pid = std::process::id();
     let current_started = identity(current_pid)?.context("host identity unavailable")?;
     let (prior, journal) = update_journal_at(path, current_pid, current_started, update)?;
-    PENDING_STARTUP.store(
-        has_pending_recovery_entries(&journal, current_pid),
-        Ordering::Release,
-    );
+    note_pending(&journal);
     if journal.entries.is_empty() {
         drop(guard);
         return finish_watch(path);
     }
     if let Err(e) = watch(path) {
         butterpollo_session::state::write_json(path, &prior)?;
-        PENDING_STARTUP.store(
-            has_pending_recovery_entries(&prior, current_pid),
-            Ordering::Release,
-        );
+        note_pending(&prior);
         return Err(e);
     }
     Ok(())
@@ -999,6 +1053,36 @@ impl Entry {
 }
 
 impl Journal {
+    /// Mark display settings of this host as owed, like a crashed one's, when nothing holds
+    /// them any more: a display was away or refused when its stream ended. True when that
+    /// changed anything.
+    fn mark_owed(
+        &mut self,
+        leased: impl Fn(&str) -> bool,
+        profile_leased: impl Fn(&str) -> bool,
+    ) -> bool {
+        let mut marked = false;
+        for (id, entry) in &mut self.entries {
+            if !entry.concerns_displays() {
+                continue;
+            }
+            if entry.guard_pending() && !entry.stale && !leased(id) {
+                entry.stale = true;
+                marked = true;
+            }
+            if entry.profile.is_some() && !entry.is_profile_stale() && !profile_leased(id) {
+                entry.profile_stale = Some(true);
+                marked = true;
+            }
+            // Remote monitors move the others, and none is there while the host rests.
+            if entry.position.is_some() && !entry.is_position_stale() {
+                entry.position_stale = Some(true);
+                marked = true;
+            }
+        }
+        marked
+    }
+
     fn finish_arrangement(&mut self, shown: Option<&Snapshot>) -> Option<Snapshot> {
         if let Some(shown) = shown {
             self.verify_fallbacks(shown, false);
@@ -1150,7 +1234,7 @@ pub fn reset() -> Result<()> {
     let path = PATH.get().context("display recovery is not initialized")?;
     let guard = lock(path)?;
     let result = recover_with_scope(path, RecoverScope::All);
-    PENDING_STARTUP.store(path_has_pending_recovery(path), Ordering::Release);
+    PENDING.store(path_has_pending_recovery(path), Ordering::Release);
     drop(guard);
     if path.exists() {
         finish_watch(path)?;
@@ -1215,10 +1299,7 @@ pub(crate) fn release_with(id: &str, completed: &ManualDisplay) -> Result<()> {
     };
     let guard = lock(path)?;
     let journal = release_in_journal(path, id, completed)?;
-    PENDING_STARTUP.store(
-        has_pending_recovery_entries(&journal, std::process::id()),
-        Ordering::Release,
-    );
+    note_pending(&journal);
     let empty = journal.entries.is_empty();
     drop(guard);
     if empty {
@@ -1280,10 +1361,7 @@ pub fn release_position(id: &str) -> Result<()> {
     }
     journal.entries.retain(|_, e| e.pending());
     butterpollo_session::state::write_json(path, &journal)?;
-    PENDING_STARTUP.store(
-        has_pending_recovery_entries(&journal, std::process::id()),
-        Ordering::Release,
-    );
+    note_pending(&journal);
     let empty = journal.entries.is_empty();
     drop(guard);
     if empty {
@@ -1341,10 +1419,7 @@ pub fn release_profile(id: &str) -> Result<()> {
     }
     journal.entries.retain(|_, e| e.pending());
     butterpollo_session::state::write_json(path, &journal)?;
-    PENDING_STARTUP.store(
-        has_pending_recovery_entries(&journal, std::process::id()),
-        Ordering::Release,
-    );
+    note_pending(&journal);
     let empty = journal.entries.is_empty();
     drop(guard);
     if empty {

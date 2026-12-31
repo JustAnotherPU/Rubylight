@@ -384,6 +384,54 @@ fn a_display_leaving_a_layout_the_user_changed_lays_nothing_out_again() {
     assert!(minimized_before_departure().is_some());
 }
 #[test]
+fn monitors_a_stream_kept_off_come_back_as_they_were_beside_an_isolated_stream() {
+    let before = snapshot(vec![node("desk", true, true), node("side", true, false)]);
+    // The exclusive stream has just left; the isolated one and a remote monitor go on.
+    let off = |arrangement| State {
+        users: 1,
+        owners: vec![("isolated".to_owned(), 1)],
+        isolated_owners: ["isolated".to_owned()].into(),
+        retained: vec!["remote".to_owned()],
+        applied: vec![
+            node("desk", false, false),
+            node("side", false, false),
+            node("isolated", true, false),
+            node("exclusive", true, true),
+        ],
+        arrangement: Some(arrangement),
+        before: Some(before.clone()),
+        ..Default::default()
+    };
+    let restored = |state: &State, arrangement| {
+        let kept = std::cell::RefCell::new(Vec::new());
+        let shown = || {
+            let on = ["isolated", "exclusive", "remote", "arriving", "recalled"];
+            let on = on.map(|id| node(id, true, false)).to_vec();
+            Ok((on, vec!["recalled".to_owned()]))
+        };
+        monitors_come_back(state, arrangement, shown, |layout, keep| {
+            assert!(std::ptr::eq(layout, state.before.as_ref().unwrap()));
+            kept.borrow_mut().push(keep.to_vec());
+            Ok(())
+        });
+        kept.into_inner()
+    };
+    let state = off(Arrangement::Isolated);
+    // All of the layout, and no other stream's display goes off for it.
+    assert_eq!(
+        restored(&state, Arrangement::Isolated),
+        [["isolated", "remote", "arriving"]]
+    );
+    // Another exclusive stream still keeps them off.
+    assert!(restored(&off(Arrangement::Exclusive), Arrangement::Exclusive).is_empty());
+    // They were on all the time: what the player set there stays.
+    let on = State {
+        applied: before.nodes.clone(),
+        ..state
+    };
+    assert!(restored(&on, Arrangement::Isolated).is_empty());
+}
+#[test]
 fn only_a_recent_departure_explains_a_minimised_window() {
     let start = std::time::Instant::now();
     let windows = |ids: &[isize]| {

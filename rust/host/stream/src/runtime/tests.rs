@@ -700,6 +700,22 @@ fn display_recovery_retry_runs_immediately_when_session_unlocks() {
 }
 
 #[test]
+fn display_recovery_looks_again_while_a_streams_end_is_still_at_work() {
+    let mut retry = DisplayRecoveryRetry::default();
+    let t0 = Instant::now();
+    let at_work = |_: Arc<AtomicBool>, result: Arc<std::sync::Mutex<_>>| {
+        *result.lock().unwrap() = Some(Ok(false));
+    };
+    retry.poll(t0, true, true, || true, at_work);
+    retry.drain_result(t0);
+    // Not at once, which would keep the resting host busy, and not never.
+    let next = t0 + DisplayRecoveryRetry::MIN_BACKOFF;
+    assert_eq!(retry.due(true), Some(next));
+    assert!(!retry.needs_session_check(t0, true, true));
+    assert!(retry.needs_session_check(next, true, true));
+}
+
+#[test]
 fn updater_active_is_false_when_unset_or_idle_and_true_for_active_phases() {
     let f = Fixture::new();
     assert!(!crate::updater::active(&f.host));

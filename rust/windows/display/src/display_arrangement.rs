@@ -25,18 +25,18 @@ use recall::{
     undo_recall_after_departure,
 };
 pub use remembered::initialize as initialize_remembered;
-pub(crate) use wake::present_layout;
 use wake::{
     LeftWatch, Wake, WakeEnd, WakeLook, WakeLooks, all_listed, displays_to_watch, start_left_watch,
     start_post_unplug_watch, start_wake_watch, strays, switch_off_strays,
 };
 #[cfg(test)]
 use wake::{
-    POST_UNPLUG_POLL, POST_UNPLUG_WATCH, WAKE_POLL, WAKE_RETURN, WAKE_WATCH, WakeWatcher,
-    WatchStart, WatchStop, after_wake, displays_it_could_switch_on, displays_to_wake,
-    entry_goes_unwatched, layout_is_back, left_watch, run_wake_watch, settled_step,
-    strays_off_saves, watch_post_unplug_strays, watch_step, watch_wake, woken_to_watch,
+    POST_UNPLUG_POLL, POST_UNPLUG_WATCH, WAKE_POLL, WAKE_WATCH, WakeWatcher, WatchStart, WatchStop,
+    after_wake, displays_it_could_switch_on, displays_to_wake, entry_goes_unwatched,
+    layout_is_back, left_watch, run_wake_watch, settled_step, strays_off_saves,
+    watch_post_unplug_strays, watch_step, watch_wake, woken_to_watch,
 };
+pub(crate) use wake::{WAKE_RETURN, present_layout};
 pub use wake::{WakeWatchOff, close_wake_watch, hold_off_wake_watch, wake_watch_settling};
 pub use wake_follow::wake_layouts;
 #[cfg(test)]
@@ -105,6 +105,23 @@ fn connected_ports() -> Vec<(String, String)> {
 fn state() -> &'static Mutex<State> {
     static STATE: OnceLock<Mutex<State>> = OnceLock::new();
     STATE.get_or_init(Mutex::default)
+}
+/// Whether a stream holds its layout now.
+pub(crate) fn layout_held() -> bool {
+    held(state())
+}
+/// Whether a stream holds a display it switched on ([`Activation`]).
+pub(crate) fn activation_held() -> bool {
+    held(activation_state())
+}
+/// Never waits, as a lease writes the recovery journal under this lock and this is asked
+/// under the journal's: one at work counts as held.
+fn held(state: &Mutex<State>) -> bool {
+    match state.try_lock() {
+        Ok(state) => state.users != 0,
+        Err(std::sync::TryLockError::Poisoned(state)) => state.into_inner().users != 0,
+        Err(std::sync::TryLockError::WouldBlock) => true,
+    }
 }
 /// Whether the layout just applied makes `target` the primary display. A layout with several
 /// streams' displays makes only the first owner's primary (`Arrangement::compose_all`), so a
@@ -712,6 +729,33 @@ fn lay_out(
         reconcile_committed_positions(&mut desired, &committed, isolated_targets);
     }
     Ok((desired, true))
+}
+/// The last stream that kept the user's monitors off has left, and those that go on stand
+/// aside from the desktop. A layout only switches monitors on and places them: restore theirs
+/// first, with its modes, HDR, turns and scales. What fails now still goes back with the last
+/// lease.
+fn monitors_come_back(
+    state: &State,
+    arrangement: Arrangement,
+    shown: impl Fn() -> Result<(Vec<Node>, Vec<String>)>,
+    restore: impl Fn(&Snapshot, &[String]) -> Result<()>,
+) {
+    let Some(before) = state.before.as_ref().filter(|before| {
+        arrangement == Arrangement::Isolated
+            && disabled_original_displays(&before.nodes, &state.applied)
+    }) else {
+        return;
+    };
+    let restored = settled(|| {
+        let (current, physical) = shown()?;
+        let mut kept: Vec<_> = state.owners.iter().map(|(id, _)| id.clone()).collect();
+        kept.extend(state.retained.iter().cloned());
+        kept.extend(arriving_displays(state, &current, &physical));
+        restore(before, &kept)
+    });
+    if let Err(error) = restored {
+        tracing::warn!(error = %format!("{error:#}"), "the monitors a stream kept off did not come back as they were");
+    }
 }
 /// The connected displays known to be physical (see [`arriving_displays`]).
 fn physical_displays() -> Result<Vec<String>> {

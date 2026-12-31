@@ -346,6 +346,9 @@ impl Host {
         );
         drop(displays);
         crate::remote_display::disconnect(self, None);
+        // Also what a stream that just ended still does: Windows would keep the scales as they are.
+        #[cfg(windows)]
+        butterpollo_win_display::display_recovery::join_pending_restore();
         // macOS removes a virtual display some time after its last user let go, and one the host
         // leaves behind stays until the next wake.
         #[cfg(target_os = "macos")]

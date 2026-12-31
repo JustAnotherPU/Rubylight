@@ -963,8 +963,8 @@ fn recovery_session_ready() -> bool {
             && !butterpollo_win_io::process::user_signed_in())
 }
 
-/// Retries incomplete startup display recovery once the host is idle, a user
-/// session exists, and Windows is not holding the secure desktop.
+/// Retries incomplete display recovery, after a start or a stream's end, once the host is
+/// idle, a user session exists, and Windows is not holding the secure desktop.
 #[derive(Default)]
 struct DisplayRecoveryRetry {
     waiting_for_session: bool,
@@ -986,19 +986,18 @@ impl DisplayRecoveryRetry {
             Ok(true) => {
                 let _ = self.throttle.note_ok();
                 self.next_at = None;
-                tracing::info!(
-                    "display settings from the previous interrupted stream were restored"
-                );
+                tracing::info!("display settings an earlier stream left changed were restored");
             }
             Ok(false) => {
                 let _ = self.throttle.note_ok();
-                self.next_at = None;
+                // A stream's end can still be at work on them; with nothing left, `poll` resets.
+                self.next_at = Some(now + Self::MIN_BACKOFF);
             }
             Err(error) => {
                 if self.throttle.note_error(&error) {
                     tracing::warn!(
                         error = %error,
-                        "display settings from an interrupted stream could not be restored yet; retrying"
+                        "display settings an earlier stream left changed could not be restored yet; retrying"
                     );
                 }
                 self.next_at = Some(

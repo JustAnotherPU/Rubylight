@@ -68,6 +68,11 @@ pub fn displays_settling() -> bool {
     if super::test_support::DISPLAYS_SETTLING.with(std::cell::Cell::get) {
         return true;
     }
+    // The monitors' scales go back on a thread of their own.
+    #[cfg(windows)]
+    if butterpollo_win_display::display_recovery::restore_settling() {
+        return true;
+    }
     display_arrangement::wake_watch_settling()
 }
 
