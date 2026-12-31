@@ -40,6 +40,15 @@ impl DisplayPlace {
         self.moved |= !steady;
         self.moved && steady
     }
+
+    /// Whether a picture that arrives with the display at `place` comes after a move: Windows
+    /// delivers a black or half-built one then, which would stand still on the player's screen
+    /// until the capture is open again. The last picture before the move stays instead, and
+    /// [`Self::moved`] opens the capture again in any case.
+    pub fn after_move(&mut self, place: Option<(i32, i32)>) -> bool {
+        self.moved |= place.is_some() && self.last.is_some() && place != self.last;
+        self.moved
+    }
 }
 
 #[cfg(test)]
@@ -79,6 +88,21 @@ mod tests {
     #[test]
     fn a_display_moved_away_and_back_opens_its_capture_again_too() {
         assert_eq!(looks(MAIN, &[BESIDE, MAIN, MAIN]), [false, false, true]);
+    }
+
+    #[test]
+    fn a_picture_from_after_a_move_is_not_shown_and_the_capture_opens_again() {
+        let start = Instant::now();
+        let mut place = DisplayPlace::new(BESIDE, start);
+        assert!(!place.after_move(BESIDE));
+        // A display that is gone for now has not moved.
+        assert!(!place.after_move(None));
+        assert!(place.after_move(MAIN));
+        // Back before anybody looked: what was left out must still come from a new capture.
+        assert!(place.after_move(BESIDE));
+        assert!(place.moved(start + DisplayPlace::INTERVAL, || BESIDE));
+        // Nothing was read as it opened, so nothing says that it moved.
+        assert!(!DisplayPlace::new(None, start).after_move(MAIN));
     }
 
     #[test]

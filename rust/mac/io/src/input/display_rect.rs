@@ -276,6 +276,13 @@ impl Injector {
         })
     }
 
+    /// Whether the cursor is off the stream's display; `None` while that cannot be told, or
+    /// while somebody at the Mac uses it.
+    pub fn pointer_elsewhere(&mut self) -> Option<bool> {
+        let elsewhere = self.os_cursor()?.position.is_none();
+        (!elsewhere || !self.backend.person_at_the_mac()).then_some(elsewhere)
+    }
+
     /// Maps absolute input and relative clamping onto `output` from now on: the stream's display
     /// may be created, recreated, or switched while streaming.
     pub fn set_output(&mut self, output: &str) {

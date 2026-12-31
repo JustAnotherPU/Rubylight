@@ -1,0 +1,2 @@
+# Windows
+- **The picture rarely turns black when the main display changes.** When the streamed display became the main one again, or another program moved it, Windows often handed over a black picture, and it stayed on your screen until the capture was open again. The last real picture now stays instead. Rubylight also keeps its capture method then: it used to change to Desktop Duplication for some seconds.

@@ -103,8 +103,13 @@ pub enum PacketPacing {
     Auto,
     /// Adaptive pacing for every client and codec, PyroWave included.
     Always,
-    /// No adaptive pacing; the loss latch may still pace after video loss.
+    /// No adaptive pacing and nothing slower after a loss, but a Wi-Fi device or a PC on
+    /// Wi-Fi gets three times the bitrate. What `wireless_adaptive_pacing = false` became:
+    /// nobody with it chose bursts as fast as a cable, so it keeps its meaning and
+    /// [`Self::Unpaced`] is the console's Off.
     Off,
+    /// As fast as the network ports carry, over Wi-Fi too: `none`, the console's Off.
+    Unpaced,
     /// A fixed send rate in kbps that takes over pacing.
     Fixed(i64),
 }

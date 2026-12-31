@@ -119,9 +119,10 @@ pub(super) fn handle_input_packet(
             }
             // Say once per kind that the device may not
             // send it: dropped silently, a phone's
-            // controller looked undetected.
+            // controller looked undetected. A sound-only session takes no input whatever the
+            // device may do, so there is nothing to turn on for it.
             if !s.launch.client.allows(permission) {
-                if p.denied & permission == 0 {
+                if p.denied & permission == 0 && !s.launch.sound_only() {
                     p.denied |= permission;
                     let (code, message) = input::denied_warning(&event, &s.launch.client.name);
                     s.launch.warnings.set(&code, message);
@@ -468,6 +469,17 @@ pub(super) fn apply_input(
     }
     if s.launch.nucleus.is_none() && p.injector.is_some() {
         crate::mcp_bridge::note_stream_input(h, &p.inputs);
+    }
+    // With the other roles the player looks at the PC's own monitors too. An open menu takes
+    // the input itself.
+    if let Some(i) = &mut p.injector
+        && s.launch.role == butterpollo_session::session::Role::Stream
+        && !butterpollo_input_policy::couch_menu::Shared::is_open(s.couch_menu.load())
+    {
+        s.first_pointer
+            .lock()
+            .unwrap()
+            .bring(&mut p.inputs, || i.pointer_elsewhere());
     }
     #[cfg(windows)]
     if let Some(i) = &mut p.injector {
