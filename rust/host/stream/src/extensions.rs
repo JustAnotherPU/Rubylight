@@ -255,6 +255,7 @@ fn offer(h: &Shared, config: &Config, dolby: u8) -> Offered {
         pipeline_rates: pipeline_rates(h, config),
         // `rlDisplayScale` is read on every virtual display launch.
         display_scale: true,
+        scroll_points: scroll_points(config),
         // `rlSecondScreen` is read on every launch.
         second_screen: true,
         frame_warp: frame_warp(config),
@@ -413,6 +414,17 @@ fn pen_barrel_roll(config: &Config) -> bool {
 /// driver advertises `CAP_HARDWARE_CURSOR`.
 pub fn cursor_shape_for_launch(h: &Shared, config: &Config, launch: &Launch) -> bool {
     cursor_shape(h, config, Some(launch))
+}
+
+/// How far one wheel notch scrolls here, in points: known on macOS, where the host posts the
+/// scroll itself in pixels. Whole lines (`high_resolution_scrolling` off) follow no finger.
+fn scroll_points(config: &Config) -> u16 {
+    #[cfg(target_os = "macos")]
+    if config.boolean("high_resolution_scrolling", true) {
+        return butterpollo_win_io::input::PIXELS_PER_NOTCH as u16;
+    }
+    let _ = config;
+    0
 }
 
 fn cursor_shape(h: &Shared, config: &Config, launch: Option<&Launch>) -> bool {

@@ -24,6 +24,7 @@ mod keymap;
 mod sink;
 mod usb_helper;
 
+pub use backend::PIXELS_PER_NOTCH;
 pub use butterpollo_session::gamepad_thread::PadReport;
 pub use desktop::*;
 pub use display_rect::{CursorAt, OsCursorReading, RectHooks, set_cursor_source, set_rect_hooks};

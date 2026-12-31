@@ -18,7 +18,7 @@ const DOUBLE_CLICK_SLOP: f64 = 5.0;
 /// lag rather than a captured/disassociated cursor.
 const CURSOR_LAG_WINDOW: Duration = Duration::from_millis(20);
 /// Continuous smooth-scroll pixels per full mouse wheel notch (120 units = 3 lines * 10 px).
-const PIXELS_PER_NOTCH: i32 = 30;
+pub const PIXELS_PER_NOTCH: i32 = 30;
 /// Discrete lines per full mouse wheel notch when `high_resolution_scrolling` is disabled.
 const LINES_PER_NOTCH: i32 = 3;
 
