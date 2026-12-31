@@ -39,8 +39,12 @@ fn shown(window: Option<u64>, processes: &[Process]) -> bool {
 }
 
 impl Interface {
-    /// What Steam shows now. None while Windows does not say.
+    /// What Steam shows now. None while Windows does not say, as during a UAC prompt or on the
+    /// lock screen.
     pub fn look(&mut self) -> Option<Look> {
+        if !crate::input::on_players_desktop() {
+            return None;
+        }
         let processes = session_processes().ok()?;
         let client = processes
             .iter()

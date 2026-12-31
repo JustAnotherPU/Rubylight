@@ -419,6 +419,42 @@ fn the_big_picture_entry_ends_with_big_picture_and_leaves_steam_alone() {
     assert_eq!(undo, ["", "exit 0"]);
 }
 
+#[test]
+fn looks_that_find_nothing_out_never_count_towards_big_picture_being_closed() {
+    use butterpollo_session::steam_big_picture::entry::Look;
+    let mut app = App::desktop();
+    app.extra.insert(
+        "detached".into(),
+        serde_json::json!(["steam://open/bigpicture"]),
+    );
+    let mut running = RunningApp::base(&app, BTreeMap::new());
+    let mut now = std::time::Instant::now();
+    let mut ends_within = |seconds, look: Option<Look>| {
+        (1..=seconds).find(|_| {
+            now += Duration::from_secs(1);
+            let due = running.big_picture_due(now).unwrap();
+            running.big_picture_looked(due.look_with(now, |_| look));
+            running.exited(None).unwrap()
+        })
+    };
+    let open = Look {
+        client: Some((1, 1)),
+        big_picture: true,
+        ..Look::default()
+    };
+    // No window of Steam's is there: it counts as closed after 20 seconds.
+    let away = Look {
+        big_picture: false,
+        ..open
+    };
+    assert_eq!(ends_within(5, Some(open)), None);
+    assert_eq!(ends_within(19, Some(away)), None);
+    // A UAC prompt or the lock screen, for an hour.
+    assert_eq!(ends_within(3600, None), None);
+    // Then it takes the whole time again.
+    assert_eq!(ends_within(60, Some(away)), Some(21));
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_private_big_picture_is_never_looked_for_on_the_desktop() {
