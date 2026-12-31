@@ -272,6 +272,7 @@ fn launch_in(
             running.terminate_on_pause = terminate_on_pause;
             running.close_delay = close_delay;
             running.exit_timeout = exit_timeout;
+            running.opens_desktop = opens_desktop(app);
             if runs_commands(h, app) {
                 tracing::info!(app = %app.name, %error, "no signed-in user; the application starts after sign-in");
                 running.deferred = Some((app.clone(), args.clone()));
@@ -279,6 +280,8 @@ fn launch_in(
             return Ok(running);
         }
     };
+    // Before the host's preparation commands for every app join the entry's own.
+    let desktop = opens_desktop(app);
     let mut app = app.clone();
     let document = h.app_document.read().unwrap();
     if let Some(values) = document.get("env").and_then(serde_json::Value::as_object) {
@@ -602,6 +605,7 @@ fn launch_in(
     running.terminate_on_pause = terminate_on_pause;
     running.close_delay = close_delay;
     running.exit_timeout = exit_timeout;
+    running.opens_desktop = desktop;
     if fullscreen || playnite_id.is_some() {
         let launch = crate::playnite::Launch::start(
             h,
@@ -645,6 +649,59 @@ fn resolve_steam_big_picture(
             || app_bool(app, "steam-big-picture", config.steam_big_picture()),
             |v| v == "1",
         )
+}
+
+/// Whether starting `app` runs a command that is the app itself. A detached command of the
+/// Desktop entry is a helper beside it.
+pub(super) fn starts_command(app: &App) -> bool {
+    !app.cmd.trim().is_empty()
+        || (!app.name.eq_ignore_ascii_case("Desktop")
+            && app
+                .extra
+                .get("detached")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|commands| {
+                    commands
+                        .iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .any(|command| !command.trim().is_empty())
+                }))
+}
+
+/// Whether a stream of `app` shows the PC's desktop: the entry starts no command and names no game
+/// of Steam, a launcher or Playnite, so there is nothing to quit. Its own preparation commands, or
+/// a menu command with an undo, are something: closing the entry undoes them, and they may be what
+/// starts and closes the game.
+pub fn opens_desktop(app: &App) -> bool {
+    let named = |key: &str| match app.extra.get(key) {
+        None | Some(serde_json::Value::Null) => false,
+        Some(serde_json::Value::String(text)) => !text.trim().is_empty(),
+        Some(_) => true,
+    };
+    let undone = || {
+        app.extra
+            .get(butterpollo_input_policy::menu_commands::APP_KEY)
+            .is_some_and(|list| {
+                butterpollo_input_policy::menu_commands::entries(list, true)
+                    .iter()
+                    .any(|command| !command.undo.trim().is_empty())
+            })
+    };
+    let prepares =
+        |prep: &PrepCommand| !prep.r#do.trim().is_empty() || !prep.undo.trim().is_empty();
+    !starts_command(app)
+        && !app.prep.iter().any(prepares)
+        && !undone()
+        && !playnite_fullscreen(app)
+        && ![
+            "launcher-launch",
+            "steam-id",
+            "steam-install-dir",
+            "playnite-id",
+            butterpollo_session::split_games::KEY,
+        ]
+        .into_iter()
+        .any(named)
 }
 
 fn playnite_fullscreen(app: &App) -> bool {

@@ -841,7 +841,7 @@ A program that a preparation command, its undo or a PC command's undo starts and
 
 ## Confirm takeover from other devices
 
-`remote_takeover_confirm` asks another paired device to repeat an action within 60 seconds. Choose `always` (the default) for both quitting and replacing the running app, `quit_only` or `replace_only` for one action, or `never` for neither.
+`remote_takeover_confirm` asks another paired device to repeat an action within 60 seconds. Choose `always` (the default) for both quitting and replacing the running app, `quit_only` or `replace_only` for one action, or `never` for neither. Replacing an entry that starts nothing, such as Desktop, asks only while another device streams it: no game closes and no progress is lost.
 
 ## Quit game when everyone leaves
 
