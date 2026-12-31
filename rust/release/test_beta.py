@@ -414,12 +414,13 @@ class Runs(unittest.TestCase):
             self.assertNotIn('continue-on-error', before)
             self.assertIn('GH_TOKEN', {**made.get('env', {}), **before.get('env', {})})
             self.assertEqual(sum(step.get('name') == beta.signing_logins.STEP or 'certum-login' in step.get('run', '') for step in steps), 1)
-            if job == 'sign':
-                # Also a beta that was stopped while its Signing check waited in line.
-                self.assertEqual((steps[at - 2]['run'], steps[at - 2]['if']),
-                                 ('python rust/release/beta.py ready "v$env:VERSION" $env:COMMIT', 'inputs.beta_run'))
-                at -= 1
-            self.assertRegex(steps[at - 2]['name'], 'No (other )?login .*under way')
+            # Also a beta that was stopped while its login waited in line.
+            self.assertEqual((steps[at - 2]['run'], steps[at - 2]['if']), {
+                'sign': ('python rust/release/beta.py ready "v$env:VERSION" $env:COMMIT', 'inputs.beta_run'),
+                'sign-windows': ('python scripts/beta_ready.py $env:GITHUB_REF_NAME $env:GITHUB_SHA',
+                                 "github.ref_type == 'tag' && contains(github.ref_name, '-beta.')")}[job])
+            self.assertNotIn('continue-on-error', steps[at - 2])
+            self.assertRegex(steps[at - 3]['name'], 'No (other )?login .*under way')
 
     def test_a_beta_needs_its_tag_and_to_be_the_newest(self):
         def ready(at='c' * 40, *more):

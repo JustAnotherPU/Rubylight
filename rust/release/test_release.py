@@ -931,6 +931,8 @@ class Signing(unittest.TestCase):
         signing = re.search(r'(?ms)^  sign-windows:\n(.*?)(?=^  \S)', nightjar)[1]
         self.assertIn('    concurrency:\n      group: simplysign-login\n      cancel-in-progress: false\n      queue: max\n', signing)
         self.assertRegex(signing, r"signing-check\.yml/runs(?s:.*)if \(\$LASTEXITCODE\) \{ throw(?s:.*)if \(\$busy\) \{ throw .*\n"
+                                  r"      - name: The beta can still be published\n        if: github.ref_type == 'tag' && contains\(github.ref_name, '-beta.'\)\n        env:\n"
+                                  r"          GH_TOKEN: .*\n        run: python scripts/beta_ready.py \$env:GITHUB_REF_NAME \$env:GITHUB_SHA\n"
                                   r"      - name: No failed login that nobody cleared\n        if: \$\{\{ env.SIGN == 'true' \}\}\n        env:\n"
                                   r"          GH_TOKEN: .*\n        run: python scripts/signing_logins.py\n      - name: Log in to SimplySign\n")
         for text in (login, self.workflow, check, nightjar):

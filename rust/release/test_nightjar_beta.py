@@ -163,17 +163,38 @@ class Today(unittest.TestCase):
         # After everything that leaves files behind.
         self.assertLessEqual({*jobs['release']['needs'], 'release'}, set(clean['needs']))
         with tempfile.TemporaryDirectory() as folder:
-            stub = pathlib.Path(folder) / 'gh'
-            stub.write_text('#!/bin/sh\necho "$*" >> calls\ncase "$*" in *DELETE*) ;; *releases*) printf "$MADE";; *artifacts*) printf "7\\n8\\n";; esac\n', encoding='utf-8')
+            stub, calls = pathlib.Path(folder) / 'gh', pathlib.Path(folder) / 'calls'
+            stub.write_text('#!/bin/sh\necho "$*" >> calls\ncase "$*" in *DELETE*refs/tags*) exit $REFUSED;; *DELETE*) ;; *releases*) printf "$MADE";; '
+                            '*artifacts*) printf "7\\n8\\n";; *matching-refs*) printf "$AT";; esac\n', encoding='utf-8')
             stub.chmod(0o755)
-            for made, deleted in (('', ['artifacts/7', 'artifacts/8', 'v9.8.1-beta.1']), ('5 false', []),
-                                  ('5 true', ['releases/5', 'artifacts/7', 'artifacts/8', 'v9.8.1-beta.1'])):
-                (stub.parent / 'calls').write_text('', encoding='utf-8')
-                subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', clean['steps'][0]['run']], cwd=folder, check=True, capture_output=True,
-                               env=os.environ | {'PATH': f'{folder}:{os.environ["PATH"]}', 'MADE': made, 'REPO': 'repos/o/r',
-                                                 'GITHUB_REF_NAME': 'v9.8.1-beta.1', 'GITHUB_RUN_ID': '1'})
-                calls = (stub.parent / 'calls').read_text(encoding='utf-8').splitlines()
-                self.assertEqual([next((end for end in deleted if call.endswith(end)), call) for call in calls if 'DELETE' in call], deleted)
+            files, tag, ours = ['artifacts/7', 'artifacts/8'], 'refs/tags/v9.8.1-beta.1', 'c' * 40
+            for made, at, refused, deleted in (
+                    ('', ours, 0, [*files, tag]), ('5 false', ours, 0, []), ('5 true', ours, 0, [*files, 'releases/5', tag]),
+                    # Run again after it was cleared away: nothing is there to delete, or the next beta got the number.
+                    ('', '', 0, files), ('5 true', '', 0, [*files, 'releases/5']), ('5 true', 'd' * 40, 0, files),
+                    ('', ours, 1, [*files, tag])):
+                calls.write_text('', encoding='utf-8')
+                done = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', clean['steps'][0]['run']], cwd=folder, capture_output=True, text=True,
+                                      env=os.environ | {'PATH': f'{folder}:{os.environ["PATH"]}', 'MADE': made, 'AT': at, 'REFUSED': str(refused), 'REPO': 'repos/o/r',
+                                                        'GITHUB_REF_NAME': 'v9.8.1-beta.1', 'GITHUB_RUN_ID': '1', 'GITHUB_SHA': ours})
+                self.assertEqual((done.returncode, 'stays' in done.stdout), (0, bool(refused)), done.stderr)
+                asked = [call for call in calls.read_text(encoding='utf-8').splitlines() if 'DELETE' in call]
+                self.assertEqual([next((end for end in deleted if call.endswith(end)), call) for call in asked], deleted)
+
+    def test_a_beta_that_was_cleared_away_stops_before_anything_is_built(self):
+        jobs = yaml.safe_load((beta.ROOT / 'client/.github/workflows/release.yml').read_text(encoding='utf-8'))['jobs']
+        checkout, ready = jobs['preflight']['steps'][:2]
+        # The tag is gone: GitHub still hands out its commit, and the step after it says what happened.
+        self.assertEqual(checkout['with']['ref'], '${{ github.sha }}')
+        self.assertEqual((ready['if'], ready['run']), ("github.ref_type == 'tag' && contains(github.ref_name, '-beta.')",
+                                                       'python3 scripts/beta_ready.py "$GITHUB_REF_NAME" "$GITHUB_SHA"'))
+        for name in ('desktop-linux', 'desktop-windows', 'sign-windows', 'android', 'webos', 'decky', 'release'):
+            self.assertIn('preflight', jobs[name]['needs'], name)
+        [publish] = [step['run'] for step in jobs['release']['steps'] if step.get('id') == 'publish']
+        self.assertLess(publish.index('scripts/beta_ready.py "$GITHUB_REF_NAME" "$GITHUB_SHA"'), publish.index('if gh release view'))
+        for name in ('preflight', 'release'):
+            files = next(step['with']['sparse-checkout'] for step in jobs[name]['steps'] if 'sparse-checkout' in step.get('with', {})).split()
+            self.assertLessEqual({'scripts/beta_ready.py', 'scripts/signing_logins.py'}, set(files), name)
 
     def test_the_sources_and_the_version_are_where_it_looks(self):
         self.assertRegex(nightjar_beta.VERSION_NAME.search((beta.ROOT / 'client/app/build.gradle').read_text(encoding='utf-8'))[2], r'^\d+\.\d+\.\d+')
