@@ -2,10 +2,10 @@
 use crate::service_tasks;
 use anyhow::{Context, Result};
 use butterpollo_stream::{
-    dsu, game_files, game_settings, host_warnings, internet_play, invites, library, logging,
-    mcp_bridge, multiclient, network, nvhttp, nvidia_component, radeon_session, remote_display,
-    rtsp_server, runtime, session_end, state, steamgriddb, stream, tls,
-    webrtc_bridge::WebRtcWebService, win_bridge,
+    display_session::displays_settling, dsu, game_files, game_settings, host_warnings,
+    internet_play, invites, library, logging, mcp_bridge, multiclient, network, nvhttp,
+    nvidia_component, radeon_session, remote_display, rtsp_server, runtime, session_end, state,
+    steamgriddb, stream, tls, webrtc_bridge::WebRtcWebService, win_bridge,
 };
 use butterpollo_web::{native_api, web};
 use butterpollo_webrtc::WebRtcRuntime;
@@ -849,9 +849,22 @@ async fn run_logged(
             let Ok(program) = std::env::current_exe() else {
                 return;
             };
+            #[cfg(windows)]
+            let administrator = butterpollo_win_io::process::elevated().unwrap_or(false);
             host_warnings::watch_firewall(
                 &h.warnings,
-                || butterpollo_win_io::firewall::problems(&program, ports.http),
+                || {
+                    let found = butterpollo_win_io::firewall::problems(&program, ports.http)?;
+                    #[cfg(windows)]
+                    let warnings = host_warnings::firewall(
+                        found.blocked.as_slice(),
+                        administrator && found.allowable,
+                        found.narrower.as_slice(),
+                    );
+                    #[cfg(not(windows))]
+                    let warnings = host_warnings::firewall(&found, false, &[]);
+                    Ok(warnings)
+                },
                 || {
                     std::thread::sleep(Duration::from_secs(60));
                     !h.stop.load(Ordering::Acquire)
@@ -1069,7 +1082,7 @@ async fn run_logged(
     if !displays_then_devices(
         |step| left(session_end.time_for(step)),
         // On macOS one that a finished stream used may still be on its way out.
-        (cfg!(target_os = "macos") || h.has_displays_to_release())
+        (cfg!(target_os = "macos") || h.has_displays_to_release() || displays_settling())
             .then_some(move || releasing.release_displays_for_shutdown()),
         butterpollo_win_io::input::remove_virtual_devices_at_host_end,
     )
@@ -1525,6 +1538,15 @@ mod shutdown_tests {
             sessions_idle < display_release && display_release < unblock_windows,
             "WM_ENDSESSION must wait until sessions stop and displays release"
         );
+        // A stream that ended just before leaves no display to release, but its monitors' scales
+        // still go back on a thread of their own.
+        assert!(shutdown[..display_release].contains("|| displays_settling())"));
+        let lifecycle = include_str!("../stream/src/state/lifecycle.rs");
+        let release = &lifecycle[lifecycle
+            .find("pub fn release_displays_for_shutdown")
+            .unwrap()..];
+        let release = &release[..release.find("\n    }").unwrap()];
+        assert!(release.contains("join_pending_restore()"));
     }
 
     #[test]

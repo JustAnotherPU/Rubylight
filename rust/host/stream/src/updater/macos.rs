@@ -1,7 +1,7 @@
 //! The shared updater has checked the release origin, length and SHA-256.
 //! The installed app verifies the candidate's code signature before an atomic swap.
 use super::*;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 pub(super) const UNSUPPORTED: &str = "Install a signed copy of Rubylight.app in a writable Applications folder to use in-app updates";
 
@@ -19,19 +19,28 @@ pub(super) fn download_folder(h: &Shared) -> Result<PathBuf> {
 
 pub(super) fn start(h: &Shared, package: &Path, version: &str, _: bool) -> Result<()> {
     let launcher = std::env::current_exe()?.with_file_name("Rubylight");
-    let result = Command::new(launcher)
+    let child = Command::new(launcher)
         .arg("--install")
         .arg(package)
         .arg(version.trim_start_matches('v'))
-        .output()?;
-    if !result.status.success() {
-        bail!(
-            "Could not install Rubylight: {}",
-            String::from_utf8_lossy(&result.stderr).trim()
-        );
-    }
-    h.request_stop("macos_update", true);
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // The launcher gives each of its steps two minutes (`command` in Update.swift).
+    let limit = Duration::from_secs(30 * 60);
+    follow(h, child, package, version, limit, refusal, || {});
     Ok(())
+}
+
+fn refusal(_: Option<i32>, said: &str) -> anyhow::Error {
+    let said = said.trim();
+    let why = if said.is_empty() {
+        "it stopped early"
+    } else {
+        said
+    };
+    anyhow::anyhow!("Could not install Rubylight: {why}")
 }
 
 #[cfg(test)]

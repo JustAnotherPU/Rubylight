@@ -41,6 +41,9 @@ pub(super) enum Request {
         /// Absent for displays, so their message is unchanged.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window: Option<u64>,
+        /// The host's [`super::super::wgc::REFUSED_BEFORE`], which a new process does not know.
+        #[serde(default)]
+        refused_before: bool,
     },
     Release {
         slot: usize,

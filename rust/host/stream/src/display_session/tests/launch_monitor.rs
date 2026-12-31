@@ -1,7 +1,7 @@
 //! Tests for the monitor a launch names: which output its display is prepared on, and which
 //! launches take a display that was kept for a reconnect.
 use super::super::policy::physical_output;
-use super::super::test_support::{retained_monitor, stream_on_monitor};
+use super::super::test_support::{retained_monitor, retained_on, stream_on_monitor};
 use super::super::virtual_dd::select_virtual_mode;
 use super::*;
 use crate::state::test_support::Fixture;
@@ -396,4 +396,64 @@ fn a_kept_virtual_display_serves_its_stream_whatever_monitor_the_launch_names() 
         );
     }
     f.host.app_display.lock().unwrap().clear();
+}
+
+/// A stream on one of the PC's monitors, or on a display that never came, forgets nothing of
+/// a game's windows.
+#[cfg(windows)]
+#[test]
+fn the_list_of_a_games_windows_stays_until_their_display_is_back() {
+    let (f, config) = host_with(&["usual"]);
+    playing(&f, "player");
+    let player = device(&f, "player", false);
+    f.host
+        .current_app
+        .lock()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .displaced = Some(Default::default());
+    let kept = |display: &Ready| {
+        record_game_display(&f.host, &player, display);
+        let current = f.host.current_app.lock().unwrap();
+        current.as_ref().unwrap().displaced.is_some()
+    };
+    let physical = stream_on_monitor(&f.host, &config, A, false);
+    assert!(kept(&physical.display));
+    for identity in ["another display", "phone's display"] {
+        let display = retained_on(&f.host, &config, identity, false);
+        assert!(kept(&display), "{identity}");
+    }
+    f.host.current_app.lock().unwrap().take();
+}
+
+/// Continue here: whoever plays the game now takes its windows onto a display of their own,
+/// whichever device's display they were on. Nobody else does, and no display that is joined.
+#[cfg(windows)]
+#[test]
+fn a_games_windows_follow_it_to_the_device_that_took_it_over() {
+    let (f, config) = host_with(&["usual"]);
+    playing(&f, "tablet");
+    let (phone, tablet) = (device(&f, "phone", false), device(&f, "tablet", false));
+    let app = |change: &dyn Fn(&mut crate::process::RunningApp)| {
+        change(f.host.current_app.lock().unwrap().as_mut().unwrap());
+    };
+    app(&|app| app.display = Some("phone's display".into()));
+    app(&|app| app.displaced = Some(Default::default()));
+    let taken = |launch: &Launch, display: &Ready| {
+        super::super::game_windows::to_return(&f.host, launch, display).is_some()
+    };
+    let own = |identity| retained_on(&f.host, &config, identity, false);
+    assert!(taken(&tablet, &own("tablet's display")));
+    assert!(taken(&tablet, &own("phone's display")));
+    assert!(!taken(&phone, &own("phone's display")));
+    let joined = retained_on(&f.host, &config, "phone's display", true);
+    assert!(!taken(&tablet, &joined));
+    let monitor = stream_on_monitor(&f.host, &config, A, false);
+    assert!(!taken(&tablet, &monitor.display));
+    // Somebody still looks whether they stay.
+    let looking = std::sync::Arc::new(());
+    app(&|app| app.displaced.as_mut().unwrap().returning = std::sync::Arc::downgrade(&looking));
+    assert!(!taken(&tablet, &own("tablet's display")));
+    f.host.current_app.lock().unwrap().take();
 }

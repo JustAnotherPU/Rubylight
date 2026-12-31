@@ -197,6 +197,7 @@ async fn serve_listener_keeps_a_bound_pairing_peer_on_wan_after_registration_end
         "/",
         get(|Extension(c): Extension<Connection>| async move {
             assert!(!crate::network::peer_at_home(c.peer, c.local));
+            assert!(rubylight_traverse::peers::on_tailnet(c.peer.ip()));
             c.peer.to_string()
         }),
     );
@@ -321,12 +322,12 @@ async fn a_connection_over_the_cap_is_closed_at_once() {
 #[test]
 fn the_caps_count_per_address_and_in_total() {
     let admission = Admission::new(QUICK);
-    let a: IpAddr = "192.168.4.20".parse().unwrap();
-    let b: IpAddr = "192.168.4.21".parse().unwrap();
+    let a: IpAddr = "192.168.6.20".parse().unwrap();
+    let b: IpAddr = "192.168.6.21".parse().unwrap();
     let first = admission.admit(a).unwrap();
     // The v4-mapped form is the same address.
     let second = admission
-        .admit("::ffff:192.168.4.20".parse().unwrap())
+        .admit("::ffff:192.168.6.20".parse().unwrap())
         .unwrap();
     assert!(admission.admit(a).is_none(), "over the per-address cap");
     let other = admission.admit(b).unwrap();

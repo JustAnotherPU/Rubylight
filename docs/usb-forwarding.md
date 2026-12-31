@@ -1,19 +1,44 @@
-# USB forwarding
+# USB devices
 
 [Rubylight docs](README.md) › [Controllers](README.md#controllers) · [Clipboard, files and USB](configuration.md#clipboard-files-and-usb) · [DualSense haptics](dualsense-haptics.md)
 
-A USB device plugged into the client, such as a flash drive, a USB gamepad or a dongle, can be attached to the host PC during a stream and used as if it were plugged into the PC. The client serves the device over USB/IP inside a TLS tunnel on the stream's HTTPS port, and [usbip-win2](https://github.com/vadimgrn/usbip-win2) attaches it on the host. No USB/IP port is open to the network: the host relays the tunnel to the driver on 127.0.0.1. The protocol is specified in the [native API](native-api.md#usb-forwarding) and [control messages](control-messages.md#0x553a-usb-forwarding).
+Use a wheel, a joystick, a flash drive or another USB device plugged into the device you stream to as if it were plugged into the PC. Nightjar for Windows, macOS, Linux and Android hands it over during a stream. The client serves the device over USB/IP inside a TLS tunnel on the stream's HTTPS port, and [usbip-win2](https://github.com/vadimgrn/usbip-win2) attaches it on a Windows host, `vhci_hcd` on a Linux one. No USB/IP port is open to the network: the host relays the tunnel to the driver on 127.0.0.1. The protocol is specified in the [native API](native-api.md#usb-forwarding) and [control messages](control-messages.md#0x553a-usb-forwarding).
 
-## Setup
+## Set it up once
 
-1. **On the host:** install usbip-win2, either with the installer's optional **Install USB audio and haptics support** or from its own release. Turn on **Settings → Sound & controls → USB devices → USB forwarding** (`usb_forwarding`, off by default). **Max USB devices** (`usb_max_devices`, 1 to 16, default 4) limits how many devices this PC takes from all clients at the same time.
-2. **For each client:** on **Devices** in the console, select **Settings** beside the device, open **Custom permissions**, tick **USB devices** and select **Save**. Taking the permission away disconnects a streaming device, which detaches its USB devices.
-3. **On Nightjar for Windows or Linux:** turn on **Settings → Controller → USB → Forward USB devices**. During a stream, **USB devices** on the **Controller** page of the Control Center lists the USB devices plugged in here (hubs left out), each with Attach or the reason it can't be forwarded.
-4. **On Nightjar for Android:** turn on **Settings → Controller → USB → Forward USB devices**. During a stream, **USB devices** is on the **Controller** page of the Control Center: picking a device asks Android for access and attaches it, and picking it again detaches it. Hubs and the controllers Nightjar's own USB drivers use are not listed.
+A PC takes no USB devices until you press **Set up** once. No update presses it for you. Press it in one of two places:
 
-Nightjar's [USB devices](../client/docs/sharing.md#usb-devices) page covers the client side.
+- **In the console:** **Devices → USB devices → Set up**.
+- **In Nightjar:** open the PC's menu, then **Manage PC → Set up USB devices**. The device needs **Keyboard** and **Mouse** on the PC.
 
-The host forwards nothing while the setting is off, usbip-win2 is missing or the client lacks the permission; the client shows which of these applies.
+On Windows, the button installs the usbip-win2 driver that comes with Rubylight and turns USB devices on. USB devices plugged into the PC may stop for a moment, and Windows may need one restart; Rubylight never restarts it by itself. A first installation usually works without one. Until the next restart, the page then says what to try first if a USB device does not appear: restart the PC once. A repair or a newer version of the driver always asks for the restart. The button is done only when Windows really runs the driver: if the installation fails, the same place says why and offers **Try again**, and USB devices stay off. While it runs, **Restart**, **Quit** and updates of Rubylight wait for it: they answer "USB setup is still running. Try again when it is done." Should Rubylight end anyway, the driver's installer still finishes. Where the driver is there already, from the installer's **Install USB audio and haptics support** or from its own release, the button only turns USB devices on, at once. While somebody streams from the PC, no driver is installed, and only the console can turn USB devices on.
+
+On Linux, the PC's administrator installs the system's USB/IP support first; **Show how** opens the steps under **Troubleshoot**.
+
+To turn USB devices off for everybody, use the switch in the same place, or **USB devices** (`usb_forwarding`) under **Settings → Sound & controls → USB devices**. Once turned off, only the console turns them on again.
+
+## Who may use it
+
+| Device | Until you choose | After you choose |
+| --- | --- | --- |
+| Your own paired devices, new and old | Yes, when they have **Keyboard** and **Mouse** | Your yes or no counts |
+| Guests and devices that came by an invite | No | Yes only with **Keyboard** and **Mouse** too |
+| Browsers | No | Yes only with **Keyboard** and **Mouse** too |
+
+To choose for one device, open **Settings** beside it on **Devices**, then **Custom permissions**, set **USB devices** and select **Save**. Taking it away disconnects a streaming device, which gives its USB devices back.
+
+**Where USB devices were on before this rule,** nothing opens up: devices you had allowed keep their yes, and every other pairing keeps its no until you change it.
+
+## What the PC checks itself
+
+- **Network adapters are refused.** One from another device could redirect the PC's whole internet traffic. The PC reads what a device really is while the driver connects it, whatever the client says about it. **Allow USB network adapters** (`usb_network_adapters`, off by default) lets them in.
+- **Nothing new while the PC is locked.** A device waits until somebody signs in at the PC, then attaches by itself. Until then it stays with the stream as before, so a keyboard, a mouse or a controller can sign in. Nightjar before 8.3.1 is refused at once instead. What is attached already stays.
+- **A notice for each new model.** The first time a device brings a USB model, the PC says which one and from where.
+- **Limits.** At most 8 devices at the same time (**Max USB devices**, `usb_max_devices`, 1 to 16), and 20 tries a minute for each device you stream to.
+
+## During a stream
+
+**USB devices** is on the **Controller** page of Nightjar's Control Center. It lists what is plugged into your device, without hubs, each with Attach or the reason it can't be handed over. On Android, picking a device asks for access and attaches it, and picking it again detaches it. If the PC is not ready yet, the same place says what is missing. Nightjar's [USB devices](../client/docs/sharing.md#usb-devices) page covers the client side.
 
 ## What can be forwarded
 
@@ -28,11 +53,11 @@ The host forwards nothing while the setting is off, usbip-win2 is missing or the
 
 ## On the host
 
-The console's **Devices** page shows a **USB devices** panel once a device has the permission or something is attached: each client's devices with their ID (`vid:pid`), bus ID and state (waiting for the device, connecting, attached on a port, detaching, detach failed). **Detach** unplugs one; **Detach again** retries a failed detach.
+The console's **Devices** page has a **USB devices** panel: whether the PC is ready, the switch for all devices, and what is attached now or waits until somebody signs in, each with where it came from. **Give back** detaches one. If that fails, the row says so and offers it again.
 
 An attachment ends when the client detaches it, the console detaches it, the stream ends, either side closes the tunnel or the client disconnects.
 
 ## Troubleshooting
 
-- **"Falscher Parameter" or "The parameter is incorrect" from `usbip detach`:** when the tunnel closes first, usbip-win2 unplugs the device on its own, and a later `usbip.exe detach --port <n>` fails with Windows' error in the display language. The host then asks `usbip.exe port <n>`; its answer `requested port(s) not found` (the same in every language) means the device is gone, and the detach counts as done. The host log says `usbip.exe detach failed for a port the driver already unplugged`. Any other answer keeps the failure, and the console shows **Detach failed** with the reason.
+- **"Falscher Parameter" or "The parameter is incorrect" from `usbip detach`:** when the tunnel closes first, usbip-win2 unplugs the device on its own, and a later `usbip.exe detach --port <n>` fails with Windows' error in the display language. The host then asks `usbip.exe port <n>`; its answer `requested port(s) not found` (the same in every language) means the device is gone, and the detach counts as done. The host log says `usbip.exe detach failed for a port the driver already unplugged`. Any other answer keeps the failure, and the console says that the device could not be given back, with the reason.
 - **A device left attached after a crash:** `usbip.exe port` lists the host's ports, and `usbip.exe detach --port <n>` unplugs one.

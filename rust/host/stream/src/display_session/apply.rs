@@ -68,7 +68,25 @@ pub fn displays_settling() -> bool {
     if super::test_support::DISPLAYS_SETTLING.with(std::cell::Cell::get) {
         return true;
     }
+    // The monitors' scales go back on a thread of their own.
+    #[cfg(windows)]
+    if butterpollo_win_display::display_recovery::restore_settling() {
+        return true;
+    }
     display_arrangement::wake_watch_settling()
+}
+
+/// Whether something of the displays that a stream's end could not put back is still on its way,
+/// for a host at rest. What waits for a monitor that is off is not.
+pub(crate) fn displays_going_back() -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    if super::test_support::DISPLAYS_GOING_BACK.with(std::cell::Cell::get) {
+        return true;
+    }
+    #[cfg(windows)]
+    return butterpollo_win_display::display_recovery::going_back();
+    #[cfg(not(windows))]
+    butterpollo_win_display::display_recovery::has_pending()
 }
 
 /// Every launch and re-prepare holds this: the end of the stream before it waits for
@@ -539,6 +557,8 @@ impl Prepared {
             ),
             #[cfg(windows)]
             swap_chain: crate::win_bridge::swap_chain_options(config),
+            #[cfg(windows)]
+            own_sizes: crate::win_bridge::own_sizes(config),
             screens,
         };
         let original = if virtual_mode && retained.is_none() && launch.role == Role::Stream {

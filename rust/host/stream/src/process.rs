@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 
+mod big_picture;
 mod commands;
 mod focus;
 mod frame_generation;
@@ -43,6 +44,7 @@ use launch::launch_with_environment;
 pub(crate) use launch::runs_commands;
 pub use launch::{BACKGROUND_ARG, LAUNCH_STOPPED, STEAM_BIG_PICTURE_ARG, launch};
 use launch::{prep_failure, wait_failure};
+pub(crate) use lifecycle::steam_runs;
 
 fn imported_action(app: &App) -> Result<Option<butterpollo_session::library::Launch>> {
     app.extra
@@ -128,7 +130,7 @@ pub struct RunningApp {
     #[cfg(target_os = "linux")]
     pub(crate) command_monitor: Option<String>,
     #[cfg(windows)]
-    pub(crate) displaced: Option<(String, butterpollo_win_io::window_placement::Displaced)>,
+    pub(crate) displaced: Option<butterpollo_win_io::window_placement::Displaced>,
     pub generation: String,
     pub background: bool,
     undo: Vec<PrepCommand>,
@@ -179,6 +181,8 @@ pub struct RunningApp {
     steam_big_picture: butterpollo_session::steam_big_picture::State,
     /// Profile directory holding `steam-big-picture.json` while stream-scoped Big Picture is active.
     steam_big_picture_dir: Option<std::path::PathBuf>,
+    /// The Steam Big Picture entry, which ends when the player closes Big Picture.
+    big_picture: Option<big_picture::BigPicture>,
     /// A game Playnite starts.
     playnite: Option<crate::playnite::Launch>,
     /// Playnite's fullscreen mode, closed when the app stops.
@@ -492,6 +496,7 @@ impl RunningApp {
             steam_check: std::time::Instant::now(),
             steam_big_picture: butterpollo_session::steam_big_picture::State::default(),
             steam_big_picture_dir: None,
+            big_picture: big_picture::BigPicture::of(app),
             playnite: None,
             playnite_fullscreen: false,
             lossless: None,

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { createTestServer } from './test-server.mjs';
 
-globalThis.location = new URL('https://192.168.4.69:47991/play/');
+globalThis.location = new URL('https://192.168.6.69:47991/play/');
 globalThis.window = new EventTarget();
 
 let server;

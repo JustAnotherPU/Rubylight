@@ -321,3 +321,47 @@ fn off_has_no_receive_buffer_limit() {
     assert_eq!(paces(256, "off", true), (800_000_000, 800_000_000));
     assert!(paces(4096, "auto", true).0 < 800_000_000);
 }
+
+/// A saved `off` was mostly made from `wireless_adaptive_pacing = false`: it keeps its three
+/// times the bitrate over Wi-Fi. `none` is the console's Off and is as fast as over a cable.
+#[test]
+fn pacing_off_is_as_fast_over_wifi_as_over_a_cable() {
+    let fixture = crate::state::test_support::Fixture::new();
+    let period = Duration::from_nanos(16_666_667);
+    let peer = "127.0.0.1:47998".parse().unwrap();
+    let packetizer = reported_packetizer();
+    let paces = |value: &str, client_wireless, host_wireless, codec| {
+        let session = Session::new(
+            fixture.launch(fixture.client(0), Role::Stream),
+            butterpollo_media_policy::rtsp::Negotiated {
+                codec,
+                bitrate_kbps: 40_000,
+                client_wireless,
+                ..Default::default()
+            },
+        );
+        session.configure_fec(5);
+        let config = Config::parse(&format!("packet_pacing={value}")).unwrap();
+        session.configure_keyframe_loss(configure(&session, &config));
+        assert!(!session.automatic_pacing_enabled());
+        let route = Link {
+            bps: 1_000_000_000,
+            wireless: host_wireless,
+            ..Default::default()
+        };
+        let pacing = PacingConfig::from_config(&config, false);
+        let ordinary = pace_with(&session, pacing, &packetizer, period, peer, route);
+        let recovery = recovery_pace_with(&session, pacing, &packetizer, period, peer, route);
+        (ordinary.bps, recovery.bps)
+    };
+    let cable = (800_000_000, 800_000_000);
+    let wifi = (120_000_000, 120_000_000);
+    for codec in 0..3 {
+        for (client, host) in [(true, false), (false, true), (true, true)] {
+            assert_eq!(paces("none", client, host, codec), cable, "{codec}");
+            assert_eq!(paces("off", client, host, codec), wifi, "{codec}");
+        }
+        assert_eq!(paces("none", false, false, codec), cable);
+        assert_eq!(paces("off", false, false, codec), cable);
+    }
+}

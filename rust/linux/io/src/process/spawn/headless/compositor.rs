@@ -139,6 +139,25 @@ fn wants_system(variable: Option<&std::ffi::OsStr>, app: &App) -> bool {
     }
 }
 
+/// Whether [`launch`] finds a Gamescope for `app`: the system's, or the private one unless the
+/// player chose the system's.
+pub fn available(app: &App) -> bool {
+    let variable = env::var_os("RUBYLIGHT_GAMESCOPE");
+    installed(
+        find_program("gamescope"),
+        wants_system(variable.as_deref(), app),
+        || find_program("rubylight-gamescope"),
+    )
+}
+
+fn installed(
+    stock: Option<PathBuf>,
+    system: bool,
+    lookup: impl FnOnce() -> Option<PathBuf>,
+) -> bool {
+    stock.is_some() || !system && lookup().and_then(private).is_some()
+}
+
 pub(super) fn launch<T>(
     app: &App,
     rate: Rate,
@@ -448,6 +467,39 @@ fn a_cancelled_launch_is_not_tried_again() {
     );
     assert!(result.is_err());
     assert_eq!(calls, 1);
+}
+
+#[test]
+fn the_private_package_alone_is_enough_unless_the_systems_is_chosen() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let binary = fake_package(&root, READY);
+    let stock = || Some(root.join("gamescope"));
+    let package = || Some(binary.clone());
+    assert!(installed(None, false, package));
+    assert!(!installed(None, true, package));
+    assert!(!installed(None, false, || None));
+    assert!(installed(stock(), true, || None));
+    // What this promises, the start keeps.
+    let start = |system| {
+        select(
+            None,
+            system,
+            package,
+            Rate(60_000),
+            false,
+            None,
+            |_, layer, _| {
+                assert!(layer.is_some());
+                Ok(())
+            },
+        )
+    };
+    assert!(start(false).is_ok());
+    assert!(start(true).is_err());
+    // An incomplete package starts nothing.
+    std::fs::remove_file(binary.with_file_name("wsi.so")).unwrap();
+    assert!(!installed(None, false, package));
 }
 
 #[cfg(test)]

@@ -8,8 +8,9 @@ curl -fsSL https://rubylight.de/install.sh | sh
 
 It downloads the package for your distribution from the
 [newest release](https://github.com/RamazanKara/Rubylight/releases/latest), checks it, installs it with
-your package manager and opens the console in your browser. Set a password there and pair your
-device. From then on Rubylight starts with your desktop.
+your package manager and opens the console in your browser. The browser warns once, because the page
+comes from your own PC: choose **Advanced**, then continue to localhost. Set a password there and pair
+your device. From then on Rubylight starts with your desktop.
 
 The same command updates an installed copy. [Read the script](../packaging/linux/install.sh) first if you
 like: it is short.
@@ -20,6 +21,7 @@ like: it is short.
 | Fedora 40 or newer, Nobara, Bazzite, openSUSE Tumbleweed | `rubylight-<version>-linux-x86_64.rpm` |
 | Arch Linux, CachyOS, EndeavourOS, Manjaro | `rubylight-<version>-linux-x86_64.pkg.tar.zst` |
 | SteamOS 3.8 or newer | The same file, [in your home folder](#steamos) |
+| NixOS | [The flake](linux-nixos.md) |
 
 You need a 64-bit Intel or AMD processor and a desktop with PipeWire, which these distributions
 have. On Bazzite, Silverblue and other image-based systems, restart the PC after installation.
@@ -115,10 +117,12 @@ sudo modprobe -a uinput uhid && sudo udevadm control --reload && sudo udevadm tr
 
 ### If the first connection fails
 
-- **No console** — run `journalctl --user -u rubylight.service -b -n 30`. If another host
-  already uses the console port, `ss -ltnp 'sport = :47990'` identifies it. Stop that
-  host before running `rubylight-start`. If the user service manager is unavailable,
-  run `rubylight` in a terminal in your desktop session to see startup errors.
+- **No console** — run `journalctl --user -u rubylight.service -b -n 30`. If the user service manager
+  is unavailable, run `rubylight` in a terminal in your desktop session to see startup errors.
+- **The browser asks for a username and password in a window of its own** — that is another host on this
+  PC, such as Sunshine, which uses the same address. Open **Rubylight** from the applications menu
+  instead: beside another host, its first start takes ports of its own (from 48584) and opens the
+  right page. `ss -ltnp 'sport = :47990'` shows who has the usual port.
 - **The device cannot find the PC** — try its local address and check the console’s
   firewall warning. On a trusted network with the default ports, the streaming ports
   are TCP 47984, 47989 and 48010 and UDP 47998–48000. The admin console can stay local.
@@ -139,29 +143,58 @@ sudo modprobe -a uinput uhid && sudo udevadm control --reload && sudo udevadm tr
 ## Private games before sign-in
 
 With systemd 249 or newer, first sign in normally, set a console password, pair the
-device and try a [private Gamescope game](linux.md#gamescope). For the same Linux user,
-enable the optional target and let systemd start that user's services at boot. This affects
-all enabled user services and keeps them available after logout. Your home, graphics render
-node and PipeWire must already be accessible without unlocking a desktop. Check
-`ls -l /dev/dri/renderD*` and `id -nG` for that user. If the device requires the
-`render` group, ask the PC administrator for access before enabling this target.
+device and try a [private Gamescope game](linux.md#gamescope). Then turn on
+**Settings → This PC → Sleep and wake → Stream private games before anyone signs in** in the console.
+It enables `rubylight-boot.target` for your user and lingering, which starts all enabled services of
+your user with the PC and keeps them after logout. In a terminal that is:
 
 ```sh
 systemctl --user enable rubylight-boot.target
 loginctl enable-linger
 ```
 
+Your home, graphics render node and PipeWire must already be accessible without unlocking a
+desktop. Check `ls -l /dev/dri/renderD*` and `id -nG` for that user. If the device requires the
+`render` group, ask the PC administrator for access first.
+
 On the next boot the same host and pairings are available. Desktop and other ordinary
-launches ask you to sign in. Use keyboard and mouse input through Gamescope. Controllers
-and other virtual hardware still need the active local seat. Do not grant the service access
-to the whole input group. Signing in leaves the game running. When the game and its streams
+launches ask you to sign in. Signing in leaves the game running. When the game and its streams
 end, the host restarts to pick up that user's desktop. A standalone compositor needs to
 [import its display environment](linux.md#first-start) first.
 
-The target starts a fresh private host after logout and after manual service stops. To
-stop this behavior, run `systemctl --user disable --now rubylight-boot.target`. This leaves
-the current host running until you stop the service or log out. If you enabled lingering
-only for Rubylight and no other service needs it, also run `loginctl disable-linger`.
+Keyboard and mouse go through Gamescope and need nothing else. **Controllers** need one step from
+an administrator, because the system otherwise gives them only to whoever sits at the PC. The
+console shows it below the switch until it is done:
+
+```sh
+sudo usermod -aG rubylight-input "$USER"
+```
+
+Then restart the PC. **Do this only on a PC of your own, for a user you trust.** What this group gives:
+
+- The package creates `rubylight-input` empty, and Rubylight adds nobody. Until you do, nobody has any
+  access they didn't have before, and your system's own input devices and rules stay as they are.
+- A member may create virtual keyboards, mice and controllers through `/dev/uinput` and `/dev/uhid` at any
+  time. That counts for every program of that user, also over SSH.
+- Such a keyboard or mouse reaches **whoever sits at the PC**. A member's programs can type and click in
+  the session of somebody else who is signed in there, an administrator too, and on the sign-in screen.
+  On a PC that several people use, don't add anyone.
+- A member can use the controllers of streams before sign-in. Whoever signs in at the PC during such a game
+  doesn't get these.
+- The virtual controller that **Steam Input** makes for a game doesn't say whose game it is for. Once the group has
+  a member, its members and whoever is signed in at the PC can both use every one of them.
+- A member can't read the PC's real keyboards, mice and controllers. Don't add the user to the
+  `input` group, which can.
+
+A udev rule of your own or of another program that gives `/dev/uinput` or `/dev/uhid` to another group
+wins over this one. The console then says that Rubylight cannot open them.
+
+`sudo gpasswd -d "$USER" rubylight-input` and a restart take it back. Removing the package
+takes it back at once. The step needs the .deb, .rpm or Arch package.
+
+Turning the switch off, or `systemctl --user disable --now rubylight-boot.target`, leaves the current
+host running until you stop the service or log out. If no other service of yours needs lingering,
+also run `loginctl disable-linger`.
 
 ## Optional features
 

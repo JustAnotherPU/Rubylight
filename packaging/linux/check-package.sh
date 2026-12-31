@@ -50,6 +50,8 @@ if [[ ${RUBYLIGHT_NETWORK_SDKS:-0} == 1 ]]; then
 fi
 rubylight --version
 [[ -s /usr/lib/rubylight/package && -s /usr/share/polkit-1/actions/io.github.ramazankara.rubylight.policy ]]
+# The group for controllers before sign-in is there, and nobody is in it.
+[[ $(getent group rubylight-input) == rubylight-input:*:*: ]]
 # The root half of an update refuses anybody it isn't started for.
 useradd -m -U tester
 tester=(setpriv --reuid=tester --regid=tester --clear-groups env HOME=/home/tester)
@@ -67,6 +69,9 @@ done
 [[ $page == *'<html'* ]] || { tail -n 40 /tmp/host.log; echo "error: the console did not answer" >&2; exit 1; }
 kill %1
 wait %1 || true
+# Without the package, its group doesn't keep a device it had. A container has none of its own.
+[[ -e /dev/uinput ]] || install -m660 -g rubylight-input /dev/null /dev/uinput
 "${remove[@]}"
+[[ $(stat -c %G /dev/uinput) != rubylight-input ]]
 [[ ! -e /usr/lib/rubylight && ! -e /usr/bin/rubylight ]]
 echo "installed, started and removed on $(. /etc/os-release && echo "$PRETTY_NAME")"

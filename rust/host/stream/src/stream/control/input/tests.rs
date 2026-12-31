@@ -339,6 +339,32 @@ fn press(magic: u32, code: u8, len: u32) -> Vec<u8> {
     packet
 }
 
+/// "Microphone only" told the player to turn on Mouse and Controllers for a device that had both.
+#[test]
+fn a_sound_only_session_ignores_input_without_blaming_the_devices_permissions() {
+    let f = crate::state::test_support::Fixture::new();
+    let refused = |option: Option<&str>| {
+        let mut launch = f.launch(f.client(u32::MAX), Role::InputOnly);
+        launch.client.perm &= butterpollo_session::mic::ONLY_PERMISSION;
+        if let Some(option) = option {
+            launch.options.insert(option.into(), "1".into());
+        }
+        let session = Session::new(launch, Default::default());
+        let mut peer = peer_for(&f.host, &session);
+        let click = press(8, 1, 9);
+        let taken = queued(&f.host, &mut peer, &[&click, &held_button()]);
+        assert!(taken.is_empty(), "{taken:?}");
+        session.launch.warnings.snapshot().len()
+    };
+    assert_eq!(
+        refused(None),
+        2,
+        "a device without the permissions hears of it"
+    );
+    assert_eq!(refused(Some(butterpollo_session::mic::ONLY_OPTION)), 0);
+    assert_eq!(refused(Some("rlSpeakersOnly")), 0);
+}
+
 /// The owner moves in while a guest's press still waits: nothing may put that button down any
 /// more, since the guest's release is no longer let through. Keys are shared and stay.
 #[test]

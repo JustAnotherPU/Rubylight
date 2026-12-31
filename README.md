@@ -10,7 +10,7 @@
   Works with Moonlight. <strong>Coming from Sunshine, Apollo or Vibepollo?</strong> <a href="docs/getting-started.md#coming-from-another-host">Your devices stay paired.</a>
 </p>
 <p align="center">
-  <a href="https://github.com/RamazanKara/Rubylight/releases/latest"><img src="docs/media/readme/button-windows.svg" width="267" height="48" alt="Download for Windows"></a>
+  <a href="https://rubylight.de/pc/"><img src="docs/media/readme/button-windows.svg" width="267" height="48" alt="Download for Windows"></a>
   <a href="docs/macos.md#install-and-start"><img src="docs/media/readme/button-mac.svg" width="187" height="48" alt="Install on Mac"></a>
   <a href="docs/linux-install.md"><img src="docs/media/readme/button-linux.svg" width="197" height="48" alt="Install on Linux"></a><br>
   <a href="client/README.md#download"><img src="docs/media/readme/button-nightjar.svg" width="245" height="48" alt="Get the Nightjar app"></a>
@@ -70,7 +70,7 @@ A stream feels like sitting at the PC when each picture arrives soon, and when t
 Then the timing. Nightjar has three ways to make the picture move the way the game does:
 
 <p align="center">
-  <a href="docs/configuration.md#picture"><picture>
+  <a href="docs/settings.md#picture"><picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/phase-lock-dark.svg">
     <img src="docs/media/readme/phase-lock-light.svg" width="270" alt="Display phase lock: each picture arrives just before the screen refreshes."></picture></a>
   <a href="client/docs/real-vrr.md"><picture>
@@ -94,7 +94,7 @@ Then the timing. Nightjar has three ways to make the picture move the way the ga
 
 ## Get started in three steps
 
-1. **Install Rubylight on your gaming PC.** On Windows, [download the installer](https://github.com/RamazanKara/Rubylight/releases/latest) and run it. It sets up the service and the signed drivers for virtual displays and controllers. Already using Sunshine, Apollo or Vibepollo? Replace it and keep your settings and paired devices, or [install alongside it](docs/getting-started.md#coming-from-another-host). On Linux, one command [installs the package for your distribution](docs/linux-install.md) and opens the console:
+1. **Install Rubylight on your gaming PC.** On Windows, [download the installer](https://rubylight.de/pc/) and run it. It sets up the service and the signed drivers for virtual displays and controllers. Already using Sunshine, Apollo or Vibepollo? Replace it and keep your settings and paired devices, or [install alongside it](docs/getting-started.md#coming-from-another-host). On Linux, one command [installs the package for your distribution](docs/linux-install.md) and opens the console:
 
    ```sh
    curl -fsSL https://rubylight.de/install.sh | sh
@@ -106,13 +106,13 @@ Then the timing. Nightjar has three ways to make the picture move the way the ga
    brew install --cask ramazankara/tap/rubylight
    ```
 
-2. **Pair on your home network.** Open [https://localhost:47990](https://localhost:47990) on the PC and choose a password. Under **Devices**, select **Pair a device** and scan the QR code with [Nightjar](client/README.md#download). With Moonlight, enter the PIN it shows.
+2. **Pair on your home network.** The installer opens the console on the PC, at [https://localhost:47990](https://localhost:47990). Choose a password there, get [Nightjar](https://rubylight.de/nightjar/) on the device you want to play on, and scan the QR code the console shows. With Moonlight, enter the PIN it shows.
 3. **Start Desktop or a game.** Begin with 1080p60 without HDR to check picture, sound and controls, then go up. **Home** shows how the stream is doing.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/console-devices-dark.webp">
-    <img src="docs/media/readme/console-devices-light.webp" width="900" alt="The Devices page with Pair a device open: a sample QR code to scan with Nightjar, what the new device may do, and a button to use a PIN.">
+    <img src="docs/media/readme/console-devices-light.webp" width="900" alt="The Devices page with Pair a device open: where to get Nightjar, a sample QR code to scan with it, what the new device may do, and a button to use a PIN.">
   </picture>
 </p>
 
@@ -414,7 +414,7 @@ The same server also works with Nightjar on a computer ([setup](client/README.md
 | **Smooth motion** | Fixed Grid pacing and Display phase lock line the capture up with your screen. [Real VRR](client/docs/real-vrr.md) follows the game on screens with variable refresh, and [Frame Warp](docs/frame-warp.md) shows a turn of the camera on the next refresh. |
 | **Codecs and HDR** | AMD Radeon through AMF, NVIDIA through NVENC, Intel through Quick Sync, and VA-API on Linux: H.264, HEVC and AV1. HDR10, HDR10+, HLG and Dolby Vision. 4:4:4 color, and [PyroWave](client/docs/pyrowave-decode.md) up to 8 Gbps for fast home networks. |
 | **Sound** | Up to 7.1.4 Opus, lossless PCM, Dolby Digital and DD+. Sound of the game alone, separate sound per display, mixing for guests, and your device's microphone on the PC. |
-| **Controllers, mouse and keyboard** | The virtual controller can be an Xbox, DualSense ([haptics and speaker](docs/dualsense-haptics.md)), DualShock 4, Switch Pro, Switch 2 Pro or Steam Controller. Windows sees a [real mouse and keyboard](docs/virtual-mouse.md). [USB forwarding](docs/usb-forwarding.md) is optional. |
+| **Controllers, mouse and keyboard** | The virtual controller can be an Xbox, DualSense ([haptics and speaker](docs/dualsense-haptics.md)), DualShock 4, Switch Pro, Switch 2 Pro or Steam Controller. Windows sees a [real mouse and keyboard](docs/virtual-mouse.md). A wheel, joystick or drive plugged into your device [works on the PC too](docs/usb-forwarding.md). |
 | **Weak Wi-Fi and the internet** | Error correction repairs lost packets, the bitrate follows the connection, and a stream survives a change of network. Streams that leave your home network are encrypted when the device can do it, and [direct play over the internet](docs/internet-play.md) works without a VPN. |
 
 </details>
@@ -441,7 +441,7 @@ The [hardware matrix](docs/hardware-matrix.md) lists the codecs and features by 
 | The Linux host and SteamOS | [Install on Linux](docs/linux-install.md) · [Linux guide](docs/linux.md) |
 | Playing away from home | [Play over the internet](docs/internet-play.md) · [Private networks](docs/internet-play.md#private-networks) |
 | Co-op, guests, and browsers | [Co-op](docs/nucleus-coop.md) · [Guests in the browser](docs/browser-guests.md) · [Browser streaming](docs/webrtc.md) |
-| Displays, HDR, codecs, audio, controllers, per-game settings, and every configuration key | [Configuration](docs/configuration.md) |
+| Displays, HDR, codecs, audio, controllers, per-game settings, and every configuration key | [Configuration](docs/configuration.md) · [All settings](docs/settings.md) |
 | Pairing, picture, color, smoothness, and update problems | [Troubleshooting](docs/troubleshooting.md) |
 | Your own desktop for work, from another device | [Work](docs/workstation-mode.md) |
 | Remote AI control, guardrails, and standalone `rubylight-mcp` server | [MCP Computer Use](docs/mcp-computer-use.md) |

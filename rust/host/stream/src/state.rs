@@ -240,6 +240,7 @@ pub struct Host {
     pub file_transfers: crate::file_transfers::Transfers,
     /// The USB devices clients forward to this host.
     pub usb: crate::usb_forward::UsbForwarding,
+    pub usb_setup: crate::usb_setup::UsbSetup,
     /// Stream DVR's running replay buffer and the clips folder's disk lock.
     pub dvr: crate::dvr_store::DvrStore,
     /// The session state machine and its journal.
@@ -268,7 +269,7 @@ pub struct Host {
             Instant,
         )>,
     >,
-    /// What still plays on an idle `app_audio` route after a disconnect from Desktop.
+    /// Who uses the PC, and what still plays, on an idle `app_audio` route after a disconnect.
     pub(crate) desktop_sound: Mutex<desktop_sound::DesktopSound>,
     /// Until when a device that was told to try its launch again in a few seconds may do so
     /// ([`crate::nvhttp::still_closing`]).
@@ -285,6 +286,7 @@ pub struct Host {
     pub monitors: Mutex<BTreeMap<String, Arc<butterpollo_win_display::display::Retained>>>,
     /// The remote monitors still being made, outside the `monitors` lock.
     pub monitors_creating: crate::remote_display::Creating,
+    pub(crate) monitors_ending: crate::remote_display::Ending,
     pub updates: Mutex<Value>,
     pub metadata: Mutex<Option<(Instant, Value)>>,
     pub serverinfo_cache: Mutex<crate::nvhttp::ServerInfoCache>,

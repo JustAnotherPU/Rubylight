@@ -2,6 +2,7 @@
 //! launch ends its display, game and launchers together, even across a disconnect.
 mod compositor;
 
+pub use compositor::available as gamescope_available;
 use compositor::launch;
 pub(super) use compositor::private_environment;
 

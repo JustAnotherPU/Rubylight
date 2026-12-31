@@ -381,9 +381,9 @@ fn default_gateways() -> Result<Vec<IpAddr>> {
 fn default_gateways() -> Result<Vec<IpAddr>> {
     Ok(vec![TEST_GATEWAY.parse()?])
 }
-/// The router of the test fixtures' 192.168.4.0/24, rather than this PC's.
+/// The router of the test fixtures' 192.168.6.0/24, rather than this PC's.
 #[cfg(any(test, feature = "test-support"))]
-pub const TEST_GATEWAY: &str = "192.168.4.1";
+pub const TEST_GATEWAY: &str = "192.168.6.1";
 #[cfg(test)]
 thread_local! {
     /// How often this thread read the gateways.

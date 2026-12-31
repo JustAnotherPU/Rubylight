@@ -10,7 +10,10 @@
 
 use std::sync::Arc;
 
-use rubylight_vdisplay_proto::{edid, modes::flatten};
+use rubylight_vdisplay_proto::{
+    edid,
+    modes::{described_modes, flatten},
+};
 use wdk_sys::iddcx;
 use wdk_sys::{NTSTATUS, WDFDEVICE, WDFOBJECT, WDFREQUEST};
 
@@ -138,10 +141,11 @@ unsafe fn fill_monitor_modes<M>(
     let Ok(id) = edid::get_serial(edid) else {
         return STATUS_INVALID_PARAMETER;
     };
-    let Some(modes) = crate::registry::find(|m| m.id == id).map(|m| m.modes()) else {
+    let Some(modes) =
+        crate::registry::find(|m| m.id == id).map(|m| described_modes(m.listed_modes()))
+    else {
         return STATUS_NOT_FOUND;
     };
-    let modes = rubylight_vdisplay_proto::modes::with_game_sizes(modes);
     let count = flatten(&modes).count() as u32;
     out_args.MonitorModeBufferOutputCount = count;
     if in_count < count {
@@ -240,11 +244,11 @@ unsafe fn fill_target_modes<M>(
     out_args: &mut iddcx::IDARG_OUT_QUERYTARGETMODES,
     make: impl Fn(u32, u32, u32) -> M,
 ) -> NTSTATUS {
-    let Some(modes) = crate::registry::find(|m| m.object() == Some(monitor)).map(|m| m.modes())
+    let Some(modes) =
+        crate::registry::find(|m| m.object() == Some(monitor)).map(|m| m.listed_modes())
     else {
         return STATUS_NOT_FOUND;
     };
-    let modes = rubylight_vdisplay_proto::modes::with_game_sizes(modes);
     let count = flatten(&modes).count() as u32;
     out_args.TargetModeBufferOutputCount = count;
     if in_count < count {

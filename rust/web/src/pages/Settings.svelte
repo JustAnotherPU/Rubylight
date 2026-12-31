@@ -676,7 +676,7 @@
     <GameSourcesPanel id={anchor} title={name} />
   {:else if active.id === 'pc' && item.name === 'Updates'}
     <!-- The update settings above the release status they act on. -->
-    <UpdatesPanel id={anchor} title={name}>
+    <UpdatesPanel id={anchor} title={name} betas={stored?.notify_pre_releases}>
       {#snippet settings()}{@render rows(item)}{/snippet}
     </UpdatesPanel>
   {:else if active.id === 'pc' && item.name === 'Sleep and wake'}

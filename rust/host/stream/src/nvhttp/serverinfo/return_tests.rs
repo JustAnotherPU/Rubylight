@@ -179,6 +179,29 @@ async fn a_press_without_a_stream_gives_every_device_its_way_back() {
     assert!(!reads_the_game(&f, &tv).await, "the game moved on");
 }
 
+/// The phone plays again after a failed press and its connection drops just as the late stream
+/// comes: it still finds its way back, like a previous owner in the same place.
+#[tokio::test]
+async fn a_late_stream_leaves_a_device_that_played_again_its_way_back() {
+    let f = game_of("tv");
+    let [tv, phone, tablet] = ["tv", "phone", "tablet"].map(|uuid| device(&f, uuid));
+    let on_the_tv = streams(&f, &tv);
+    let on_the_phone = streams(&f, &phone);
+    f.host.continue_here(&tablet).unwrap();
+    leaves(&f, &on_the_tv);
+    leaves(&f, &on_the_phone);
+    f.host.launch_failed(&tablet.uuid);
+
+    f.host.moves.forget(&phone.uuid);
+    let on_the_phone = streams(&f, &phone);
+    leaves(&f, &on_the_phone);
+    let _on_the_tablet = streams(&f, &tablet);
+    f.host.settle_move();
+    assert!(reads_the_game(&f, &tablet).await);
+    assert!(reads_the_game(&f, &phone).await, "it played since");
+    assert!(!reads_the_game(&f, &tv).await, "the game moved on");
+}
+
 #[tokio::test]
 async fn a_press_by_the_device_that_plays_alone_ends_the_others_way_back() {
     let f = game_of("tv");

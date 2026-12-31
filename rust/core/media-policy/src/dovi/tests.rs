@@ -602,6 +602,7 @@ fn bright_pan_keeps_the_rpu_steady_then_cuts_and_fades() {
     let mut dynamic = Dynamic::new(Codec::Hevc);
     let mut writer = Writer::new(1000);
     writer.set_metadata(hdr10());
+    let start = std::time::Instant::now();
     let mut levels = Vec::new();
     let mut cuts = Vec::new();
     for picture in 0..96 {
@@ -622,7 +623,8 @@ fn bright_pan_keeps_the_rpu_steady_then_cuts_and_fades() {
         let hi = bins.iter().rposition(|&n| n > 0).unwrap();
         let centre = |i: usize| (i as f32 + 0.5) / 1024.;
         let raw = FrameStats::from_histogram(&bins, centre(lo), centre(hi)).unwrap();
-        let sample = dynamic.sample(&raw).unwrap();
+        let at = start + std::time::Duration::from_micros(u64::from(picture) * 8_333);
+        let sample = dynamic.sample_at(&raw, at).unwrap();
         let vivid = Vivid::from_stats(&sample.stats).unwrap();
         writer.sample(&sample);
         let frame = writer.frame(false);
@@ -638,14 +640,15 @@ fn bright_pan_keeps_the_rpu_steady_then_cuts_and_fades() {
         }
         levels.push(l1);
     }
-    let peak_step = levels[..64]
+    // The first glint may lift the peak by half a histogram bin, then it stays there.
+    let steps: Vec<u16> = levels[..64]
         .windows(2)
         .map(|w| w[0].max_pq.abs_diff(w[1].max_pq))
-        .max()
-        .unwrap();
+        .filter(|&step| step > 0)
+        .collect();
     assert!(
-        peak_step <= 1,
-        "peak step {peak_step} PQ12, refreshes {cuts:?}"
+        steps.len() <= 1 && steps.iter().all(|&step| step <= 2),
+        "peak steps {steps:?} PQ12, refreshes {cuts:?}"
     );
     assert!(
         levels[..64]

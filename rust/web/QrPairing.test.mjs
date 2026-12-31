@@ -5,9 +5,9 @@ import { createTestServer } from './test-server.mjs';
 
 const source = (path) => readFileSync(new URL(`./src/${path}`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
 
-test('Open in Nightjar is the same link as Copy pairing link, beside it', () => {
+test('Open in Nightjar is the same link as Copy pairing link, beside it, on a device that could play', () => {
   const qr = source('components/devices/QrPairing.svelte');
-  assert.match(qr, /<CopyButton value=\{code\.uri\} label="Copy pairing link" what="the pairing link" showLabel \/> <Button size="sm" href=\{code\.uri\}>Open in Nightjar<\/Button>/);
+  assert.match(qr, /<CopyButton value=\{code\.uri\} label="Copy pairing link" what="the pairing link" showLabel \/> (?:<!--.*?--> )?\{#if !loopback\(location\.hostname\)\}<Button size="sm" href=\{code\.uri\}>Open in Nightjar<\/Button>\{\/if\}/);
 });
 
 test('the console router leaves a link to another origin to the browser', () => {
@@ -172,4 +172,41 @@ test('a superseded failure stays hidden while the final access choice loads', as
   calls[1].resolve(result('current'));
   await pending;
   assert.equal(request.code.uri, 'rubylight://pair?current-primary');
+});
+
+/** What a scanner reads in a version 3 code of error correction M: one block, so its data come first. */
+function scan(rows) {
+  const size = rows.length;
+  const dark = (x, y) => (rows[y] >> (size - 1 - x)) & 1;
+  const mask = ((dark(2, 8) << 2) | (dark(3, 8) << 1) | dark(4, 8)) ^ 5;
+  const flip = [
+    (x, y) => (x + y) % 2, (x, y) => y % 2, (x) => x % 3, (x, y) => (x + y) % 3, (x, y) => ((y >> 1) + Math.floor(x / 3)) % 2,
+    (x, y) => ((x * y) % 2) + ((x * y) % 3), (x, y) => (((x * y) % 2) + ((x * y) % 3)) % 2, (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2,
+  ][mask];
+  const fixed = (x, y) => x === 6 || y === 6 || (x < 9 && (y < 9 || y >= size - 8)) || (x >= size - 8 && y < 9) ||
+    (x >= size - 9 && x < size - 4 && y >= size - 9 && y < size - 4);
+  let bits = '';
+  for (let right = size - 1, up = true; right > 0; right -= 2, up = !up) {
+    if (right === 6) right = 5;
+    for (let i = 0; i < size; i++) {
+      const y = up ? size - 1 - i : i;
+      for (const x of [right, right - 1]) if (!fixed(x, y)) bits += dark(x, y) ^ Number(flip(x, y) === 0);
+    }
+  }
+  const length = parseInt(bits.slice(4, 12), 2);
+  return Array.from({ length }, (_, i) => String.fromCharCode(parseInt(bits.slice(12 + i * 8, 20 + i * 8), 2))).join('');
+}
+
+test('the pairing panel first says where the app is, and its code for a camera says the same page', async () => {
+  const { APP_PAGE, APP_ROWS } = await server.ssrLoadModule('/src/components/devices/app-qr.ts');
+  assert.equal(APP_PAGE, 'rubylight.de/nightjar');
+  assert.equal(scan(APP_ROWS), `https://${APP_PAGE}`);
+  const panel = source('components/devices/PairPanel.svelte');
+  const app = panel.indexOf('Get Nightjar on the device you want to play on:');
+  assert.ok(app > 0 && app < panel.indexOf('<PairingCinema'), 'the app comes before the code it scans');
+  // The pairing code stays what shows first: who has the app needs no click more.
+  assert.match(panel, /method \?\? \(qrOff \? 'pin' : 'qr'\)/);
+  assert.match(panel, /selected === 'app'\} <section class="way qr-way"/);
+  // Nothing about getting an app stands beside a waiting PIN or a device that has just paired.
+  assert.match(panel, /guided = \$derived\(!welcome && !asking && !pairingOff\)/);
 });

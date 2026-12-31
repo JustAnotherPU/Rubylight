@@ -547,7 +547,7 @@ fn apply_settings_gives_the_script_the_exact_plan() {
 fn the_revision_rises_only_when_the_readiness_changes() {
     let f = Fixture::new();
     let fake = Fake::new().on(&f.host);
-    let local = Some("192.168.4.20".parse().unwrap());
+    let local = Some("192.168.6.20".parse().unwrap());
     let first = readiness(&f.host, false, local).unwrap();
     assert_eq!(first.revision, 1);
     assert_eq!(readiness(&f.host, false, None).unwrap().revision, 1);
@@ -590,7 +590,7 @@ fn a_console_on_this_pc_judges_the_default_route_adapter() {
         let targets = wake.targets.iter().filter(|target| target.route);
         targets.map(|target| target.mac.clone()).collect()
     };
-    const WIRED_MAC: &str = "02:7C:16:B4:13:4F";
+    const WIRED_MAC: &str = "02:3C:5A:B7:2D:6E";
     // https://localhost: the Ethernet adapter carries the default route.
     for local in ["127.0.0.1", "::1", "::ffff:127.0.0.1"] {
         let wake = console(local);
@@ -600,8 +600,8 @@ fn a_console_on_this_pc_judges_the_default_route_adapter() {
     }
     // A request from the network is judged by its own address, not the route.
     *locked(&fake.route) = Ok(None);
-    assert_eq!(routed(&console("192.168.4.20")), [WIRED_MAC]);
-    assert_eq!(missing("192.168.4.20"), Value::Null);
+    assert_eq!(routed(&console("192.168.6.20")), [WIRED_MAC]);
+    assert_eq!(missing("192.168.6.20"), Value::Null);
     // A virtual adapter (a VPN) carries it: the physical one under it.
     *locked(&fake.route) = Ok(Some([172, 30, 112, 1].into()));
     let wake = console("127.0.0.1");

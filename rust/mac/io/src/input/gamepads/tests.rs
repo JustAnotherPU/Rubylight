@@ -144,6 +144,32 @@ fn a_pad_attaches_aside_and_then_takes_the_newest_state() {
     assert_eq!(b.attempts.load(Ordering::Acquire), 1);
 }
 
+/// A client tells the battery level once, right after the arrival, and again when it changes.
+#[test]
+fn a_battery_level_waits_for_its_pad_and_leaves_with_the_controller() {
+    let battery = |percent| Event::Battery {
+        id: 0,
+        state: 1,
+        percent,
+    };
+    let mut b = bench();
+    b.pads.apply(&arrival(0, 0)).unwrap();
+    b.asked.recv_timeout(WAIT).unwrap();
+    b.pads.apply(&battery(60)).unwrap();
+    b.pads.apply(&battery(40)).unwrap();
+    let seen = Arc::new(Seen::default());
+    b.finish(Ok(seen.clone()));
+    assert_eq!(*seen.events.lock().unwrap(), [battery(40)]);
+    // The next controller there is another one, also if a level comes in between.
+    b.pads.apply(&state(1, 0, 0)).unwrap();
+    b.pads.apply(&battery(30)).unwrap();
+    b.pads.apply(&arrival(0, 0)).unwrap();
+    b.asked.recv_timeout(WAIT).unwrap();
+    let next = Arc::new(Seen::default());
+    b.finish(Ok(next.clone()));
+    assert!(next.events.lock().unwrap().is_empty());
+}
+
 #[test]
 fn two_controllers_keep_their_own_pads_and_feedback() {
     let mut b = bench();
@@ -295,7 +321,39 @@ fn the_guide_hotkey_and_release_reach_the_pad() {
     b.pads.set_guide_override(false).unwrap();
     assert_eq!(last(), state(0, 1, 0x1000));
     b.pads.release_all().unwrap();
-    assert_eq!(last(), neutral(0, 0));
+    assert!(seen.events.lock().unwrap().contains(&neutral(0, 0)));
+}
+
+/// The pad repeats its last turn and its fingers in every report until it hears otherwise.
+#[test]
+fn letting_go_of_everything_stops_the_turn_and_lifts_the_fingers() {
+    let mut b = bench();
+    b.pads.apply(&arrival(0, 0x32)).unwrap();
+    b.asked.recv_timeout(WAIT).unwrap();
+    let seen = Arc::new(Seen::default());
+    b.finish(Ok(seen.clone()));
+    let turn = |xyz| Event::Motion {
+        id: 0,
+        kind: 2,
+        xyz,
+    };
+    let finger = |event, x| Event::ControllerTouch {
+        id: 0,
+        event,
+        touchpad: 0,
+        pointer: 0,
+        x,
+        y: 0.0,
+        pressure: 0.0,
+    };
+    b.pads.apply(&turn([0.0, 90.0, 0.0])).unwrap();
+    b.pads.apply(&finger(1, 0.5)).unwrap();
+    seen.events.lock().unwrap().clear();
+    b.pads.release_all().unwrap();
+    assert_eq!(
+        *seen.events.lock().unwrap(),
+        [neutral(0, 0), turn([0.0; 3]), finger(7, 0.0)]
+    );
 }
 
 #[test]

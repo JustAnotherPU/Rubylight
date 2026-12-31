@@ -12,12 +12,14 @@ mod haptics;
 mod input;
 mod input_repeat;
 mod isolated;
+mod joined_pads;
 mod launch_curtain;
 mod monitor_switch;
 mod peer;
 mod ps_speaker;
 mod qos;
 mod quick_suspend;
+mod running_game;
 mod socket;
 
 pub use haptics::{RUMBLE_DATA, RUMBLE_TRIGGER_DATA, feedback_packets};

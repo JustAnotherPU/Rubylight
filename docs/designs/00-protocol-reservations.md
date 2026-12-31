@@ -147,8 +147,9 @@ Add `pub const RUBYLIGHT_71_CONTROL_IDS: RangeInclusive<u16> = 0x5550..=0x555F;`
 | `0x5555` | `copilot::COPILOT_MESSAGE_TYPE` | W3 co-pilot | Bidirectional | Reliable | Join, leave and state of a co-pilot: a second device's controller merged into an existing player slot. |
 | `0x5556` | `access::ACCESS_UPDATE_MESSAGE_TYPE` | W5 expiring access | Host → Client | Reliable | `{remaining_s: u32 (0 = permanent), grants: u32, warning: u8 (none, five_minutes, one_minute, ended)}`. |
 | `0x5557` | `glass_clock::GLASS_CLOCK_MESSAGE_TYPE` | W4 glass clock | Client → Host | Unreliable, 1 Hz | Client on-glass present samples (p50/p95 decode-to-glass, unshown count, estimate flag) so host statistics show the whole path. |
-| `0x5558`, `0x555A..=0x555D` | *(Held for designs in work)* | Headroom | — | — | Keep unused in the range test until their designs land. |
+| `0x5558`, `0x555A..=0x555C` | *(Held for designs in work)* | Headroom | — | — | Keep unused in the range test until their designs land. |
 | `0x5559` *(in code)* | `motion_cover::MOTION_COVER_MESSAGE_TYPE` | Motion cover | Bidirectional | Request reliable, moves unreliable | One camera move (a homography, 16 bytes) per picture, the last six with every frame, so a client that lost pictures keeps the last whole one moving. |
+| `0x555D` *(in code)* | `running_game::RUNNING_GAME_MESSAGE_TYPE` | [Running game](../control-messages.md#0x555d-running-game-5-bytes) | Host → Client | Reliable, ordered | The Steam store number of the game that runs, 0 for none. |
 | `0x555E` | `screen_change::SCREEN_CHANGE_MESSAGE_TYPE` | [37 · Fold display](37-fold-display.md) | Bidirectional | Reliable, ordered | Select a predeclared panel, cancel or return the result. Desktop only. No change to `0x5532`. |
 | `0x555F` | `guests_changed::GUESTS_CHANGED_MESSAGE_TYPE` | [Guest changes](../control-messages.md#0x555f-guests-changed-1-byte) | Host to client | Reliable, ordered | Refresh the guest list. No guest data. |
 
@@ -188,6 +189,8 @@ All fields are filled from `rust/core/media-policy/src/extensions.rs` (`Offered`
 | [Guest changes](../multiclient.md) · `Feature::GuestsChanged` / `GUESTS_CHANGED` | `GuestsChangedVersion` | `1` | Add `0x555F` to `a=x-rl-control` only for an accepted stream | Launch or resume with `rlGuestsChanged=1`. No ANNOUNCE change. |
 
 The private display driver also has `CAP_COPY_PRIORITY = 1 << 8` and the add flag `ADD_FLAG_COPY_PRIORITY = 1 << 2`: the host sends the flag only to a driver with the capability, which a driver that won't raise the priority leaves out, and both protocol versions stay unchanged.
+
+The private display driver also has `CAP_OWN_SIZES = 1 << 11` and `IOCTL_ADD_SIZES = ctl_code(0xB11)` for the player's own display sizes (`virtual_display_sizes`): the paired ADD, a count and room for eight sizes, 156 bytes. Only a host that sees the capability sends it. The ADD layouts and both protocol versions stay unchanged.
 
 Design 37 also reserves private display driver `CAP_ADD_PAIR = 1 << 7` and `IOCTL_ADD_PAIR = ctl_code(0xB0F)` for one alternate size at monitor arrival. Keep the existing ADD layout and both protocol versions unchanged. No input magic, native API feature or route.
 
