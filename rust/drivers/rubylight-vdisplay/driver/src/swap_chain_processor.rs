@@ -254,6 +254,8 @@ impl SwapChainProcessor {
             return;
         };
         let worker_id = worker_guard.worker_id;
+        // For the last picture: an ordinary wait ends with a 15.6 ms tick, up to that much too late.
+        let last_timer = OwnedHandle::high_res_timer();
         let mut rings = RingState12::default();
         let mut pacer = BurstPacer::default();
         let mut logged_frame = false;
@@ -325,20 +327,27 @@ impl SwapChainProcessor {
                 if rings.retry(&owner, device, d3d12, &mut copier) {
                     break;
                 }
-                let wait_ms = rings.wait_ms();
+                let mut wait_ms = rings.wait_ms();
+                let last_due = rings.direct_cadence.last_due_in(Instant::now());
+                let armed = last_due.and_then(|left| last_timer.as_ref().filter(|t| t.arm(left)));
+                if let Some(left) = last_due
+                    && armed.is_none()
+                {
+                    let left = u32::try_from(left.as_micros().div_ceil(1000)).unwrap_or(wait_ms);
+                    wait_ms = wait_ms.min(left.max(1));
+                }
                 drop(owner);
                 let surface = WHANDLE(available_buffer_event.cast());
-                // SAFETY: `surface` is live for this assignment; `w` outlives this thread.
-                let waited = unsafe {
-                    match wake {
-                        Some(w) => WaitForMultipleObjects(&[w, surface], false, wait_ms),
-                        None => WaitForSingleObject(surface, wait_ms),
-                    }
-                };
-                if waited == WAIT_OBJECT_0
-                    || waited == WAIT_TIMEOUT
-                    || waited.0 == WAIT_OBJECT_0.0 + 1
-                {
+                let timer = armed.map(OwnedHandle::as_raw);
+                let mut events = [surface; 3];
+                let mut count = 0;
+                for event in [wake, Some(surface), timer].into_iter().flatten() {
+                    events[count] = event;
+                    count += 1;
+                }
+                // SAFETY: `surface` is live for this assignment; `wake` and the timer outlive the wait.
+                let waited = unsafe { WaitForMultipleObjects(&events[..count], false, wait_ms) };
+                if waited == WAIT_TIMEOUT || (waited.0 - WAIT_OBJECT_0.0) < count as u32 {
                     continue;
                 }
                 dbglog!(
@@ -938,6 +947,7 @@ impl RingState12 {
         };
         self.open = None;
         self.handles = None;
+        self.direct_cadence.reset();
         self.retained.texture = None;
         if copier.compiling() || (!drained && !device.is_hardware_removed()) {
             crate::copier::defer_drop(copier, Arc::clone(device), d3d12.clone());
@@ -1096,7 +1106,6 @@ impl RingState12 {
             Pushed::Published => {
                 monitor.stats.pushed.fetch_add(1, Ordering::AcqRel);
                 self.retained.last_published = Some(now);
-                false
             }
             // No room for it: keep a copy, which is tried again like any other.
             Pushed::Dropped | Pushed::Mismatch => {
@@ -1104,14 +1113,23 @@ impl RingState12 {
                 self.retained.direct_eligible = true;
                 self.retained
                     .keep(d3d12, copier, &surface, &desc, frame, now);
-                false
             }
-            Pushed::DeviceLost => true,
+            Pushed::DeviceLost => return true,
         }
+        // Windows was told already that every read of this picture is on the queue, so it waits for
+        // none of these before it draws there again. The desktop stands still: wait for them here.
+        if copier.drain_gpu(d3d12) {
+            return false;
+        }
+        self.drain_failed = true;
+        if !device.is_hardware_removed() {
+            device.retire();
+        }
+        true
     }
 
     fn wait_ms(&self) -> u32 {
-        let mut wait = if self.retained.gate.is_waiting() {
+        if self.retained.gate.is_waiting() {
             self.retained.gate.wait_ms(Instant::now(), IDLE_WAIT_MS)
         } else if self
             .open
@@ -1121,11 +1139,7 @@ impl RingState12 {
             self.retained.pending.wait_ms()
         } else {
             IDLE_WAIT_MS
-        };
-        if self.handles.as_ref().is_some_and(|h| h.is_direct()) {
-            wait = wait.min(self.direct_cadence.wait_ms(Instant::now(), wait));
         }
-        wait
     }
 
     #[allow(clippy::too_many_arguments)]

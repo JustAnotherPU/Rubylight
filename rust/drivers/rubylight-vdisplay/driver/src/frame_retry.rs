@@ -123,6 +123,14 @@ pub fn direct_stream_period(stream_rate_mhz: u32) -> Option<Duration> {
     ))
 }
 
+/// How long after a skipped picture none has to follow before motion counts as stopped. A display
+/// shows a game's pictures at its own refreshes: at 180 fps on 240 Hz the one after a skipped picture
+/// comes a whole period of a 120 fps stream later, give or take what Windows takes to hand it over.
+/// Without room for that, nearly every skipped picture would be converted after all.
+fn last_picture_wait(period: Duration) -> Duration {
+    period + (period / 4).max(Duration::from_millis(2))
+}
+
 /// Stream-rate cadence gate for direct-conversion rings on virtual displays running faster
 /// than the stream (e.g. `virtual_display_refresh = legacy` at 2× stream rate, 4×, 480 Hz,
 /// or 1000 Hz VRR).
@@ -134,8 +142,9 @@ pub fn direct_stream_period(stream_rate_mhz: u32) -> Option<Duration> {
 /// convert at the full stream rate without stuttering.
 ///
 /// The picture passed over last (`P`, the swap chain's own surface) stays with the driver until
-/// Windows hands over a newer one, so it is only remembered ([`Self::hold`]). If none comes for one
-/// stream period, motion stopped on it, and the driver converts it then ([`Self::take_last`]). While
+/// Windows hands over a newer one, so it is only remembered ([`Self::hold`]). If none comes for
+/// longer than a running game leaves between two ([`last_picture_wait`]), motion stopped on it, and
+/// the driver converts it then ([`Self::take_last`]). While
 /// pictures keep coming that costs nothing, and nobody has to ask Windows to draw anything again.
 #[derive(Debug)]
 pub struct DirectCadence<P> {
@@ -195,11 +204,10 @@ impl<P> DirectCadence<P> {
         false
     }
 
-    /// Remember the picture skipped at `now`. Only pictures less than a stream period apart are
-    /// skipped, so a whole period without a newer one means that motion stopped, and not that the
-    /// next picture of a running game is on its way.
+    /// Remember the picture skipped at `now`, in case that it is the last one.
     pub fn hold(&mut self, now: Instant, stream_rate_mhz: u32, picture: P) {
-        self.held = direct_stream_period(stream_rate_mhz).map(|period| (now + period, picture));
+        self.held = direct_stream_period(stream_rate_mhz)
+            .map(|period| (now + last_picture_wait(period), picture));
     }
 
     /// A conversion attempt did not publish (e.g. ring busy): allow the next frame at once.
@@ -214,15 +222,10 @@ impl<P> DirectCadence<P> {
             .map(|(_, picture)| picture)
     }
 
-    /// Shorten the idle wait while a skipped picture may turn out to be the last one.
-    pub fn wait_ms(&self, now: Instant, idle: u32) -> u32 {
-        self.held.as_ref().map_or(idle, |(due, _)| {
-            let left = due
-                .saturating_duration_since(now)
-                .as_micros()
-                .div_ceil(1000);
-            u32::try_from(left).unwrap_or(idle).clamp(1, idle.max(1))
-        })
+    /// When [`Self::take_last`] has something to give, from `now`; None while no picture is held.
+    pub fn last_due_in(&self, now: Instant) -> Option<Duration> {
+        let (due, _) = self.held.as_ref()?;
+        Some(due.saturating_duration_since(now))
     }
 }
 
@@ -938,13 +941,38 @@ mod tests {
     }
 
     #[test]
+    fn a_game_between_the_rates_of_stream_and_display_keeps_its_skipped_pictures_skipped() {
+        // A display shows such a game's pictures at its own refreshes, one or two of them apart. The
+        // picture after a skipped one can then come a whole stream period later, or a little after.
+        for (display_hz, game_fps, rate_mhz) in [
+            (240u64, 180u64, 120_000),
+            (240, 200, 120_000),
+            (120, 90, 60_000),
+            (120, 100, 60_000),
+        ] {
+            let shown = |n: u64| (n * display_hz).div_ceil(game_fps) * 1_000_000 / display_hz;
+            let came = |n: u64| 10_000 + shown(n) + (n * 7919) % 600 - 300;
+            let gaps = (1..=600).map(|n| came(n) - came(n - 1));
+            let converted = play(rate_mhz, gaps);
+            let stopped = converted.iter().filter(|(.., last)| *last).count();
+            let case = (game_fps, display_hz, rate_mhz);
+            assert!(stopped <= 1, "{case:?}: {stopped} taken for the last");
+            // The stream's share of the game's pictures, and one in ten more at the most.
+            let share = 600 * u64::from(rate_mhz) / 1_000 / game_fps;
+            let count = converted.len() as u64;
+            assert!(count <= share + share / 10, "{case:?}: {count} converted");
+            assert_eq!(converted.last().unwrap().0, 599, "{case:?}");
+        }
+    }
+
+    #[test]
     fn the_last_picture_arrives_once_wherever_motion_stops() {
         for stop in 3..40 {
             let converted = play(120_000, (0..stop).map(|_| 4_167));
             let (number, at, last) = *converted.last().unwrap();
             assert_eq!(number, stop - 1, "stopped after {stop} pictures");
-            // At most one stream period (and the test's own step) after Windows handed it over.
-            assert!(at <= stop as u64 * 4_167 + 8_333 + 100);
+            // A stream period and its headroom (and the test's own step) after Windows gave it.
+            assert!(at <= stop as u64 * 4_167 + 8_333 + 2_084 + 100);
             assert_eq!(converted.iter().filter(|(n, ..)| *n == number).count(), 1);
             assert_eq!(
                 converted.iter().filter(|(.., last)| *last).count(),
@@ -964,14 +992,15 @@ mod tests {
         assert!(!cadence.on_acquire(at(16_667), 60_000, false));
         cadence.hold(at(16_667), 60_000, surface.clone());
         assert_eq!(std::rc::Rc::strong_count(&surface), 2);
-        // The worker wakes when a whole stream period passed without a newer one.
-        assert_eq!(cadence.wait_ms(at(17_000), 125), 17);
-        assert!(cadence.take_last(at(33_000)).is_none());
+        // The worker wakes a quarter of a stream period after a whole one without a newer picture.
+        let left = cadence.last_due_in(at(17_000)).unwrap();
+        assert!(left.abs_diff(Duration::from_micros(20_500)) < Duration::from_micros(2));
+        assert!(cadence.take_last(at(37_000)).is_none());
         // A picture that can't be converted lets go of it as well.
         cadence.acquired();
         assert_eq!(std::rc::Rc::strong_count(&surface), 1);
         assert!(cadence.take_last(at(90_000)).is_none());
-        assert_eq!(cadence.wait_ms(at(90_000), 125), 125);
+        assert!(cadence.last_due_in(at(90_000)).is_none());
         // So does a ring that closes.
         cadence.hold(at(90_000), 60_000, surface.clone());
         cadence.reset();
