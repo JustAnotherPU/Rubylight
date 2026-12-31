@@ -144,6 +144,32 @@ fn a_pad_attaches_aside_and_then_takes_the_newest_state() {
     assert_eq!(b.attempts.load(Ordering::Acquire), 1);
 }
 
+/// A client tells the battery level once, right after the arrival, and again when it changes.
+#[test]
+fn a_battery_level_waits_for_its_pad_and_leaves_with_the_controller() {
+    let battery = |percent| Event::Battery {
+        id: 0,
+        state: 1,
+        percent,
+    };
+    let mut b = bench();
+    b.pads.apply(&arrival(0, 0)).unwrap();
+    b.asked.recv_timeout(WAIT).unwrap();
+    b.pads.apply(&battery(60)).unwrap();
+    b.pads.apply(&battery(40)).unwrap();
+    let seen = Arc::new(Seen::default());
+    b.finish(Ok(seen.clone()));
+    assert_eq!(*seen.events.lock().unwrap(), [battery(40)]);
+    // The next controller there is another one, also if a level comes in between.
+    b.pads.apply(&state(1, 0, 0)).unwrap();
+    b.pads.apply(&battery(30)).unwrap();
+    b.pads.apply(&arrival(0, 0)).unwrap();
+    b.asked.recv_timeout(WAIT).unwrap();
+    let next = Arc::new(Seen::default());
+    b.finish(Ok(next.clone()));
+    assert!(next.events.lock().unwrap().is_empty());
+}
+
 #[test]
 fn two_controllers_keep_their_own_pads_and_feedback() {
     let mut b = bench();
