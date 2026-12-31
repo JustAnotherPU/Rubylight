@@ -553,6 +553,14 @@ fn guest_rights_follow_the_grant_and_never_add_input_or_pc_controls() {
         let f = Fixture::new();
         let (id, s) = guest_session(&f, "friend", permission);
         let mut device = s.launch.client.clone();
+        assert!(
+            !f.host.device_guests.usb_allowed(&s),
+            "no yes from the owner"
+        );
+        let mut unanswered = device.clone();
+        f.host.device_guests.restrict_guest(&mut unanswered, id);
+        unanswered.perm = u32::MAX;
+        assert!(!unanswered.allows_usb(), "a guest follows nothing");
         device.extra.insert("allow_usb".into(), true.into());
         device.extra.insert("host_control".into(), true.into());
         f.host.device_guests.restrict_guest(&mut device, id);

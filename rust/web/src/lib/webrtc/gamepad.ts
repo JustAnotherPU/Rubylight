@@ -70,11 +70,16 @@ const actuator = (controllerId: number): Actuator =>
 /** How long one effect plays, and how soon it is played again while the rumble goes on. */
 const EFFECT_MS = 1000;
 const EFFECT_AGAIN_MS = 800;
-/** The pads that rumble now, by controller id. */
-const rumbling = new Map<number, ReturnType<typeof setTimeout>>();
+/**
+ * The pads the host wants to rumble, by controller id: when each effect is due again (no timer
+ * runs while paused), and how it is played.
+ */
+const rumbling = new Map<number, { timer?: ReturnType<typeof setTimeout>; play: (back?: boolean) => void }>();
+/** The player is not in the game: its menu is open, or the page is hidden or behind another window. */
+let paused = false;
 
 function hush(controllerId: number) {
-  clearTimeout(rumbling.get(controllerId));
+  clearTimeout(rumbling.get(controllerId)?.timer);
   rumbling.delete(controllerId);
 }
 
@@ -86,10 +91,24 @@ export function stopRumble() {
   }
 }
 
+/** Keeps every pad still while the player is not in the game. Back in it, what still goes on plays again. */
+export function pauseRumble(pause: boolean) {
+  if (paused === pause) return;
+  paused = pause;
+  for (const [controllerId, { timer, play }] of [...rumbling]) {
+    if (pause) {
+      clearTimeout(timer);
+      void actuator(controllerId)?.reset?.().catch(() => {});
+    } else {
+      play(true);
+    }
+  }
+}
+
 /**
  * Plays a `rumble` message from the host's `control` channel on this browser's pad. The host says
  * only when a rumble changes, so it goes on until then, except while the connection is not
- * `connected`: its end could not arrive.
+ * `connected`, as its end could not arrive, and while it is paused.
  */
 export function rumble(text: string, connected: () => boolean = () => true) {
   let message: { type?: string; controllerId?: number; strongMagnitude?: number; weakMagnitude?: number };
@@ -107,13 +126,15 @@ export function rumble(text: string, connected: () => boolean = () => true) {
     void actuator(controllerId)?.reset?.().catch(() => {});
     return;
   }
-  const play = () => {
+  const play = (back = false) => {
     const motors = actuator(controllerId);
-    if (!motors) return hush(controllerId);
-    rumbling.set(controllerId, setTimeout(play, EFFECT_AGAIN_MS));
-    if (connected()) void motors.playEffect('dual-rumble', { duration: EFFECT_MS, strongMagnitude, weakMagnitude }).catch(() => {});
+    // A tab that was hidden may not list its pads at once: then it looks again with the next effect.
+    if (!motors && !back) return hush(controllerId);
+    rumbling.set(controllerId, { timer: setTimeout(() => play(), EFFECT_AGAIN_MS), play });
+    if (connected()) void motors?.playEffect('dual-rumble', { duration: EFFECT_MS, strongMagnitude, weakMagnitude }).catch(() => {});
   };
-  play();
+  if (paused) rumbling.set(controllerId, { play });
+  else play();
 }
 
 type KnownPad = {

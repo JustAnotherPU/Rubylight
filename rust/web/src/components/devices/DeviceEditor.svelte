@@ -79,7 +79,7 @@
   // Custom permissions, or a granted Host control, Sleep PC or USB devices, open the section.
   // Nothing closes it again: unticking a box must not snap it shut under the cursor.
   const granted = () =>
-    accessOf(draft.perm) === 'custom' || draft.host_control || draft.pairing_approve || draft.allow_sleep || draft.allow_restart_shutdown || draft.allow_usb;
+    accessOf(draft.perm) === 'custom' || draft.host_control || draft.pairing_approve || draft.allow_sleep || draft.allow_restart_shutdown || draft.allow_usb === true;
   let permissionsOpen = $state(untrack(granted));
   $effect(() => {
     if (granted()) permissionsOpen = true;

@@ -342,7 +342,9 @@ pub(super) async fn usb_tunnel(
         match upgrade.await {
             Ok(tunnel) => {
                 h.usb
-                    .serve(opened, hyper_util::rt::TokioIo::new(tunnel))
+                    .serve(opened, hyper_util::rt::TokioIo::new(tunnel), |device| {
+                        butterpollo_stream::usb_notice::attached(&h, &client, device);
+                    })
                     .await
             }
             Err(error) => h.usb.abandon(opened, error),

@@ -81,6 +81,8 @@ mod radeon;
 mod reply;
 #[path = "native_tests/usb.rs"]
 mod usb;
+#[path = "native_tests/usb_setup.rs"]
+mod usb_setup;
 #[path = "native_tests/wake.rs"]
 mod wake;
 #[path = "native_tests/wake_relay.rs"]

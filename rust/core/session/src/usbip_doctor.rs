@@ -61,6 +61,9 @@ pub struct UsbipProbe {
     pub vhci_devnodes: Vec<DevnodeProbe>,
     pub legacy_vhci_leftovers: Vec<String>,
     pub installer_bundle_present: bool,
+    /// The driver was installed or changed, and Windows has not restarted since.
+    #[serde(default)]
+    pub restart_pending: bool,
     pub active_streams: usize,
     pub active_usb_attachments: usize,
 }
@@ -78,6 +81,7 @@ impl Default for UsbipProbe {
             vhci_devnodes: Vec::new(),
             legacy_vhci_leftovers: Vec::new(),
             installer_bundle_present: false,
+            restart_pending: false,
             active_streams: 0,
             active_usb_attachments: 0,
         }
@@ -122,6 +126,44 @@ pub struct Diagnosis {
     pub findings: Vec<Finding>,
     pub plan: RepairPlan,
     pub probe: UsbipProbe,
+}
+
+/// What the driver is good for now: the one answer for everything that offers or takes USB devices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Driver {
+    /// It takes devices.
+    Works,
+    /// It does once Windows restarted.
+    NeedsRestart,
+    /// It is missing or broken: Set up installs or repairs it.
+    Missing,
+}
+
+/// Findings beside which the driver takes devices all the same.
+const WORKS_BESIDE: &[&str] = &["outdated_version", "legacy_vhci_leftovers"];
+
+impl Diagnosis {
+    pub fn driver(&self) -> Driver {
+        let works = |finding: &Finding| {
+            finding.severity == Severity::Ok || WORKS_BESIDE.contains(&finding.code.as_str())
+        };
+        match self.status {
+            HealthStatus::Healthy => Driver::Works,
+            HealthStatus::RestartRequired => Driver::NeedsRestart,
+            HealthStatus::NeedsRepair if self.findings.iter().all(works) => Driver::Works,
+            HealthStatus::NeedsRepair | HealthStatus::NotInstalled => Driver::Missing,
+        }
+    }
+
+    /// Why the driver does not work, in the words of the finding that stops it.
+    pub fn trouble(&self) -> String {
+        self.findings
+            .iter()
+            .filter(|finding| finding.severity != Severity::Ok)
+            .find(|finding| !WORKS_BESIDE.contains(&finding.code.as_str()))
+            .map_or(&self.summary, |finding| &finding.detail)
+            .clone()
+    }
 }
 
 /// Result of running one-click repair (`POST /api/usb/doctor/repair`).
@@ -328,6 +370,19 @@ pub fn diagnose(probe: &UsbipProbe) -> Diagnosis {
             }
         }
 
+        if probe.restart_pending && !restart_required {
+            restart_required = true;
+            findings.push(Finding {
+                code: "restart_pending".into(),
+                severity: Severity::Warning,
+                title: "Restart Windows to finish installing the USB driver".into(),
+                detail:
+                    "The driver was installed or repaired, and Windows has not restarted since."
+                        .into(),
+                fixable: false,
+            });
+        }
+
         // 5. Version currency check.
         if let Some(installed) = &probe.installed_version
             && version_older_than(installed, &probe.expected_version)
@@ -454,6 +509,7 @@ mod tests {
             installer_bundle_present: true,
             active_streams: 0,
             active_usb_attachments: 0,
+            restart_pending: false,
         }
     }
 
@@ -523,6 +579,61 @@ mod tests {
         assert!(diag_stopped.plan.has_actions());
         assert!(!diag_stopped.can_repair);
         assert!(diag_stopped.repair_blocked_reason.is_some());
+    }
+
+    #[test]
+    fn the_program_alone_is_no_driver() {
+        assert_eq!(diagnose(&healthy_probe()).driver(), Driver::Works);
+        assert_eq!(diagnose(&UsbipProbe::default()).driver(), Driver::Missing);
+        // What a failed or cut off installation leaves, piece by piece.
+        let broken: [fn(&mut UsbipProbe); 5] = [
+            |p| p.ude_service = ServiceProbe::default(),
+            |p| p.client_exe_present = false,
+            |p| p.vhci_devnodes.clear(),
+            |p| p.vhci_devnodes[0].problem_code = 39,
+            |p| p.ude_service.disabled = true,
+        ];
+        for (index, leave) in broken.into_iter().enumerate() {
+            let mut probe = healthy_probe();
+            leave(&mut probe);
+            // An older version beside it is not the reason to name.
+            probe.installed_version = Some("0.9.7.0".into());
+            probe.legacy_vhci_leftovers = vec!["usbip_vhci (service)".into()];
+            let diag = diagnose(&probe);
+            assert_eq!(diag.driver(), Driver::Missing, "{index}");
+            let trouble = diag.trouble();
+            assert!(!trouble.contains("Rubylight ships"), "{trouble}");
+            assert!(!trouble.contains("leftovers"), "{trouble}");
+        }
+    }
+
+    #[test]
+    fn an_older_driver_and_leftovers_of_an_earlier_one_go_on_working() {
+        let mut probe = healthy_probe();
+        probe.installed_version = Some("0.9.7.0".into());
+        probe.legacy_vhci_leftovers = vec!["usbip_vhci (service)".into()];
+        let diag = diagnose(&probe);
+        assert_eq!(diag.status, HealthStatus::NeedsRepair);
+        assert_eq!(diag.driver(), Driver::Works);
+    }
+
+    #[test]
+    fn a_restart_windows_still_owes_the_driver_counts_whatever_else_looks_well() {
+        let mut probe = healthy_probe();
+        probe.restart_pending = true;
+        let diag = diagnose(&probe);
+        assert_eq!(diag.status, HealthStatus::RestartRequired);
+        assert_eq!(diag.driver(), Driver::NeedsRestart);
+        assert!(!diag.can_repair);
+        // Windows' own problem code says the same; one finding is enough.
+        probe.vhci_devnodes[0].problem_code = 14;
+        assert_eq!(diagnose(&probe).findings.len(), 1);
+        // A driver somebody removed since is not there after a restart either.
+        let gone = UsbipProbe {
+            restart_pending: true,
+            ..Default::default()
+        };
+        assert_eq!(diagnose(&gone).driver(), Driver::Missing);
     }
 
     #[test]

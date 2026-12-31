@@ -9,12 +9,14 @@ use std::{
 };
 
 mod catalog_gen;
+mod display_sizes;
 mod retired_gen;
 mod save;
 mod settings30;
 mod swap_chain;
 mod types;
 pub use catalog_gen::{HARDWARE_METRICS, RESTART_KEYS};
+pub use display_sizes::{DisplaySize, parse_display_sizes};
 pub use settings30::{DisplayAdjust, SETTINGS_30, TouchMode};
 pub use swap_chain::{DIRECT_CONVERSION, SwapChainChoice, VIRTUAL_DISPLAY_D3D12};
 pub use types::{
@@ -732,6 +734,11 @@ impl Config {
             .inspect_err(|_| invalid(MAX_STREAM_RESOLUTION, value))
             .ok()
             .flatten()
+    }
+    /// `virtual_display_sizes`: the player's own sizes for the virtual display. An entry the
+    /// console would refuse is reported and left out.
+    pub fn virtual_display_sizes(&self) -> Vec<DisplaySize> {
+        display_sizes::readable(&self.list("virtual_display_sizes"))
     }
     pub fn log_level(&self) -> &'static str {
         let s = unquote(self.get("min_log_level", "info").trim()).trim();

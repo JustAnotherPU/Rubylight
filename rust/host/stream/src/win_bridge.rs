@@ -250,6 +250,15 @@ pub(crate) fn swap_chain_options(config: &Config) -> display::SwapChainOptions {
     }
 }
 
+/// The player's own sizes for the virtual display, in millihertz (`virtual_display_sizes`).
+#[cfg(windows)]
+pub(crate) fn own_sizes(config: &Config) -> Vec<(u32, u32, u32)> {
+    let sizes = config.virtual_display_sizes().into_iter();
+    sizes
+        .map(|size| (size.width, size.height, size.refresh_mhz))
+        .collect()
+}
+
 /// What Automatic does with a virtual display on this PC, for the settings page: `card` is whether
 /// Windows lists a graphics card, `driver` whether the display driver offers D3D12, `compute`
 /// whether it then copies on a compute queue.

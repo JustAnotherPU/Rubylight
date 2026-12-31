@@ -203,20 +203,17 @@ impl Virtual {
             match (kind, code) {
                 (EV_REL, 0) => dx += value,
                 (EV_REL, 1) => dy += value,
-                // High-resolution wheel steps: a notch is 15 units, and up is negative.
-                (EV_REL, 11 | 12) => {
-                    let (axis, value) = if code == 11 {
-                        (Axis::VerticalScroll, -value)
-                    } else {
-                        (Axis::HorizontalScroll, value)
+                (EV_REL, code) => {
+                    let Some((axis, distance, notches)) = wheel(code, value) else {
+                        continue;
                     };
                     self.pointer.axis_source(AxisSource::Wheel);
-                    self.pointer.axis_discrete(
-                        time,
-                        axis,
-                        f64::from(value) * 15. / 120.,
-                        value / 120,
-                    );
+                    match notches {
+                        Some(notches) => {
+                            self.pointer.axis_discrete(time, axis, distance, notches);
+                        }
+                        None => self.pointer.axis(time, axis, distance),
+                    }
                 }
                 (EV_KEY, button) => {
                     let state = if value != 0 {
@@ -290,6 +287,40 @@ pub(super) fn keymap() -> Result<Vec<u8>> {
     let mut keymap = vec![0; size as usize];
     std::fs::File::from(fd).read_exact_at(&mut keymap, 0)?;
     Ok(keymap)
+}
+
+/// One turn of a wheel, up and left negative, 15 units a notch: as whole notches when it is made of
+/// nothing else, or as a distance alone. Programs add the two up when they get both, and X programs
+/// get their wheel clicks from either.
+fn wheel(code: u16, value: i32) -> Option<(Axis, f64, Option<i32>)> {
+    let (axis, value) = match code {
+        // Evdev counts up as positive, Wayland as negative.
+        11 => (Axis::VerticalScroll, -value),
+        12 => (Axis::HorizontalScroll, value),
+        _ => return None,
+    };
+    let notches = (value % 120 == 0).then_some(value / 120);
+    (value != 0).then_some((axis, f64::from(value) * 15. / 120., notches))
+}
+
+#[test]
+fn a_scroll_is_whole_notches_or_smooth_and_never_both() {
+    let turned = |events: &[(u16, i32)]| -> Vec<_> {
+        let each = events
+            .iter()
+            .filter_map(|(code, value)| wheel(*code, *value));
+        each.collect()
+    };
+    let (up, right) = (Axis::VerticalScroll, Axis::HorizontalScroll);
+    // Three thirds of a notch, as the device reports them: the last one completes it.
+    assert_eq!(turned(&[(11, 40)]), [(up, -5., None)]);
+    assert_eq!(turned(&[(11, 40), (8, 1)]), [(up, -5., None)]);
+    // More than a notch, but not two.
+    assert_eq!(turned(&[(11, -180), (8, -1)]), [(up, 22.5, None)]);
+    // Two notches of a plain wheel.
+    assert_eq!(turned(&[(12, 240), (6, 2)]), [(right, 30., Some(2))]);
+    // No turn: a distance of zero would tell programs that the scrolling has ended.
+    assert_eq!(turned(&[(11, 0)]), []);
 }
 
 #[test]

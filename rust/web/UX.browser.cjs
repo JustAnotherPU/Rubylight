@@ -89,7 +89,7 @@ async function fixture(t, intercept = async () => false, warnings = []) {
         install: { state: 'missing', path: null, chosen: '', version: null, problem: null, error: null }, available: true, reason: null, sessions: [] },
       '/api/coop/sessions': { sessions: [] },
       '/api/logs/analysis': { status: true, findings: [], since: null, until: null, read_bytes: 0 },
-      '/api/usb': { status: true, devices: [] },
+      '/api/usb': { status: true, state: 'ready', error: null, devices: [] },
       '/api/tokens': { status: true, tokens: [] },
     };
     return reply(replies[url.pathname] ?? { status: true, available: false, enabled: false });
