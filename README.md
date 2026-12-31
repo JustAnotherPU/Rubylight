@@ -482,7 +482,7 @@ The [build guide](docs/building.md) lists the prerequisites, options, and output
 
 ## Support
 
-Report problems in [GitHub issues](https://github.com/RamazanKara/Rubylight/issues/new/choose) and attach the support bundle from the console’s **Help** page. [Sponsorship](https://github.com/sponsors/RamazanKara) and [Buy Me a Coffee](https://buymeacoffee.com/RamazanKara) go towards a code signing certificate for the installer and the virtual display driver ([#55](https://github.com/RamazanKara/Rubylight/issues/55)).
+Report problems in [GitHub issues](https://github.com/RamazanKara/Rubylight/issues/new/choose) and attach the support bundle from the console’s **Help** page. Wish for a feature or vote for one in [Ideas](https://github.com/RamazanKara/Rubylight/discussions/categories/ideas). [Sponsorship](https://github.com/sponsors/RamazanKara) and [Buy Me a Coffee](https://buymeacoffee.com/RamazanKara) go towards a code signing certificate for the installer and the virtual display driver ([#55](https://github.com/RamazanKara/Rubylight/issues/55)).
 
 <a id="new-in-81"></a>
 

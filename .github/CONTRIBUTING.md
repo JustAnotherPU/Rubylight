@@ -28,6 +28,8 @@ Add a test for the behavior you want, then rerun the focused command before and 
 
 Search the existing issues first, then use the bug or crash form. Attach the support bundle from the console (**Logs → Download support bundle**); it holds the logs and diagnostics needed to reproduce most problems. [Troubleshooting](../docs/troubleshooting.md) covers the common cases.
 
+Issues are for faults only. Wishes for Rubylight and Nightjar go to [Ideas](https://github.com/RamazanKara/Rubylight/discussions/categories/ideas), where players vote on them. Ask there before you build a new feature.
+
 ## Layout
 
 | Path | What it is |
