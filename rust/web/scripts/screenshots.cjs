@@ -467,8 +467,8 @@ replies['/api/session-guests/invites'] = {
       fix: 'Lower the resolution or frame rate, or choose the Speed quality preset.', link: 'https://github.com/RamazanKara/Rubylight', setting: 'amd_quality', count: 5,
       first_seen: new Date(Date.now() - 340_000).toISOString(), last_seen: new Date(Date.now() - 52_000).toISOString(), sample: said[5][1] }];
   }
-  if (process.env.SHOT_UPDATE) Object.assign(replies['/api/updates'], { checked_at: now - 900, next_check_at: now + 2700, update_available: true, latest_version: '3.0.0',
-    update_check_interval: 3600, releases: [{ tag_name: 'v3.0.0', name: 'Rubylight 3.0', body: 'A new console.', html_url: 'https://github.com/RamazanKara/Rubylight/releases', prerelease: false, published_at: '2026-10-28T10:00:00Z' }] });
+  if (process.env.SHOT_UPDATE) Object.assign(replies['/api/updates'], { checked_at: now - 900, next_check_at: now + 85500, update_available: true, latest_version: '3.0.0',
+    update_check_interval: 86400, releases: [{ tag_name: 'v3.0.0', name: 'Rubylight 3.0', body: 'A new console.', html_url: 'https://github.com/RamazanKara/Rubylight/releases', prerelease: false, published_at: '2026-10-28T10:00:00Z' }] });
   const nvidia = process.env.SHOT_NVIDIA;
   if (nvidia) {
     metadata.gpus = [{ name: 'NVIDIA GeForce RTX 5080', vendor: 0x10de, dedicated_memory: 16 << 30, luid: [1, 0], pnp_id: null }];

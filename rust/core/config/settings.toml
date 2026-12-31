@@ -844,7 +844,7 @@ rust_accessor = { kind = "enum_ci", method = "updates", ret = "UpdatesMode", var
 key = "update_check_interval"
 part = "basics_core"
 type = "int"
-default = 3600
+default = 86400
 category = "general"
 group = "Updates"
 label = "Update check frequency"

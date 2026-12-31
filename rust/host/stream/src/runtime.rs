@@ -700,6 +700,9 @@ pub async fn maintain(
             crate::lossless::recover_on_startup_task(h).await;
         });
     }
+    // Before the loop first asks whether a release check is due.
+    let resumed = h.clone();
+    let _ = tokio::task::spawn_blocking(move || maintenance::resume_check(&resumed)).await;
     let mut update_at = Some(Instant::now());
     // The settings revision the release check last read: a save can change
     // the interval, and it wakes the loop, so the check follows the revision
