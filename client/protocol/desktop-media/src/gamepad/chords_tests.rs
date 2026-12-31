@@ -250,6 +250,57 @@ fn virtual_gamepad_round_trip() {
     }
 }
 
+/// On an iPhone or iPad a short press of the home button is for the Home Screen and the PC never has
+/// it. A hold still opens the menu, and a chord or another device's press is the PC's.
+#[test]
+fn a_short_home_button_press_is_for_the_home_screen() {
+    let _sdl = crate::sdl::TEST_LOCK.lock().unwrap();
+    // SAFETY: SDL calls on this test's thread; the descriptor outlives the attach.
+    unsafe {
+        assert!(SDL_Init(SDL_INIT_GAMEPAD), "{}", crate::sdl::error());
+        let desc = pad_desc();
+        let id = SDL_AttachVirtualJoystick(&desc);
+        assert!(id.0 != 0, "{}", crate::sdl::error());
+        let mut pads = Gamepads::default();
+        pads.added(id).unwrap();
+        let mut queue = input_queue();
+        pads.announce_all(&mut queue);
+        let hold = std::time::Duration::from_secs(1);
+        pads.guide_hold = Some(hold);
+        pads.guide_goes_home = true;
+        let home = SDL_GAMEPAD_BUTTON_GUIDE.0;
+
+        let queued = queue.len();
+        press_button(&mut pads, &mut queue, id, home, true);
+        assert!(!pads.take_home_press(), "not before it is let go");
+        press_button(&mut pads, &mut queue, id, home, false);
+        assert_eq!(queue.len(), queued, "the PC never has it");
+        assert!(pads.take_home_press());
+        assert!(!pads.take_home_press(), "once");
+
+        press_button(&mut pads, &mut queue, id, home, true);
+        assert!(pads.guide_tick(std::time::Instant::now() + hold, &mut queue));
+        press_button(&mut pads, &mut queue, id, home, false);
+        assert!(!pads.take_home_press(), "a hold is the menu's");
+
+        let south = SDL_GAMEPAD_BUTTON_SOUTH.0;
+        for (button, down) in [(home, true), (south, true), (south, false), (home, false)] {
+            press_button(&mut pads, &mut queue, id, button, down);
+        }
+        assert!(!pads.take_home_press(), "a chord is the PC's");
+
+        pads.guide_goes_home = false;
+        press_button(&mut pads, &mut queue, id, home, true);
+        press_button(&mut pads, &mut queue, id, home, false);
+        assert!(!pads.take_home_press());
+        assert_eq!(pads.pads[0].buttons, button::SPECIAL, "the PC's elsewhere");
+
+        pads.close_all();
+        SDL_DetachVirtualJoystick(id);
+        SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    }
+}
+
 /// A chord the host may claim (its menu opens on L3+R3 held by default, and the chord can
 /// change) is ordinary input here: both stick clicks reach the host for as long as they are
 /// held, and no Nightjar action comes of it.
@@ -287,39 +338,6 @@ fn stick_clicks_held_together_reach_the_host_and_are_no_action() {
         std::thread::sleep(std::time::Duration::from_secs(2));
         assert!(!pads.update_mouse(None, &mut queue));
         assert_eq!(pads.pads[0].buttons, button::LS_CLK | button::RS_CLK);
-        // Where the hold has a use here, the PC sees them go up before its own menu's second.
-        let since = std::time::Instant::now() - std::time::Duration::from_secs(2);
-        pads.pads[0].stick_hold = Default::default();
-        assert!(pads.pads[0].stick_hold.step(0, true, true, since));
-        let after = |ms| since + std::time::Duration::from_millis(ms);
-        assert!(!pads.sticks_held(after(700), &mut queue));
-        assert_eq!(pads.pads[0].buttons, button::LS_CLK | button::RS_CLK);
-        assert!(!pads.sticks_held(after(900), &mut queue));
-        assert_eq!(pads.pads[0].buttons, 0);
-        // Neither a wavering thumb nor another button's release ends it, also after the PC saw
-        // the clicks go up; a stick that is up when the time comes only delays it.
-        let left = 1 << SDL_GAMEPAD_BUTTON_LEFT_STICK.0;
-        let hold = &mut pads.pads[0].stick_hold;
-        assert!(!hold.step(left, false, false, after(1000)));
-        assert!(!hold.step(left, true, false, after(1100)), "no new press");
-        assert!(!hold.step(1, false, false, after(1200)));
-        assert!(!hold.step(left, false, false, after(1950)));
-        assert!(!pads.sticks_held(after(2000), &mut queue));
-        let hold = &mut pads.pads[0].stick_hold;
-        assert!(!hold.step(left, true, false, after(2050)));
-        assert!(pads.sticks_held(after(2060), &mut queue));
-        assert!(!pads.sticks_held(after(4000), &mut queue), "once");
-        // Let go and pressed again at once, or one stick clicked again later: a new press.
-        let right = 1 << SDL_GAMEPAD_BUTTON_RIGHT_STICK.0;
-        let hold = &mut pads.pads[0].stick_hold;
-        assert!(hold.step(right, true, true, after(5000)));
-        assert!(!hold.step(left, false, false, after(5050)));
-        assert!(!hold.step(right, false, false, after(5060)));
-        assert!(!hold.step(left, true, false, after(5080)));
-        assert!(hold.step(right, true, true, after(5090)));
-        assert!(!hold.step(right, false, false, after(5200)));
-        assert!(hold.step(right, true, true, after(5400)));
-        hold.end(after(5400), "the test");
         for stick in [
             SDL_GAMEPAD_BUTTON_LEFT_STICK,
             SDL_GAMEPAD_BUTTON_RIGHT_STICK,
@@ -332,19 +350,6 @@ fn stick_clicks_held_together_reach_the_host_and_are_no_action() {
         }
         assert_eq!(pads.pads[0].buttons, 0);
         assert!(!pads.take_stick_clicks(), "nor by letting go");
-        // Let go early, the hold is over.
-        for down in [true, false] {
-            for stick in [
-                SDL_GAMEPAD_BUTTON_LEFT_STICK,
-                SDL_GAMEPAD_BUTTON_RIGHT_STICK,
-            ] {
-                press_button(&mut pads, &mut queue, id, stick.0, down);
-            }
-            let soon = std::time::Instant::now() + std::time::Duration::from_millis(200);
-            assert!(!pads.sticks_held(soon, &mut queue));
-            assert_eq!(pads.sticks_down(), down);
-        }
-        assert!(pads.take_stick_clicks());
         // One stick alone, or both with another button held, is the game's.
         let (left, right) = (
             SDL_GAMEPAD_BUTTON_LEFT_STICK.0,

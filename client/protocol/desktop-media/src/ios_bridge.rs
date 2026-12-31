@@ -53,6 +53,7 @@ mod ffi {
         pub fn nj_ios_is_foldable(ui_window: *mut c_void) -> bool;
         pub fn nj_ios_known_foldable() -> bool;
         pub fn nj_ios_go_home() -> bool;
+        pub fn nj_ios_claim_home_button() -> i32;
         pub fn nj_ios_regain_key(ui_window: *mut c_void) -> bool;
         pub fn nj_ios_match_screen_scale(ui_window: *mut c_void) -> bool;
         pub fn nj_ios_touch_radius(touch: *mut c_void) -> f32;
@@ -469,6 +470,22 @@ pub fn go_home() {
             "nightjar: to the Home Screen: {}",
             if left { "asked" } else { "not possible" }
         );
+    }
+}
+
+/// Asks iOS for the controllers' home button, which it otherwise keeps for its Games app. From iOS 27
+/// the user decides (Settings > General > Game Controller), and the log says what they chose.
+pub fn claim_home_button() {
+    #[cfg(target_os = "ios")]
+    {
+        // SAFETY: called on the main thread, as SDL's controller events are.
+        let answer = match unsafe { ffi::nj_ios_claim_home_button() } {
+            0 => "iOS keeps it",
+            1 => "Nightjar has it",
+            2 => "asked, before iOS 27",
+            _ => "asked, iOS does not say who has it",
+        };
+        eprintln!("nightjar: the controller's home button: {answer}");
     }
 }
 

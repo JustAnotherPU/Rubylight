@@ -468,6 +468,23 @@ bool nj_ios_go_home(void) {
     return true;
 }
 
+// Asks for the home button of every controller. 1 where the user lets Nightjar have it, 0 where iOS
+// keeps it, -1 where iOS does not say, 2 before iOS 27, which has no such choice.
+int32_t nj_ios_claim_home_button(void) {
+    for (GCController *controller in GCController.controllers) {
+        controller.physicalInputProfile.buttons[GCInputButtonHome].preferredSystemGestureState =
+            GCSystemGestureStateDisabled;
+    }
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000
+    if (@available(iOS 27.0, *)) {
+        GCControllerHomeButtonSettingsManager *settings =
+            [[GCControllerHomeButtonSettingsManager alloc] init];
+        return (int32_t)[settings readControllerHomeButtonInAppActionWithError:nil];
+    }
+#endif
+    return 2;
+}
+
 static bool g_brightness_boosted = false;
 static CGFloat g_saved_brightness = -1.0;
 

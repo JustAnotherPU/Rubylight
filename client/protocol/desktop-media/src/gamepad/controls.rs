@@ -13,11 +13,6 @@ use super::pad::{GUIDE_TAP, Guide, gate_ms};
 use super::protocol::send_state;
 use super::{Action, Gamepads, quit_mask};
 
-/// How long both stick clicks are held for [`Gamepads::sticks_held`].
-const STICKS_HOLD: std::time::Duration = std::time::Duration::from_secs(2);
-/// When the PC sees them go up: its Couch menu opens after a second (`couch_menu_hold_ms`).
-const STICKS_LET_GO: std::time::Duration = std::time::Duration::from_millis(800);
-
 impl Gamepads {
     pub fn release(&mut self, queue: &mut InputQueue) {
         self.set_deck_imu_sending(false);
@@ -32,10 +27,6 @@ impl Gamepads {
             pad.raw_axes = [0; 6];
             pad.clickpad_swallowed = 0;
             pad.back_waiting = false;
-            pad.stick_hold.end(
-                std::time::Instant::now(),
-                "the stream taking its controllers back",
-            );
             pad.guide = Guide::Up;
             pad.shortcut_gate = None;
             pad.buttons = 0;
@@ -383,7 +374,7 @@ impl Gamepads {
             clickpad_swallowed: 0,
             back_waiting: false,
             sticks_clicked: false,
-            stick_hold: super::pad::StickHold::default(),
+            home_pressed: false,
             guide: Guide::Up,
             guide_bit: 1 << SDL_GAMEPAD_BUTTON_GUIDE.0,
             shortcut_gate: None,
@@ -402,35 +393,13 @@ impl Gamepads {
         clicked
     }
 
-    /// Whether [`Self::sticks_held`] has a hold to follow.
-    pub fn sticks_down(&self) -> bool {
-        self.pads.iter().any(|pad| pad.stick_hold.is_held())
-    }
-
-    /// Both stick clicks held, on the stream loop's tick: true once, when they were held for
-    /// [`STICKS_HOLD`]. The PC sees them go up before its own menu would open on them.
-    pub fn sticks_held(&mut self, now: std::time::Instant, queue: &mut InputQueue) -> bool {
-        let (settings, forced_ctype, mask) =
-            (self.pad_settings(), self.forced_ctype, self.active_mask());
-        let mut fired = false;
-        for i in 0..self.pads.len() {
-            let pad = &mut self.pads[i];
-            let Some((held, both)) = pad.stick_hold.held(now) else {
-                continue;
-            };
-            if held >= STICKS_LET_GO && pad.raw_buttons & super::pad::STICK_CLICKS != 0 {
-                pad.raw_buttons &= !super::pad::STICK_CLICKS;
-                pad.update_with(settings, forced_ctype);
-                let pad = &self.pads[i];
-                let peers = self.peers(pad.id, queue.controller_identity());
-                send_state(pad, peers, mask, queue);
-            }
-            if both && held >= STICKS_HOLD {
-                self.pads[i].stick_hold.end(now, "going to the Home Screen");
-                fired = true;
-            }
+    /// Whether a controller's home button asked for the Home Screen since the last call.
+    pub fn take_home_press(&mut self) -> bool {
+        let pressed = self.pads.iter().any(|pad| pad.home_pressed);
+        for pad in &mut self.pads {
+            pad.home_pressed = false;
         }
-        fired
+        pressed
     }
 
     /// What the user chose for the controller's buttons in the stream menu.
