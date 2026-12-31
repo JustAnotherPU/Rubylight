@@ -84,6 +84,69 @@ pub fn restart_pending() -> Option<String> {
         host_service::RESTART_VALUE,
     )
 }
+/// Whether the USB driver is among them.
+pub(crate) fn usb_restart_pending() -> bool {
+    noted(butterpollo_session::host_service::RESTART_USB)
+}
+/// Beside [`RESTART_KEY`](butterpollo_session::host_service::RESTART_KEY)'s other values after a first
+/// installation of the USB driver that works without the restart its installer asks for: until Windows
+/// restarted, that is still the first thing to try when a USB device does not appear.
+pub(crate) const RESTART_USB_MAY_HELP: &str = "UsbMayHelp";
+/// Whether the USB driver works, but a restart is the first thing to try if a device does not appear.
+pub(crate) fn usb_restart_may_help() -> bool {
+    noted(RESTART_USB_MAY_HELP)
+}
+fn noted(value: &str) -> bool {
+    crate::steam::registry_string(
+        windows::Win32::System::Registry::HKEY_LOCAL_MACHINE,
+        butterpollo_session::host_service::RESTART_KEY,
+        value,
+    )
+    .is_some()
+}
+/// Notes until Windows restarted, as the host may restart before, that it has to for the USB driver
+/// (`RESTART_USB`) or that this may help ([`RESTART_USB_MAY_HELP`]).
+pub(crate) fn note_usb_restart(what: &str) -> anyhow::Result<()> {
+    use butterpollo_session::host_service;
+    use windows::{
+        Win32::System::Registry::{
+            HKEY, HKEY_LOCAL_MACHINE, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_OPTION_VOLATILE,
+            REG_SZ, RegCloseKey, RegCreateKeyExW, RegSetValueExW,
+        },
+        core::PCWSTR,
+    };
+    let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    // Rubylight's own key first: Windows takes no lasting record under one that goes.
+    for (path, kept, value) in [
+        (host_service::KEY, REG_OPTION_NON_VOLATILE, None),
+        (host_service::RESTART_KEY, REG_OPTION_VOLATILE, Some(what)),
+    ] {
+        let path = wide(path);
+        let mut key = HKEY::default();
+        // SAFETY: the strings are NUL-terminated and outlive the calls, and the key is closed once.
+        unsafe {
+            RegCreateKeyExW(
+                HKEY_LOCAL_MACHINE,
+                PCWSTR(path.as_ptr()),
+                None,
+                None,
+                kept,
+                KEY_WRITE,
+                None,
+                &mut key,
+                None,
+            )
+            .ok()?;
+            let written = value.map(|name| {
+                let name = wide(name);
+                RegSetValueExW(key, PCWSTR(name.as_ptr()), None, REG_SZ, Some(b"1\0\0\0"))
+            });
+            let _ = RegCloseKey(key);
+            written.map_or(Ok(()), |status| status.ok())?;
+        }
+    }
+    Ok(())
+}
 /// Whether this process, working on `profile`, is the installed service's own host. Beside setup
 /// only that host may change what belongs to the whole PC, such as a driver's settings: a test host
 /// may run as SYSTEM too, but from another folder or with another profile. In doubt it is not.

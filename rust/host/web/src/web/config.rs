@@ -195,6 +195,7 @@ pub(super) fn handle(h: &Shared, method: &str, path: &str, data: &Value) -> anyh
             refresh_permissions(h);
             h.packed_settings_saved(&before);
             butterpollo_stream::stream_tips::settings_saved(h);
+            butterpollo_stream::maintenance::settings_saved(h, &before);
             // Stream DVR turned on during a stream arms it now.
             butterpollo_stream::stream::dvr::arm_owner(h);
             h.metadata.lock().unwrap().take();
@@ -366,12 +367,18 @@ pub(super) fn save_setting_tx<P, T>(
     Ok(())
 }
 
-/// USB forwarding is a permission: turning it off detaches every device now,
-/// as taking USB from one device does, not when each stream ends.
+/// USB devices are a permission: turning them off, or network adapters among them, detaches
+/// what is attached now, as taking USB from one device does, not when each stream ends.
 fn refresh_permissions(h: &Shared) {
     butterpollo_stream::internet_play::refresh_networks(h);
-    if !h.config.read().unwrap().usb_forwarding() {
+    let (usb, network_adapters) = {
+        let config = h.config.read().unwrap();
+        (config.usb_forwarding(), config.usb_network_adapters())
+    };
+    if !usb {
         h.usb.disable();
+    } else if !network_adapters {
+        h.usb.disable_network_adapters();
     }
     #[cfg(target_os = "macos")]
     butterpollo_win_io::tray::settings_saved(&h.config.read().unwrap());
@@ -555,6 +562,11 @@ fn metadata(
     let enhancements = butterpollo_stream::nvidia_enhance::status(shared);
     butterpollo_stream::host_warnings::automatic_gpu(&shared.warnings, &config);
     let virtual_display_os = butterpollo_win_display::display::virtual_display_os();
+    #[cfg(windows)]
+    let own_sizes = butterpollo_win_display::display::rubylight_vdd::own_sizes_supported();
+    // The console offers the setting on Windows only.
+    #[cfg(not(windows))]
+    let own_sizes = None::<bool>;
     let capture_status = json!({
         "configured_backend": config.get("capture", "auto"),
         "virtual_display_configured": config.virtual_display_mode(virtual_display_os) != "disabled",
@@ -618,6 +630,7 @@ fn metadata(
             "pyrowave": codecs & 0x800000 != 0,
             "virtual_display": capable,
             "virtual_display_os": virtual_display_os,
+            "virtual_display_sizes": own_sizes,
             "rtx_hdr": enhancements["rtx_hdr"] == true,
             "rtx_video": enhancements["rtx_video"] == true,
         },

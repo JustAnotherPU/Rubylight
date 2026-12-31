@@ -30,6 +30,25 @@ fn helper_reply_preserves_device_removal_and_accepts_older_errors() {
             .is_none()
     );
 }
+/// A display that moves while the helper opens is captured anew there. The host would take the
+/// helper's end for a PC without this capture and stream with Desktop Duplication.
+#[test]
+fn a_display_moving_before_the_first_picture_does_not_end_the_helper() {
+    use super::worker::unless_moved;
+    use crate::capture::wgc::DisplayMoved;
+    let mut reopened = 0;
+    let moved = Err::<Option<u8>, _>(anyhow::Error::from(DisplayMoved).context("WGC"));
+    let arrived = unless_moved(moved, || {
+        reopened += 1;
+        Ok(())
+    });
+    assert_eq!((arrived.unwrap(), reopened), (None, 1));
+
+    let never = || unreachable!("only a move opens it again");
+    assert_eq!(unless_moved(Ok(Some(7)), never).unwrap(), Some(7));
+    let gone = Err::<Option<u8>, _>(anyhow::anyhow!("the captured display is gone"));
+    assert!(unless_moved(gone, never).is_err());
+}
 use super::*;
 #[test]
 fn positive_mutex_wait_codes_never_grant_access_to_incomplete_pixels() {
@@ -126,6 +145,7 @@ fn helper_receives_only_capture_settings_and_no_host_secrets_or_commands() {
         config: filtered,
         wake: 0x1234,
         window: None,
+        refused_before: false,
     };
     let encoded = serde_json::to_vec(&message).unwrap();
     assert!(encoded.len() < crate::user_helper::MESSAGE_LIMIT);
@@ -144,6 +164,7 @@ fn a_window_rides_the_start_message_and_displays_send_what_they_did() {
         config: Config::default(),
         wake: 7,
         window,
+        refused_before: false,
     };
     // A display's start message has no window key, as before.
     let display = serde_json::to_string(&start(None)).unwrap();

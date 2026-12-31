@@ -79,6 +79,11 @@ pub fn following() -> bool {
 pub fn queue_clamping() -> bool {
     false
 }
+/// Only Windows starts a limiter program of its own.
+pub fn started_rtss() -> bool {
+    false
+}
+pub fn follow_started_rtss(_game: bool) {}
 pub fn pending_sign_in() -> bool {
     false
 }

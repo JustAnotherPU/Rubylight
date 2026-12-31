@@ -1,6 +1,10 @@
-//! USB/IP loopback relay, import verification, and in-flight transfer framing validation.
+//! USB/IP loopback relay, and the checks on every transfer in flight.
 
-use super::{Opened, Requested, UsbForwarding, Vhci, status, unplug};
+use super::{
+    Opened, Requested, UsbForwarding, Vhci,
+    description::{self, Check, Description, NetworkAdapter},
+    status, unplug,
+};
 use anyhow::{Context, Result, anyhow, bail};
 use butterpollo_session::file_transfer::Pacer;
 use rubylight_protocol::{
@@ -18,7 +22,9 @@ use tokio::{
     sync::Notify,
 };
 
-/// How long the driver may take to import the device, the client's answer included.
+/// How long the client may take to import the device and answer for its descriptors.
+const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long the driver may take to import the device.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long a stop while opening waits for an in-flight driver attach to finish after closing the
 /// loopback listener, so we learn any hub port it allocated before unplugging.
@@ -52,7 +58,8 @@ async fn unplug_blocking(
 
 impl UsbForwarding {
     /// Relays a claimed tunnel to the driver until either end closes or something detaches it.
-    pub async fn serve<T>(&self, opened: Opened, mut tunnel: T)
+    /// `attached` hears of the device once it is on this PC.
+    pub async fn serve<T>(&self, opened: Opened, mut tunnel: T, attached: impl FnOnce(&Attached))
     where
         T: AsyncRead + AsyncWrite + Unpin + Send,
     {
@@ -75,7 +82,16 @@ impl UsbForwarding {
         };
         let vhci = self.vhci();
         let busid = opened.device.busid.clone();
-        let (mut driver, tcp_port, port) = match open(vhci.clone(), &mut tunnel, &opened).await {
+        let check = Check::new(&opened.device, opened.network_adapters);
+        let outcome = match self.describe(&vhci, &mut tunnel, &opened, check).await {
+            Ok(Some(description)) => open(vhci.clone(), &opened, description.import).await,
+            Ok(None) => Ok(OpenOutcome::Stopped {
+                tcp_port: None,
+                port: None,
+            }),
+            Err(failed) => Err(failed),
+        };
+        let (mut driver, tcp_port, port) = match outcome {
             Ok(OpenOutcome::Opened {
                 driver,
                 tcp_port,
@@ -91,9 +107,12 @@ impl UsbForwarding {
                 guard.settled = true;
                 return self.finish(&opened, Vec::new());
             }
-            Err(failed) => {
+            Err(mut failed) => {
+                if failed.reason == UsbReason::Driver && vhci.restart_may_help() {
+                    failed.reason = UsbReason::Restart;
+                }
                 tracing::warn!(client = %opened.client, device = %opened.device.name, error = format!("{:#}", failed.error), reason = ?failed.reason, "USB attach failed");
-                let notice = vec![status(opened.request_id, UsbState::Failed, failed.reason)];
+                let notice = vec![failed.notice(opened.request_id)];
                 // Whatever the driver took in comes out again.
                 if let Some(tcp_port) = failed.tcp_port
                     && let Err(error) = unplug_blocking(vhci, failed.port, tcp_port, busid).await
@@ -106,7 +125,12 @@ impl UsbForwarding {
             }
         };
         self.attached(&opened, port);
-        let outcome = pump(&mut driver, tunnel, &opened.stop).await;
+        attached(&Attached {
+            vid: opened.device.vid,
+            pid: opened.device.pid,
+            name: &opened.device.name,
+        });
+        let outcome = pump(&mut driver, tunnel, &opened.stop, check).await;
         // The driver's connection stays open until it detached: closing it first would have
         // the driver drop the device on its own and the detach find no port.
         let mut held = Some(port);
@@ -161,16 +185,76 @@ impl UsbForwarding {
             }
             Err(error) => {
                 tracing::warn!(client = %opened.client, device = %opened.device.name, error = format!("{error:#}"), "USB device detached: the relay failed");
-                vec![status(
-                    opened.request_id,
-                    UsbState::Failed,
-                    UsbReason::DeviceError,
-                )]
+                let reason = if error.is::<NetworkAdapter>() {
+                    UsbReason::NetworkAdapter
+                } else {
+                    UsbReason::DeviceError
+                };
+                vec![status(opened.request_id, UsbState::Failed, reason)]
             }
         };
         guard.settled = true;
         self.finish(&opened, natural);
     }
+
+    /// Reads what the device says about itself before the driver hears of it. None when something
+    /// detached it meanwhile.
+    async fn describe<T>(
+        &self,
+        vhci: &Arc<dyn Vhci>,
+        tunnel: &mut T,
+        opened: &Opened,
+        check: Check,
+    ) -> Result<Option<Description>, OpenFailed>
+    where
+        T: AsyncRead + AsyncWrite + Unpin,
+    {
+        let failed = |reason, error| OpenFailed {
+            reason,
+            error,
+            tcp_port: None,
+            port: None,
+        };
+        let pc = vhci.clone();
+        // It may have been locked since the client got its token.
+        if tokio::task::spawn_blocking(move || pc.locked())
+            .await
+            .unwrap_or(true)
+        {
+            return Err(failed(UsbReason::Locked, anyhow!("the PC is locked")));
+        }
+        if opened.stopped.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        let read = tokio::time::timeout(
+            DESCRIBE_TIMEOUT,
+            description::read(tunnel, &opened.device, check),
+        );
+        let description = tokio::select! {
+            () = opened.stop.notified() => return Ok(None),
+            read = read => read
+                .unwrap_or_else(|_| Err(anyhow!("no answer within {DESCRIBE_TIMEOUT:?}")))
+                .context("reading the device's own description"),
+        };
+        match description {
+            Ok(description) => {
+                self.described(opened, &description);
+                Ok(Some(description))
+            }
+            Err(error) if error.is::<NetworkAdapter>() => {
+                Err(failed(UsbReason::NetworkAdapter, error))
+            }
+            Err(error) => Err(failed(UsbReason::DeviceError, error)),
+        }
+    }
+}
+
+/// A device that is on this PC now.
+pub struct Attached<'a> {
+    pub vid: u16,
+    pub pid: u16,
+    /// As the client calls it.
+    pub name: &'a str,
 }
 
 /// Why a device did not attach, and what the driver may still hold.
@@ -182,10 +266,17 @@ struct OpenFailed {
     /// The hub port, when the driver reported one.
     port: Option<u32>,
 }
+impl OpenFailed {
+    fn notice(&self, request_id: u32) -> rubylight_protocol::usb::UsbMessage {
+        // What this PC does not take was refused; anything else went wrong.
+        let state = match self.reason {
+            UsbReason::Locked | UsbReason::NetworkAdapter => UsbState::Refused,
+            _ => UsbState::Failed,
+        };
+        status(request_id, state, self.reason)
+    }
+}
 
-/// Imports the device into the driver: the driver's import request goes to the client and its
-/// answer back, while the driver attaches. Returns the driver's connection, the loopback port
-/// and the hub port.
 enum OpenOutcome {
     Opened {
         driver: TcpStream,
@@ -199,14 +290,13 @@ enum OpenOutcome {
     },
 }
 
-async fn open<T>(
+/// Imports the device into the driver: the driver connects and gets `reply`, the client's answer,
+/// while it attaches. Returns the driver's connection, the loopback port and the hub port.
+async fn open(
     vhci: Arc<dyn Vhci>,
-    tunnel: &mut T,
     opened: &Opened,
-) -> Result<OpenOutcome, OpenFailed>
-where
-    T: AsyncRead + AsyncWrite + Unpin + Send,
-{
+    reply: Vec<u8>,
+) -> Result<OpenOutcome, OpenFailed> {
     if opened.stopped.load(Ordering::Acquire) {
         return Ok(OpenOutcome::Stopped {
             tcp_port: None,
@@ -236,7 +326,7 @@ where
     let (imported, mut attached) = {
         let mut import = std::pin::pin!(tokio::time::timeout(
             OPEN_TIMEOUT,
-            import(vhci, listener, relay, tunnel, &opened.device)
+            import(vhci, listener, relay, &opened.device, &reply)
         ));
         let (mut imported, mut attached) = (None, None);
         while imported.is_none() || attached.is_none() {
@@ -251,7 +341,7 @@ where
                 }
                 result = &mut import, if imported.is_none() => {
                     let outcome = result.unwrap_or_else(|_| {
-                        Err((UsbReason::Driver, anyhow!("the driver did not import the device within {OPEN_TIMEOUT:?}")))
+                        Err(anyhow!("the driver did not import the device within {OPEN_TIMEOUT:?}"))
                     });
                     let failed = outcome.is_err();
                     imported = Some(outcome);
@@ -267,7 +357,7 @@ where
                         .and_then(|inner| inner);
                     // A failed attach never imports: stop waiting for it.
                     if result.is_err() && imported.is_none() {
-                        imported = Some(Err((UsbReason::Driver, anyhow!("the driver did not import the device"))));
+                        imported = Some(Err(anyhow!("the driver did not import the device")));
                     }
                     attached = Some(result);
                 }
@@ -309,8 +399,8 @@ where
     }
     let (imported, attached) = (imported.unwrap(), attached.unwrap());
     // The caller unplugs whatever the driver may hold once the attach started.
-    let failed = |reason, error, port| OpenFailed {
-        reason,
+    let failed = |error, port| OpenFailed {
+        reason: UsbReason::Driver,
         error,
         tcp_port: Some(tcp_port),
         port,
@@ -321,48 +411,33 @@ where
             tcp_port,
             port,
         }),
-        (Err((reason, error)), Ok(port)) => Err(failed(reason, error, Some(port))),
+        (Err(error), Ok(port)) => Err(failed(error, Some(port))),
         (Ok(driver), Err(error)) => {
             // Without its connection the driver lets go of a device it plugged in anyway.
             drop(driver);
-            Err(failed(UsbReason::Driver, error, None))
+            Err(failed(error, None))
         }
-        // The client's answer explains a failed attach better than usbip.exe does.
-        (Err((UsbReason::DeviceError, error)), Err(_)) => {
-            Err(failed(UsbReason::DeviceError, error, None))
-        }
-        (Err(_), Err(error)) => Err(failed(UsbReason::Driver, error, None)),
+        (Err(_), Err(error)) => Err(failed(error, None)),
     }
 }
 
-/// Takes the driver's connection and passes its import request and the client's reply,
-/// checking that the reply is the device the client asked to attach. Connections from anyone
-/// but the driver are dropped; the caller's deadline bounds the wait.
-async fn import<T>(
+/// Takes the driver's connection and answers its import request with `reply`, the client's own.
+/// Connections from anyone but the driver are dropped; the caller's deadline bounds the wait.
+async fn import(
     vhci: Arc<dyn Vhci>,
     listener: TcpListener,
     relay: SocketAddr,
-    tunnel: &mut T,
     device: &Requested,
-) -> Result<TcpStream, (UsbReason, anyhow::Error)>
-where
-    T: AsyncRead + AsyncWrite + Unpin,
-{
-    let driver_error = |e: anyhow::Error| (UsbReason::Driver, e);
-    let device_error = |e: anyhow::Error| (UsbReason::DeviceError, e);
+    reply: &[u8],
+) -> Result<TcpStream> {
     let mut driver = loop {
-        let (stream, peer) = listener
-            .accept()
-            .await
-            .context("accepting the driver")
-            .map_err(driver_error)?;
+        let (stream, peer) = listener.accept().await.context("accepting the driver")?;
         let checking = vhci.clone();
         let known = tokio::task::spawn_blocking(move || checking.is_driver(peer, relay))
             .await
             .context("the driver check stopped")
             .and_then(|known| known)
-            .context("checking who connected to the USB/IP relay")
-            .map_err(driver_error)?;
+            .context("checking who connected to the USB/IP relay")?;
         if known {
             break stream;
         }
@@ -374,64 +449,15 @@ where
     driver
         .read_exact(&mut request)
         .await
-        .context("reading the driver's import request")
-        .map_err(driver_error)?;
-    match wire::decode_import_request(&request) {
-        Some(busid) if busid == device.busid => {}
-        other => {
-            return Err(driver_error(anyhow!(
-                "the driver asked for {other:?}, not {}",
-                device.busid
-            )));
-        }
+        .context("reading the driver's import request")?;
+    let asked = wire::decode_import_request(&request);
+    if asked.as_deref() != Some(&device.busid) {
+        bail!("the driver asked for {asked:?}, not {}", device.busid);
     }
-    let mut reply = [0; wire::OP_HEADER_BYTES + wire::DEVICE_BYTES];
-    let result: Result<usize> = async {
-        tunnel.write_all(&request).await?;
-        tunnel.flush().await?;
-        tunnel
-            .read_exact(&mut reply[..wire::OP_HEADER_BYTES])
-            .await
-            .context("the client closed the tunnel")?;
-        let header = wire::OpHeader::decode(reply[..wire::OP_HEADER_BYTES].try_into()?);
-        if header.code != wire::OP_REP_IMPORT {
-            bail!("the client answered op {:#06x}", header.code);
-        }
-        if header.status != 0 {
-            return Ok(wire::OP_HEADER_BYTES);
-        }
-        tunnel
-            .read_exact(&mut reply[wire::OP_HEADER_BYTES..])
-            .await
-            .context("the client closed the tunnel")?;
-        let described = wire::Device::decode(reply[wire::OP_HEADER_BYTES..].try_into()?)
-            .context("the client described the device badly")?;
-        if described.busid != device.busid
-            || described.vendor != device.vid
-            || described.product != device.pid
-        {
-            bail!(
-                "the client served {} {:04x}:{:04x}, not {} {:04x}:{:04x}",
-                described.busid,
-                described.vendor,
-                described.product,
-                device.busid,
-                device.vid,
-                device.pid
-            );
-        }
-        Ok(reply.len())
-    }
-    .await;
-    let length = result.map_err(device_error)?;
     driver
-        .write_all(&reply[..length])
+        .write_all(reply)
         .await
-        .context("answering the driver's import request")
-        .map_err(driver_error)?;
-    if length == wire::OP_HEADER_BYTES {
-        return Err(device_error(anyhow!("the client refused the import")));
-    }
+        .context("answering the driver's import request")?;
     Ok(driver)
 }
 
@@ -449,6 +475,7 @@ struct Submitted {
     ep: u32,
     length: u32,
     packets: u32,
+    setup: [u8; 8],
     /// The isochronous packets the driver asked for; the reply must keep their layout.
     iso: Box<[wire::IsoPacket]>,
 }
@@ -475,7 +502,7 @@ impl InFlight {
 
 /// Passes USB/IP both ways until an end closes or `stop` is notified. The driver's connection
 /// stays open for the detach.
-async fn pump<T>(driver: &mut TcpStream, tunnel: T, stop: &Notify) -> Result<Closed>
+async fn pump<T>(driver: &mut TcpStream, tunnel: T, stop: &Notify, check: Check) -> Result<Closed>
 where
     T: AsyncRead + AsyncWrite + Unpin,
 {
@@ -487,7 +514,7 @@ where
     let mut driver_pacer = Pacer::new(Some(RELAY_RATE), RELAY_BURST, Instant::now());
     tokio::select! {
         result = commands(&mut from_driver, &mut to_client, &flight, &mut client_pacer, &activity) => result.map(|()| Closed::Driver),
-        result = replies(&mut from_client, &mut to_driver, &flight, &mut driver_pacer, &activity) => result.map(|()| Closed::Device),
+        result = replies(&mut from_client, &mut to_driver, &flight, &mut driver_pacer, &activity, check) => result.map(|()| Closed::Device),
         () = stop.notified() => Ok(Closed::Requested),
         () = idle_for(&activity, &flight, IDLE_TIMEOUT, IDLE_CHECK) => Ok(Closed::Idle),
     }
@@ -594,6 +621,7 @@ where
                 base,
                 length,
                 packets,
+                setup,
                 ..
             } => {
                 let mut flight = flight.lock().unwrap();
@@ -605,6 +633,7 @@ where
                     ep: base.ep,
                     length,
                     packets,
+                    setup,
                     iso: wire::iso_descriptors(&message[wire::HEADER_BYTES..], packets)
                         .context("the driver's packet descriptors")?
                         .collect(),
@@ -638,6 +667,7 @@ async fn replies<R, W>(
     flight: &Mutex<InFlight>,
     pacer: &mut Pacer,
     activity: &Mutex<Instant>,
+    check: Check,
 ) -> Result<()>
 where
     R: AsyncRead + Unpin,
@@ -709,6 +739,13 @@ where
         from.read_exact(&mut message[wire::HEADER_BYTES..])
             .await
             .context("reading the tunnel")?;
+        // What the device says about itself must stay what was read before it was attached.
+        if let Some((_, _, submitted)) = &answered
+            && submitted.ep == 0
+            && submitted.direction == wire::DIR_IN
+        {
+            check.answer(&submitted.setup, &message[wire::HEADER_BYTES..])?;
+        }
         // The driver places isochronous data by the descriptors, so they must describe it.
         if let Some((seqnum, length, submitted)) = answered
             && !submitted.iso.is_empty()
@@ -744,6 +781,7 @@ mod tests {
                     ep,
                     length: 64,
                     packets: 0,
+                    setup: [0; 8],
                     iso: Box::default(),
                 };
                 flight.submits.insert(seqnum, submitted);

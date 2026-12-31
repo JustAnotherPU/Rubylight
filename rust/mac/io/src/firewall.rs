@@ -25,11 +25,11 @@ fn problem(state: &str, blocks_all: &str, host: &str) -> Option<&'static str> {
         None
     } else if state.contains("State = 2") || blocks_all.contains("set to enabled") {
         Some(
-            "The macOS firewall blocks all incoming connections. Turn that off in System Settings > Network > Firewall > Options.",
+            "The macOS firewall blocks all incoming connections. Turn that off in System Settings > Network > Firewall > Options",
         )
     } else if host.contains("is blocked") {
         Some(
-            "The macOS firewall blocks Rubylight. Allow incoming connections for it in System Settings > Network > Firewall > Options.",
+            "The macOS firewall blocks Rubylight. Allow incoming connections for it in System Settings > Network > Firewall > Options",
         )
     } else {
         None
@@ -46,4 +46,23 @@ pub fn problems(program: &Path, _base_port: u16) -> Result<Vec<String>> {
         .map(str::to_owned)
         .into_iter()
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::problem;
+
+    /// The host's warning ends each with a full stop and goes on after it.
+    #[test]
+    fn a_firewall_problem_leaves_its_full_stop_to_the_warning() {
+        let everything = problem("State = 2", "", "").unwrap();
+        let rubylight = problem("State = 1", "", "The application is blocked").unwrap();
+        assert!(everything.contains("blocks all") && rubylight.contains("blocks Rubylight"));
+        assert!(!everything.ends_with('.') && !rubylight.ends_with('.'));
+        assert_eq!(problem("State = 0", "", "The application is blocked"), None);
+        assert_eq!(
+            problem("State = 1", "", "The application is permitted"),
+            None
+        );
+    }
 }

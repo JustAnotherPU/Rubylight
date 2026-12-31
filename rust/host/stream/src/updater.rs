@@ -24,7 +24,7 @@ mod warnings;
 #[cfg(target_os = "linux")]
 use package as platform;
 #[cfg(target_os = "linux")]
-pub use package::install_as_root;
+pub use package::{install_as_root, tell_older_gamescope};
 #[cfg(windows)]
 use setup as platform;
 #[cfg(target_os = "macos")]
@@ -40,9 +40,10 @@ pub use release::{Installer, client, installer, release_list};
 #[cfg(any(windows, all(test, not(target_os = "macos"))))]
 use warnings::setup_failure;
 #[cfg(all(test, not(target_os = "macos")))]
-use warnings::{AUTOMATIC_ATTEMPT, FAILED_VERSION, LAST_CHECK, restart_warning};
+use warnings::{AUTOMATIC_ATTEMPT, FAILED_VERSION, LAST_FOUND, restart_warning};
 pub use warnings::{
     DISPLAY_DRIVER, GAMEPAD_DRIVER, RESTART_WINDOWS, UPDATE_FAILED, remember_check,
+    remembered_result,
 };
 use warnings::{
     NEXT_REPORT, driver_warnings, raise_failed_install, remember_attempt, remembered_check,
@@ -115,8 +116,9 @@ pub fn status(h: &Shared) -> Value {
     state["last_install"] = last_install(&h.directory);
     // Null once Windows has restarted.
     state["restart"] = json!(restart_text());
-    // Nobody rewrites a failure when the package manager or install.sh brings that release after all.
-    #[cfg(target_os = "linux")]
+    // Nobody rewrites a failure when the package manager, install.sh or a new copy of the Mac app
+    // brings that release after all.
+    #[cfg(not(windows))]
     if state["last_install"]["phase"] == "failed"
         && state["last_install"]["version"]
             .as_str()
@@ -163,26 +165,28 @@ pub fn next_check_at(interval: i64, checked_at: u64, failures: u64, now: u64) ->
     Some(checked_at + wait)
 }
 
+/// The automatic check schedule by the settings of now.
+fn automatic_checks(h: &Shared) -> schedule::Schedule {
+    let config = h.config.read().unwrap();
+    schedule::Schedule {
+        interval: config.update_check_interval(),
+        time: config.update_check_time(),
+    }
+}
+
 fn next_check(h: &Shared) -> Option<u64> {
-    let schedule = {
-        let config = h.config.read().unwrap();
-        schedule::Schedule {
-            interval: config.update_check_interval(),
-            time: config.update_check_time(),
-        }
-    };
-    let (mut checked_at, failures) = {
+    let schedule = automatic_checks(h);
+    let (checked_at, failures, recheck) = {
         let state = h.updates.lock().unwrap();
         (
             state["checked_at"].as_u64().unwrap_or(0),
             state["check_failures"].as_u64().unwrap_or(0),
+            state["recheck"] == true,
         )
     };
-    // With an interval the host checks whenever it starts. With a time of day
-    // it must not, or a PC switched on in the evening would check and install
-    // then: the last check from before the restart counts.
-    if checked_at == 0 && schedule.time.is_some() {
-        checked_at = remembered_check(h);
+    // Beta releases was switched since the last check.
+    if recheck && schedule.interval > 0 {
+        return Some(0);
     }
     schedule::next_at(schedule, checked_at, failures, now(), &local_clock)
 }
@@ -381,6 +385,31 @@ pub fn cancel(h: &Shared) -> Result<()> {
     Ok(())
 }
 
+/// The settings no longer want the update under way.
+fn give_up(state: &mut Value) {
+    state["phase"] = json!("idle");
+    state["download_id"] = Value::Null;
+    // A half-finished download is not resumed: its folder goes at the next
+    // tidy, which skips a download it believes is still running.
+    state["partial"] = Value::Null;
+    tidy_soon();
+}
+/// [`give_up`] for a beta that isn't being installed yet, once Beta releases is off.
+pub(crate) fn give_up_beta(state: &mut Value) {
+    let queued = matches!(
+        state["phase"].as_str(),
+        Some("waiting" | "downloading" | "ready")
+    );
+    let beta = state["releases"].as_array().is_some_and(|releases| {
+        releases
+            .iter()
+            .any(|r| r["prerelease"] == true && r["tag_name"] == state["queued_version"])
+    });
+    if queued && beta {
+        give_up(state);
+    }
+}
+
 /// Called by maintenance. All admission checks and the final handoff share the
 /// Moonlight launch lock, so a connection cannot slip between the check and setup.
 pub fn poll(h: &Shared) {
@@ -418,6 +447,10 @@ fn poll_with(h: &Shared, hashed: Option<Hashed>, hash: &dyn Fn(&std::path::Path)
     let Ok(transition) = h.launch_transition.try_lock() else {
         return;
     };
+    // An update ends the host, and the USB driver's installation is not to be left to itself.
+    if h.usb_setup.running() {
+        return;
+    }
     let phase = h.updates.lock().unwrap()["phase"]
         .as_str()
         .unwrap_or("idle")
@@ -443,12 +476,7 @@ fn poll_with(h: &Shared, hashed: Option<Hashed>, hash: &dyn Fn(&std::path::Path)
             .as_ref()
             .is_some_and(|r| r["prerelease"] == true && !prereleases)
     {
-        state["phase"] = json!("idle");
-        state["download_id"] = Value::Null;
-        // A half-finished download is not resumed: its folder goes at the next
-        // tidy, which skips a download it believes is still running.
-        state["partial"] = Value::Null;
-        tidy_soon();
+        give_up(&mut state);
         return;
     }
     drop(state);
@@ -607,10 +635,67 @@ fn poll_with(h: &Shared, hashed: Option<Hashed>, hash: &dyn Fn(&std::path::Path)
                 let reason = format!("{error:#}");
                 failed(&mut state, error);
                 drop(state);
+                // Nobody took the download over.
+                tidy_soon();
                 report_failed_install(h, Some(reason));
             }
         }
     }
+}
+
+/// Waits beside the host, for at most `limit`, until `child` has installed `package`. Then the host
+/// restarts into the new version, which ends its streams, or says why it could not (`refusal`, from
+/// the exit code and what `child` wrote to its stderr).
+#[cfg(not(windows))]
+fn follow(
+    h: &Shared,
+    child: std::process::Child,
+    package: &Path,
+    version: &str,
+    limit: Duration,
+    refusal: fn(Option<i32>, &str) -> anyhow::Error,
+    installed: fn(),
+) {
+    let (h, version) = (h.clone(), version.to_owned());
+    let download = package.parent().map(Path::to_path_buf);
+    let record = |h: &Shared, outcome: Value| {
+        let file = h.directory.join("update-result.json");
+        if let Err(error) = butterpollo_session::state::write_json(&file, &outcome) {
+            tracing::warn!("the update's record could not be saved: {error:#}");
+        }
+    };
+    std::thread::spawn(move || {
+        let (sender, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || sender.send(child.wait_with_output()));
+        // If it hangs, the next attempt is still possible.
+        let result = result.recv_timeout(limit);
+        if let Some(download) = &download {
+            remove_download(download);
+        }
+        let error = match result {
+            Ok(Ok(done)) if done.status.success() => {
+                let said = String::from_utf8_lossy(&done.stderr);
+                if !said.trim().is_empty() {
+                    tracing::warn!("the update is installed: {}", said.trim());
+                }
+                record(&h, json!({"version": version, "phase": "installed"}));
+                installed();
+                h.request_stop("update_installed", true);
+                return;
+            }
+            Ok(Ok(done)) => refusal(done.status.code(), &String::from_utf8_lossy(&done.stderr)),
+            Ok(Err(error)) => error.into(),
+            Err(_) => refusal(None, ""),
+        };
+        let reason = format!("{error:#}");
+        // Kept, so that no automatic update tries this release again after a restart.
+        record(
+            &h,
+            json!({"version": version, "phase": "failed", "error": reason}),
+        );
+        failed(&mut h.updates.lock().unwrap(), error);
+        report_failed_install(&h, Some(reason));
+    });
 }
 
 /// The update record a host writes when it starts setup. It names the

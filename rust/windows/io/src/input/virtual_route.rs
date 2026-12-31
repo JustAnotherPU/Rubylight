@@ -299,6 +299,7 @@ impl Injector {
         if !self.touchpad {
             return;
         }
+        butterpollo_input_policy::local_use::sent();
         let now = Instant::now();
         if self.vhf_touchpad {
             if let Some((active, early)) = vhf_input::VHF_TOUCHPAD.apply(contacts, buttons, now) {

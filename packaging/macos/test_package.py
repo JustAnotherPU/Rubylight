@@ -81,6 +81,13 @@ for busy in [0, 2, 4, 5] {
     }, pause: { pauses += 1 })
     precondition(calls == min(5, busy + 1) && pauses == min(3, busy))
 }
+try command("/usr/bin/true", [])
+for (tool, args) in [("/usr/bin/false", []), ("/bin/sleep", ["30"])] {
+    let began = Date()
+    var failed = false
+    do { try command(tool, args, limit: 1) } catch { failed = true }
+    precondition(failed && Date().timeIntervalSince(began) < 5)
+}
 let app = root.appendingPathComponent("Rubylight.app")
 let latest = root.appendingPathComponent(CommandLine.arguments[2])
 keepLatest(latest, for: app, identifier: "test.host")
@@ -254,6 +261,18 @@ print("nothing")
             libraries.return_value = ["/opt/homebrew/lib/libopus.dylib"]
             with self.assertRaisesRegex(ValueError, "outside"):
                 package.check_binary(Path("Rubylight"))
+
+    @unittest.skipUnless(sys.platform == "darwin", "Needs lipo and otool")
+    def test_a_real_program_passes_the_check(self):
+        with tempfile.TemporaryDirectory() as work:
+            main, binary = Path(work) / "main.swift", Path(work) / "test"
+            main.write_text("print(1)\n")
+            for arch in ("arm64", "x86_64"):
+                subprocess.run(["xcrun", "swiftc", "-target", f"{arch}-apple-macosx{package.MINIMUM}", main, "-o", binary], check=True)
+                if arch == "arm64":
+                    package.check_binary(binary)
+                else:
+                    self.assertRaises(subprocess.CalledProcessError, package.check_binary, binary)
 
     def test_signing_requires_runtime_and_timestamp_without_exceptions(self):
         target = Path("Rubylight.app")

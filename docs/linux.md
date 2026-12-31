@@ -98,7 +98,7 @@ ends. Disconnecting while the game stays open leaves its layout in place for res
 
 ## Gamescope
 
-Install Gamescope, libei and XWayland. In **Settings → Games**, choose **Run games in a private
+Install Gamescope or the Rubylight Gamescope package below, libei and XWayland. In **Settings → Games**, choose **Run games in a private
 Gamescope display** to include future imports, or set it for one device. Choose **Always** or
 **Never** under a game's **Display** settings to override that default. Desktop still streams the
 desktop. For a custom entry, use
@@ -112,11 +112,14 @@ openSUSE Tumbleweed and Arch. Its packages appear in the downloads of each
 [release](https://github.com/RamazanKara/Rubylight/releases/latest) once the
 separate Gamescope job attaches them; `SHA256SUMS-gamescope` lists them. If a
 package is not there yet, the release is still valid and that job can be
-re-run. HDR and frame pacing need Vulkan loader 1.3.296 or newer; Ubuntu
+re-run. Install it once by hand: from then on it is
+[updated together with Rubylight](linux-install.md#update). HDR and frame pacing need Vulkan loader 1.3.296 or newer; Ubuntu
 24.04's 1.3.275 loader is older, so Vulkan games that use the system's loader
 get neither. Steam games in a current Steam Runtime Sniper container
 (2026-08-11 / pressure-vessel 0.20260326.0 or newer) bring their own. It can
 follow the game's frame timing and keep fractional rates such as 59.94 Hz.
+It also puts the mouse pointer into the picture, which the system's Gamescope leaves out of a
+stream, and opens Steam Big Picture in full size.
 [Build and package details](../packaging/gamescope/README.md). Rubylight uses
 it automatically when installed. Keep system Gamescope installed for fallback
 where available.
@@ -358,7 +361,8 @@ A desktop with a system tray can also open the console from the Rubylight icon.
 
 For kernel input, the active local graphical session on the primary seat needs access to
 `/dev/uinput` and `/dev/uhid`. The package installs and reapplies udev rules. See
-[input access](linux-install.md#first-launch) if a controller is missing. Switching users revokes virtual input and ends the session. A compositor
+[input access](linux-install.md#first-launch) if a controller is missing, and
+[private games before sign-in](linux-install.md#private-games-before-sign-in) for controllers without a login. Switching users revokes virtual input and ends the session. A compositor
 can also handle input scoped to its own display. While Plasma assigns a touch screen or
 pen to the streamed display, Rubylight maps contacts across the desktop and keeps
 processing other input.

@@ -1606,6 +1606,29 @@ fn a_browser_quit_only_stops_the_stream_that_confirmed_it() {
     assert!(f.host.current_app.lock().unwrap().is_none());
 }
 
+/// Started on the TV, ended from the phone: Moonlight's Quit names no game, and Launch apps is all
+/// it takes. Only the named Quit of Nightjar asks for the game's own device.
+#[tokio::test]
+async fn an_unnamed_quit_from_another_paired_device_ends_the_game() {
+    use butterpollo_session::{session::Role, state::LAUNCH_APPS};
+    for allowed in [false, true] {
+        let f = crate::state::test_support::Fixture::new();
+        let h = &f.host;
+        let phone = f.client(if allowed { u32::MAX } else { !LAUNCH_APPS });
+        let mut tv = phone.clone();
+        tv.uuid = "tv".into();
+        running_app(&f, &tv.uuid);
+        let playing = f.session(tv, Role::Stream);
+        let target = super::QuitTarget::capture(h);
+        let answer = super::quit::cancel_app(h.clone(), f.connection(true), target);
+        if allowed {
+            assert_cancel(answer, 200).await;
+        }
+        assert_eq!(playing.stopping(), allowed);
+        assert_eq!(h.current_app.lock().unwrap().is_none(), allowed);
+    }
+}
+
 #[tokio::test]
 async fn guest_rights_block_quit_after_leaving_only_for_the_game_joined() {
     use crate::{

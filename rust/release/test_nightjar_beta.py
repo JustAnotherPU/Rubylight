@@ -216,6 +216,20 @@ class Nightjar(unittest.TestCase):
         self.call('9.8.1-beta.5')
         self.assertEqual(self.sent, [*first, ('DELETE', beta.NIGHTJAR, 'releases/14')])
 
+    def test_the_newest_seven_betas_stay(self):
+        # Nightjar up to 8.3.1 reads only the newest ten releases, so a full one has to stay among them.
+        numbers = range(9, 0, -1)
+        self.app = [*(release(f'v9.8.1-beta.{number}') for number in numbers), release('v9.8.0')]
+        for number in reversed(numbers):
+            self.tag(f'v9.8.1-beta.{number}')
+        self.commit('fix: x', {'app/src/App.java': 'x'})
+        deleted = [f'deleted v9.8.1-beta.{number}' for number in (1, 2)]
+        said = self.call('9.8.1-beta.10').splitlines()
+        self.assertEqual([line for line in said if line.startswith('deleted')], deleted)
+        # Somebody else's are not ours to delete.
+        self.app = [*(release(f'v9.8.1-beta.{number}', bot=False) for number in numbers), release('v9.8.0')]
+        self.assertNotIn('deleted', self.call('9.8.1-beta.11'))
+
 
 class Today(unittest.TestCase):
     def test_the_text_fits_the_packages_a_release_has(self):
@@ -273,7 +287,7 @@ class Today(unittest.TestCase):
         self.assertRegex(nightjar_beta.VERSION_NAME.search((beta.ROOT / 'client/app/build.gradle').read_text(encoding='utf-8'))[2], r'^\d+\.\d+\.\d+')
         self.assertRegex((beta.ROOT / 'rust/release/next-version').read_text(encoding='utf-8'), r'\A\d+\.\d+\.\d+\n\Z')
         for path in sorted((beta.ROOT / 'client/notes.d').glob('*.md')):
-            if path.name != 'README.md':
+            if path.name not in ('README.md', 'headline.md'):
                 self.assertTrue(nightjar_beta.bullets(path.read_text(encoding='utf-8'), path.name)[1], path.name)
 
 

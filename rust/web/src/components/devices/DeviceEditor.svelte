@@ -14,7 +14,7 @@
   import DeviceDisplayOverrides from './DeviceDisplayOverrides.svelte';
   import { errorMessage as reason } from '../../lib/errors';
   import OverrideCascadeCards from '../library/OverrideCascadeCards.svelte';
-  import { CASCADE_GROUPS, setCount } from '../library/override-cascade';
+  import { CASCADE_KEYS, setCount } from '../library/override-cascade';
   import DeviceFoldersSection from './DeviceFoldersSection.svelte';
   import DevicePermissions from './DevicePermissions.svelte';
   import { accessOf, coopJoinAfterAccess, coopJoinAfterSwitch, withAccess, type Access } from './access';
@@ -79,7 +79,7 @@
   // Custom permissions, or a granted Host control, Sleep PC or USB devices, open the section.
   // Nothing closes it again: unticking a box must not snap it shut under the cursor.
   const granted = () =>
-    accessOf(draft.perm) === 'custom' || draft.host_control || draft.pairing_approve || draft.allow_sleep || draft.allow_restart_shutdown || draft.allow_usb;
+    accessOf(draft.perm) === 'custom' || draft.host_control || draft.pairing_approve || draft.allow_sleep || draft.allow_restart_shutdown || draft.allow_usb === true;
   let permissionsOpen = $state(untrack(granted));
   $effect(() => {
     if (granted()) permissionsOpen = true;
@@ -236,15 +236,9 @@
   let presetOpen = $state(untrack(() => presetUnknown));
   const gamepadUnknown = $derived(draft.gamepad !== '' && !GAMEPAD_OPTIONS.some((option) => option.value === draft.gamepad));
   let controllerOpen = $state(untrack(() => gamepadUnknown));
-  // A list is requested before a game is selected. Only devices can change its total.
-  const deviceGroups = [
-    ...CASCADE_GROUPS,
-    { id: 'library', title: 'Game list limits', keys: ['library_limit_total'] },
-  ];
-  const deviceKeys = deviceGroups.flatMap((group) => group.keys);
   const DEVICE_CASCADE_SKIP = ['play_audio_on_pc', 'virtual_display_mode'] as const;
   let streamOpen = $state(
-    untrack(() => setCount(deviceKeys.filter((key) => !DEVICE_CASCADE_SKIP.includes(key as (typeof DEVICE_CASCADE_SKIP)[number])), draft.other_overrides) > 0),
+    untrack(() => setCount(CASCADE_KEYS.filter((key) => !DEVICE_CASCADE_SKIP.includes(key as (typeof DEVICE_CASCADE_SKIP)[number])), draft.other_overrides) > 0),
   );
   let soundOpen = $state(untrack(() => Object.values(draft.audio).some((value) => value !== '') || draft.audio_sink !== ''));
   const openWithUnknown = $derived(
@@ -394,7 +388,6 @@
     {#key cascadeReset}
       <OverrideCascadeCards
         id="{uid}-cascade"
-        groups={deviceGroups}
         layers={[
           { id: 'device', name: draft.name.trim() || 'This device', values: draft.other_overrides },
           { id: 'host', name: 'Host', values: hostConfig },

@@ -1,6 +1,6 @@
 // Generated from rust/core/config/settings.toml by tools/generated_docs.py; do not edit by hand.
 import { type Setting } from '../settings-types';
-import { VIRTUAL_DISPLAY_OS_GATE, read, scales, swapChainWords, virtualDisplayOs } from './rules.gen';
+import { VIRTUAL_DISPLAY_OS_GATE, ownSizesCaution, read, scales, swapChainWords, virtualDisplayOs } from './rules.gen';
 
 export const settings: Setting[] = [
   {
@@ -46,6 +46,19 @@ export const settings: Setting[] = [
     control: { kind: 'select', options: scales },
     default: 0,
     visibleWhen: virtualDisplayOs,
+    hostGated: VIRTUAL_DISPLAY_OS_GATE,
+  },
+  {
+    key: 'virtual_display_sizes',
+    label: 'Your own virtual display sizes',
+    description: 'Add sizes a game can choose on the virtual display, such as 1280 × 1024 for an older game. They count from the next stream.',
+    details: "Choose the size in the game's own display settings. The picture keeps its shape, with black bars where it does not fill your screen. A stream leaves out sizes larger than its own picture, so games still start in the size of your device. Up to 8 sizes. Leave the refresh rate empty unless the game needs a certain one: the size then runs as fast as the virtual display.",
+    category: 'display',
+    group: 'Streamed display',
+    control: { kind: 'display-sizes' },
+    default: [],
+    visibleWhen: virtualDisplayOs,
+    cautionWhen: ownSizesCaution,
     hostGated: VIRTUAL_DISPLAY_OS_GATE,
   },
   {

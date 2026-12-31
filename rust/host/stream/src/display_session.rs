@@ -49,6 +49,7 @@ fn pc_resumes() -> u64 {
     PC_RESUMES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+pub(crate) use apply::displays_going_back;
 pub use apply::{Stop, displays_settling, prepare_stream};
 pub(crate) use apply::{hold_off_wake_watch, prepare_for_launch};
 pub use lifecycle::{PlayersMonitor, Ready, StreamPreparation, retime};
@@ -68,7 +69,7 @@ pub(crate) use policy::{browser_keeps_monitors, virtual_display_layout};
 pub(crate) use screen_change::ScreenSlot;
 pub use screen_change::{launch_offers_screens, offered_screens};
 #[cfg(any(test, feature = "test-support"))]
-pub use test_support::DISPLAYS_SETTLING;
+pub use test_support::{DISPLAYS_GOING_BACK, DISPLAYS_SETTLING};
 use turn::Follow;
 
 /// Resolution, refresh in millihertz and HDR a stream asked its display for.

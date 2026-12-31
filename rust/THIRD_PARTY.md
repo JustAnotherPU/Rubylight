@@ -1,5 +1,11 @@
 # Third-party code
 
+On 2026-12-31 [RamazanKara's Rubylight](https://github.com/RamazanKara/Rubylight) (formerly Butterpollo) added the height channels of 7.1.4 to Nightjar's spatial sound on Apple devices, following [Moonlight V+ PC](https://github.com/qiin2333/moonlight-qt) ([pull request 351](https://github.com/qiin2333/moonlight-qt/pull/351), commit `5e602f6e`, sirius128, qiin2333 and contributors, GPL-3.0). See [NOTICE](../NOTICE) for the files.
+
+On 2026-12-31 [RamazanKara's Rubylight](https://github.com/RamazanKara/Rubylight) (formerly Butterpollo) let Nightjar's desktop stream close its sound output while it is muted in the background, following [Moonlight V+ PC](https://github.com/qiin2333/moonlight-qt) ([pull request 384](https://github.com/qiin2333/moonlight-qt/pull/384), commit `f7e56b97`, Yundi339, qiin2333 and contributors, GPL-3.0). See [NOTICE](../NOTICE) for the files.
+
+On 2026-12-31 [RamazanKara's Rubylight](https://github.com/RamazanKara/Rubylight) (formerly Butterpollo) ported the joining of AV1 frames that arrive in two parts for Apple's decoder from [Moonlight V+ PC](https://github.com/qiin2333/moonlight-qt) ([pull request 168](https://github.com/qiin2333/moonlight-qt/pull/168), commit `2a2b9a8d`, `app/streaming/video/av1obu.cpp`, qiin2333 and contributors, GPL-3.0) to Nightjar. See [NOTICE](../NOTICE) for the files.
+
 On 2026-12-30 [RamazanKara's Rubylight](https://github.com/RamazanKara/Rubylight) (formerly Butterpollo) updated Balanced timing in Nightjar's `MediaCodecVsyncPacer.java`, based on [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) by Cameron Gutman and contributors, GPL-3.0.
 
 On 2026-12-30 [RamazanKara's Rubylight](https://github.com/RamazanKara/Rubylight) (formerly Butterpollo) updated Android performance hints in Nightjar's video path from [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) by Cameron Gutman and contributors and [MoreOrLessSoftware's Vulkan renderer](https://github.com/MoreOrLessSoftware/moonlight-android), both GPL-3.0. [NOTICE](../NOTICE) lists the files.
@@ -704,6 +710,7 @@ On 2026-12-27 [RamazanKara's Rubylight](https://github.com/RamazanKara/Rubylight
 (formerly Butterpollo, GPL-3.0-only) adapted [Punktfunk](https://github.com/punktfunk/punktfunk)
 b8dac8a8, packaging/gamescope/patches. The [numbered patches](../packaging/gamescope/README.md)
 credit Enrico Bühler (unom), luxus (0009) and Maxime Imperatori (0068).
+On 2026-12-31 the patches in `window/` (0002, Enrico Bühler, and 0064, unom) followed from c3b4addc.
 The single-stream adaptations use the [MIT licence](../third-party/licenses/punktfunk-LICENSE-MIT.txt),
 Copyright (c) 2026 unom - Enrico Bühler.
 

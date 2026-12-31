@@ -1,2 +1,0 @@
-# Windows
-- **No more endless flicker when something keeps switching the streamed display off.** With the Exclusive monitor layout, another program on the PC could switch the stream’s display off again and again, and Rubylight kept putting it back. From the third time within a minute, it now leaves your monitors on and only switches the streamed display back on, after a wait of a few seconds. The stream’s card in the console tells you so, and what to try. A single interruption is over as fast as before.

@@ -67,7 +67,7 @@ test('inputs and selects report an invalid value to assistive tech', async () =>
 });
 
 test('a pairing request shows its address first and apart from the name it chose', async () => {
-  const request = { uniqueid: 'a', name: 'Living room TV (from 192.168.4.20)', address: '127.0.0.1', age_seconds: 3, webrtc: true };
+  const request = { uniqueid: 'a', name: 'Living room TV (from 192.168.6.20)', address: '127.0.0.1', age_seconds: 3, webrtc: true };
   for (const out of [await body('PairingBanner', { requests: [request] }), await body('devices/PendingRequest', { request })]) {
     const from = out.indexOf('Pairing request from this PC (a tunnel or proxy)');
     assert.ok(from >= 0, out);
@@ -75,9 +75,9 @@ test('a pairing request shows its address first and apart from the name it chose
     assert.match(out, /<span class="from[^"]*">Pairing request from this PC/);
     assert.doesNotMatch(out, /127\.0\.0\.1/);
   }
-  const banner = await body('PairingBanner', { requests: [{ ...request, address: '192.168.4.30' }] });
-  assert.match(banner, /<span class="from[^"]*">Pairing request from 192\.168\.4\.30<\/span>/);
-  assert.match(banner.replace(/<!--.*?-->/g, ''), /<strong class="name[^"]*"><bdi>Living room TV \(from 192\.168\.4\.20\)<\/bdi> wants to connect\.<\/strong>/);
+  const banner = await body('PairingBanner', { requests: [{ ...request, address: '192.168.6.30' }] });
+  assert.match(banner, /<span class="from[^"]*">Pairing request from 192\.168\.6\.30<\/span>/);
+  assert.match(banner.replace(/<!--.*?-->/g, ''), /<strong class="name[^"]*"><bdi>Living room TV \(from 192\.168\.6\.20\)<\/bdi> wants to connect\.<\/strong>/);
   assert.ok(banner.indexOf('Pairing request from') < banner.indexOf('Living room TV'), banner);
 });
 
@@ -89,7 +89,15 @@ test('a pairing request from the internet asks the owner to expect it', async ()
   assert.match(await body('devices/PendingRequest', { request }), /From the internet: enter its PIN only if you expect this device\./);
   const tunnelled = await body('devices/PendingRequest', { request: { ...request, address: '127.77.3.4' } });
   assert.match(tunnelled, /Pairing request from a device over the internet/);
-  const local = await body('PairingBanner', { requests: [{ ...request, address: '192.168.4.30', internet: false }] });
+  const tailnet = { ...request, address: '127.78.3.4' };
+  const overTailscale = await body('PairingBanner', { requests: [tailnet] });
+  assert.match(overTailscale, /Pairing request from a device on Tailscale/);
+  assert.match(overTailscale.replace(/<!--.*?-->/g, ''), /Phone<\/bdi> wants to connect over Tailscale\./);
+  assert.match(overTailscale, /only if you expect this device/);
+  const pending = await body('devices/PendingRequest', { request: tailnet });
+  assert.match(pending, /Over Tailscale: enter its PIN only if you expect this device\./);
+  assert.doesNotMatch(overTailscale + pending, /internet/);
+  const local = await body('PairingBanner', { requests: [{ ...request, address: '192.168.6.30', internet: false }] });
   assert.doesNotMatch(local, /internet|expect/);
 });
 

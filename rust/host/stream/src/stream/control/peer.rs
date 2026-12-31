@@ -39,6 +39,8 @@ pub(in crate::stream) struct ControlPeer {
     pub(super) guest_blocked: bool,
     pub(super) session: Option<Arc<Session>>,
     pub(super) inputs: Vec<input::Input>,
+    /// Which controllers the client has, so an overtaken packet unplugs none.
+    pub(super) joined_pads: super::joined_pads::JoinedPads,
     /// Only guests can lose their pads to a change of permission. Continue Here
     /// stops the old streams and gives each returning device a new launch.
     pub(super) announcements: Option<Box<Announcements>>,
@@ -85,6 +87,8 @@ pub(in crate::stream) struct ControlPeer {
     /// The launch curtain's state (0x5548), for a stream whose launch asked.
     pub(super) launch_curtain: super::launch_curtain::PeerCurtain,
     pub(super) guest_revision: Option<((u64, u64), u64)>,
+    /// The Steam game the stream shows (0x555D), for a stream whose launch asked.
+    pub(super) running_game: super::running_game::PeerGame,
     /// The session's settings for control packets that read them.
     pub(super) config: PeerConfig,
     /// The display scale a client-drawn cursor's shapes are sized for, read off this thread.
@@ -143,6 +147,7 @@ impl ControlPeer {
             guest_blocked: false,
             session,
             inputs: vec![],
+            joined_pads: Default::default(),
             announcements: launch
                 .guest()
                 .map(|_| Box::new(Announcements::new(h.device_guests.controller_epoch(launch)))),
@@ -171,6 +176,7 @@ impl ControlPeer {
             launch_curtain: Default::default(),
             guest_revision: crate::extensions::guests_changed_stream(launch)
                 .then(|| super::guests::revision(h)),
+            running_game: Default::default(),
             config: Default::default(),
             cursor_scale: Default::default(),
             pre_active_packets: std::collections::VecDeque::new(),

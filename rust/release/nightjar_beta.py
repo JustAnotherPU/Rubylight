@@ -8,8 +8,8 @@ passed (nightjar-mirror.yml): if it didn't yet, the newest one below it that nig
 says which. None from before Nightjar's last beta. On top of it, outside any branch, it tags one commit that only sets the version and adds the
 release text. The tag starts nightjar's release.yml, which builds, signs and publishes it like any release, and clears it
 away if that fails. There is none while a release is under way or when the app didn't change since its last beta. Before the
-tag it deletes what the new beta makes superfluous: betas older than the newest full release, betas that were never
-published, and the release candidates of before 8.3.2.
+tag it deletes what the new beta makes superfluous: betas older than the newest full release, of the newer ones all but the
+newest seven, betas that were never published, and the release candidates (8.3.1-rc.N).
 
 `folder` is a clone of nightjar with its whole history. Without --rehearse, which only prints the text, the token in GH_TOKEN
 must be allowed to write there.
@@ -70,11 +70,14 @@ def say(text):
 
 
 def outdated(clone, app, tags):
-    """The betas a full release replaced, those that were never published and have a newer one, and the candidates a beta contains."""
+    """The betas a full release replaced, those beyond the newest seven, those that were never published and have a newer one, and the
+    candidates a beta contains."""
     full, last = newest(app, beta=False), newest(app, beta=True)
     published = {made['tag'] for made in app if not made['draft']}
+    surplus = sorted((made['tag'] for made in app if made['bot'] and made['tag'] in published and key(made['tag']) and '-' in made['tag']),
+                     key=key)[:-beta.KEEP]
     for tag in sorted({made['tag'] for made in app} | set(tags)):
-        if key(tag) and '-' in tag and (key(tag) < key(full) or tag not in published and last and key(tag) < key(last)):
+        if key(tag) and '-' in tag and (key(tag) < key(full) or tag in surplus or tag not in published and last and key(tag) < key(last)):
             yield tag
         # As a beta, a candidate was one commit beside main.
         elif beta.CANDIDATE.fullmatch(tag) and last and beta.contains(last, f'{tag}^', clone):

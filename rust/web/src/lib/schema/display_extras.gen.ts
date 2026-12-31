@@ -39,7 +39,7 @@ export const settings: Setting[] = [
     key: 'virtual_display_refresh',
     label: 'Virtual display refresh rate',
     description: 'Runs the virtual display at a multiple of the stream rate or a fixed ceiling for smoother pacing. Leave on 2× unless tuning frame pacing; use Off to match the stream rate.',
-    details: 'All choices except Off cap the frame rate when Frame limiter is set to Automatic, and use 1000 Hz for VRR devices. Falls back to the highest supported rate if a mode is rejected.',
+    details: 'All choices except Off cap the frame rate when Frame limiter is set to Automatic, and use 1000 Hz for VRR devices. Falls back to the highest supported rate if a mode is rejected. Off is for a game that insists on 60 Hz, for example one that does not start in fullscreen: start it from a 60 fps stream. Other games run smoother without it.',
     category: 'frame-limiting',
     group: 'Frame limiter',
     control: { kind: 'select', options: [{ value: 'legacy', label: '2× stream rate' }, { value: 'enabled', label: '4× stream rate' }, { value: '480hz', label: '480 Hz' }, { value: 'vrr', label: '1000 Hz' }, { value: 'disabled', label: 'Off (match stream rate)' }] },

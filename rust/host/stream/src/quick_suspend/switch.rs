@@ -371,22 +371,22 @@ fn remember_windows(h: &Host) -> Option<()> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     };
-    let (identity, output) = {
+    let output = {
         let slot = slot();
         let parked = slot.as_ref()?;
-        let identity = parked.app.display.clone()?;
+        let identity = parked.app.display.as_ref()?;
         let (display, _) = parked.displays.values().find(|(display, _)| {
-            !display.is_joined() && display.display_identity() == Some(&identity)
+            !display.is_joined() && display.display_identity() == Some(identity)
         })?;
         if parked.app.background || !parked.app.has_game_process() {
             return None;
         }
-        (identity, display.output())
+        display.output()
     };
     let processes = crate::process::session_processes().ok()?;
     let pids = slot().as_ref()?.app.window_processes_in(&processes).ok()?;
     let windows = crate::display_session::game_windows::of_parked(&pids, &output)?;
-    slot().as_mut()?.app.displaced = Some((identity, windows));
+    slot().as_mut()?.app.displaced = Some(windows);
     Some(())
 }
 
@@ -492,8 +492,7 @@ pub(crate) fn restore(h: &Host, failed: bool) {
     // Quit can beat the next housekeeping tick, even during teardown.
     let unstarted = saved.unstarted();
     let Parked {
-        #[cfg_attr(not(windows), expect(unused_mut))]
-        mut app,
+        app,
         suspended,
         was_paused,
         displays,
@@ -505,10 +504,6 @@ pub(crate) fn restore(h: &Host, failed: bool) {
     *h.confirmations.lock().unwrap() = Default::default();
     h.quick_suspend.returns.fetch_add(1, Ordering::Release);
     let app_id = app.id;
-    #[cfg(windows)]
-    if let Some((_, windows)) = &mut app.displaced {
-        windows.forget_input();
-    }
     *current = Some(app);
     *slot = Some(suspended);
     h.quick_suspend.changed(&slot);

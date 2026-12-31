@@ -817,6 +817,41 @@ fn settling_displays_keep_power_actions_busy() {
     assert!(idle_or_busy(&f.host).is_ok());
 }
 
+/// Displays an ended stream left are tried again within seconds, and Sleep PC leaves them that
+/// moment. Not for good, and nothing else waits: putting them back by hand least of all.
+#[tokio::test]
+async fn sleep_waits_a_moment_for_displays_that_go_back() {
+    use crate::display_session::DISPLAYS_GOING_BACK;
+    let f = Fixture::new();
+    fake(&f);
+    device(&f, true);
+    let token = capabilities(&f).await.field("SleepToken");
+    let sleeps = |now| may_sleep(&f.host, now).is_some();
+    let (at, later) = (Instant::now(), Duration::from_secs);
+    assert!(sleeps(at));
+    DISPLAYS_GOING_BACK.with(|going| going.set(true));
+    let (answer, mut asked) = tokio::sync::oneshot::channel();
+    let request = Request::parse(true, Some(&format!("token={token}")), 0, false);
+    sleep_blocking(
+        &f.host,
+        &f.connection(true),
+        &Default::default(),
+        &request,
+        answer,
+    );
+    assert_eq!(asked.try_recv().unwrap().status(), StatusCode::CONFLICT);
+    let at = Instant::now();
+    assert!(!sleeps(at + later(14)));
+    assert!(idle(&f.host).is_some());
+    assert!(sleeps(at + later(15)));
+    DISPLAYS_GOING_BACK.with(|going| going.set(false));
+    assert!(sleeps(at + later(16)));
+    // The next stream's displays get their own time.
+    DISPLAYS_GOING_BACK.with(|going| going.set(true));
+    assert!(!sleeps(at + later(60)));
+    DISPLAYS_GOING_BACK.with(|going| going.set(false));
+}
+
 mod hsc16_tests {
     use super::super::*;
     use crate::state::test_support::Fixture;

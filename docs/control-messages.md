@@ -236,7 +236,7 @@ The second line appears only when the host offers something, and stock clients i
 | Id | Name | Crate type | Direction | Offered | Serverinfo element |
 | --- | --- | --- | --- | --- | --- |
 | `0x5539` | FEC report | `fec_report::FecReport` | client to host | always | `FecControlVersion` |
-| `0x553A` | USB forwarding | `usb::UsbMessage` | both | while `usb_forwarding` is on and the USB/IP driver is installed | none (native API feature `usb`) |
+| `0x553A` | USB forwarding | `usb::UsbMessage` | both | while USB devices are on (`usb_forwarding`) and the USB/IP driver is installed | none (native API feature `usb`) |
 | `0x553B` | Text input | `text_input::TextInputRequest`, `text_input::TextInputNotice` | both | while `keyboard` and `keyboard_follows_focus` are on (the default) | `TextInputVersion` |
 | `0x553C` | Rate change | `rate_change::RateChangeRequest`, `rate_change::RateChangeResult` | both | for a launch with `rlRateChange=1` | none |
 | `0x553D` | Pipeline rates | `pipeline_rates::PipelineRatesRequest`, `pipeline_rates::PipelineRatesReport` | both | always | `PipelineRatesVersion` |
@@ -256,6 +256,7 @@ The second line appears only when the host offers something, and stock clients i
 | `0x5548` | Launch curtain | `launch_curtain::CurtainState` | host to client | on a stream whose launch sent `rlLaunchCurtain=1`, while `launch_curtain` is on (not the default) | `LaunchCurtainVersion` |
 | `0x5554` | Numbered input and its confirmation | `input_repeat::Sender`, `input_repeat::Receiver` | both | on a stream whose launch sent `rlInputRepeat=1` | `InputRepeatVersion` |
 | `0x555E` | Screen change | `screen_change::Request`, `screen_change::Outcome` | both | on a stream whose launch named both screens (`rlScreenChange=1`, `rlOtherScreen`) and whose own virtual display lists both sizes | `ScreenChangeVersion` |
+| `0x555D` | Running game | `running_game::encode` | host to client | on a stream whose launch sent `rlRunningGame=1` | none |
 | `0x555F` | Guests changed | `guests_changed::NOTICE` | host to client | on a stream that asked with `rlGuestsChanged=1` | `GuestsChangedVersion` |
 
 `0x5508` (clipboard sync, above) goes on the same second line. `0x5506`-`0x5510` belong to other clients and hosts: Rubylight takes `0x5508` with Moonlight V+'s frame unchanged and defines nothing else there. Nightjar sends `0x5510` (FEC summary, Moonlight V+'s format) only to a host whose `DESCRIBE` has `x-ss-video[0].fecControlVersion`, which Rubylight does not send.
@@ -280,16 +281,18 @@ The client sends one every second while `0x5539` is offered, from its first vide
 
 ### 0x553A USB forwarding
 
-Every message starts with an 8-byte header: `0 version u8`, `1 kind u8`, `2 reserved u16`, `4 request_id u32`. The client picks a non-zero `request_id`, unique per attachment in the stream, and every later message about that device carries it.
+Every message starts with an 8-byte header: `0 version u8` (2; 1 from peers before 8.3.1), `1 kind u8`, `2 reserved u16`, `4 request_id u32`. The client picks a non-zero `request_id`, unique per attachment in the stream, and every later message about that device carries it.
 
 | Kind | Direction | Body after the header | Size |
 | --- | --- | --- | --- |
 | 0 ATTACH_REQUEST | client to host | `8 vid u16`, `10 pid u16`, `12 class u8` (bDeviceClass, or the first interface's class when that is 0), `13 speed u8` (USB/IP: 1 low, 2 full, 3 high, 4 wireless, 5 super, 6 super+), `14 busid_len u8` (1-31), `15 name_len u8` (0-64), then the USB/IP busid in ASCII and the name in UTF-8 | 16 + busid + name |
 | 1 TUNNEL_READY | host to client | `8 token [u8; 16]`: open the [USB tunnel](native-api.md#usb-forwarding) within 30 s | 24 |
 | 2 DETACH | both | none. From the client: the user detached or unplugged the device. From the host: it detached the device (console, limit, end of session), so the client stops exporting it. | 8 |
-| 3 STATUS | host to client | `8 state u8` (0 attached, 1 detached, 2 refused, 3 failed), `9 reason u8` (0 none, 1 permission, 2 disabled, 3 limit, 4 driver, 5 tunnel timeout, 6 device error, 7 session end), `10 reserved u16` | 12 |
+| 3 STATUS | host to client | `8 state u8` (0 attached, 1 detached, 2 refused, 3 failed, 4 waiting), `9 reason u8` (0 none, 1 permission, 2 disabled, 3 limit, 4 driver, 5 tunnel timeout, 6 device error, 7 session end, 8 locked, 9 network adapter, 10 too many tries, 11 driver failed before the restart its installation asked for), `10 reserved u16` | 12 |
 
-Nothing attaches by itself, and every attachment ends with the session or the connection.
+**Waiting** (version 2): the PC is locked and holds the request; it answers TUNNEL_READY or refuses it once somebody signed in. The client keeps the request open and shows it, and DETACH takes it back. Meanwhile the client uses the device for the stream again, because it may be what signs in, and opens it anew on TUNNEL_READY, within the token's 30 s. A version 1 client gets neither the state nor the reasons 8 to 10: its request is refused at once instead, without a reason. Reason 11 reaches it as 4.
+
+Every attachment ends with the session or the connection.
 
 ### 0x553B text input
 
@@ -471,6 +474,19 @@ The control message starts with `0 version u8 = 1`, `1 kind u8`:
 The host applies an event once, whichever copy comes first: from a datagram only the next number, from ENet any higher one. It confirms new events at once and states every 8 ms, and never a datagram that a newer one overtook. An event's ENet message leaves alone, because Wi-Fi can hold two packets sent together back for some milliseconds. Unless a confirmation comes first, datagrams with it follow after 2 and 4 ms, then every 4 ms. States are repeated after 8 ms. Both get slower while the host stays silent. A controller button that comes back within 1 ms, because press and release arrived together, is held for 17 ms so that a game sees it. Sticks and the analog way of a trigger don't wait for that.
 
 A client uses this only when serverinfo has `InputRepeatVersion`, it sent `rlInputRepeat=1`, and `DESCRIBE` lists both `0x5554` and `a=x-rl-direct-input:1`. All others keep `0x0206` and single-packet datagrams.
+
+### 0x555D running game (5 bytes)
+
+The host says which game of the Steam store runs, so that Steam on the device can use the controller layout of that game. The client asks with `rlRunningGame=1` at launch or resume, and the host confirms by listing `0x555d` in `a=x-rl-control` in `DESCRIBE`. An older host ignores the parameter and never lists it. An older client never asks.
+
+| Offset | Type | Field | Rule |
+| --- | --- | --- | --- |
+| 0 | u8 | version | `1` |
+| 1 | u32 | app | the game's number in the Steam store, below `0x80000000`; `0` while none runs |
+
+It goes out on encrypted, reliable, ordered ENet channel 0 when the control connection starts and after each change. The number comes from the launched app while that runs, and from Steam on the PC (`RunningAppID` on Windows, Steam's own `reaper` process on Linux) for a game started during the stream. A Mac knows only the launched app. The host looks once a second, and only while a stream asked. Games added to Steam by hand have numbers above that range, which mean something on this one PC only: they count as none.
+
+Only the device that streams the desktop or the game hears it: no guest, co-op player, browser, remote monitor or second screen, and no stream that runs beside the PC's own screen. While somebody else has a game of their own on the PC (in the background, a private Gamescope display, a co-op instance or a Windows session of its own), the host names only the stream's own launched game. That holds from the start of their launch until their game ends, also while they are away. A client ignores a message that is too short or has another version, and accepts extra bytes.
 
 ### 0x555F guests changed (1 byte)
 

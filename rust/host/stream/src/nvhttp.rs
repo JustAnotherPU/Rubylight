@@ -45,8 +45,6 @@ use std::{
 pub use test_support::clipboard;
 
 mod clipboard_route;
-mod game_limits;
-pub use game_limits::game_list_filter;
 pub(crate) mod launch;
 pub(crate) mod launch_steps;
 #[cfg(any(test, feature = "test-support"))]
@@ -597,21 +595,18 @@ async fn applist(
         .entries
     };
     let device = crate::stream::device_config(&h, &client).ok();
-    let effective = device.as_ref().unwrap_or(&config);
-    let mut keep = game_limits::selector(&apps, game.as_ref().map(|g| g.app.id), effective);
     let entries: Vec<_> = listed
         .into_iter()
         .filter(|entry| {
-            let control = remote::identify(entry.id, &entry.uuid);
-            let permission = match control {
+            let permission = match remote::identify(entry.id, &entry.uuid) {
                 Some(Control::Resume | Control::RunningGame) => VIEW,
                 Some(_) => 1 << 26,
                 None => 1 << 24,
             };
-            client.perm & permission != 0 && (control.is_some() || keep(entry))
+            client.perm & permission != 0
         })
         .collect();
-    let codecs = crate::extensions::offered_codecs(&h, effective);
+    let codecs = crate::extensions::offered_codecs(&h, device.as_ref().unwrap_or(&config));
     let hdr = u8::from(supports_hdr(codecs));
     let mut s = "<?xml version=\"1.0\"?><root status_code=\"200\">".to_owned();
     for entry in &entries {

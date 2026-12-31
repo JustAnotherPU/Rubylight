@@ -364,7 +364,7 @@ CATEGORY_TARGETS = {
     'library': 'library',
 }
 
-# The [[docs.sections]] heading of each category in docs/configuration.md.
+# The [[docs.sections]] heading of each category in docs/settings.md.
 CATEGORY_DOC_SECTIONS = {
     'general': '### This PC',
     'network': '### Network',
@@ -460,7 +460,7 @@ def generate_setting_stub(
     steps = ['Paste the entry into rust/core/config/settings.toml']
     steps.append(
         f'Add "{key}" to the keys of the [[docs.sections]] entry "{CATEGORY_DOC_SECTIONS[category]}" '
-        '(category ' + category + '; this alone lists it in the All settings tables of docs/configuration.md)'
+        '(category ' + category + '; this alone lists it in the All settings tables of docs/settings.md)'
     )
     for flag, order in ((settings_30, 'settings_30_order'), (override_allowed, 'override_order'),
                         (restart, 'restart_order')):

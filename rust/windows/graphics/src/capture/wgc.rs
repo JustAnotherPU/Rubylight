@@ -2,11 +2,55 @@
 
 use super::*;
 use butterpollo_media_policy::capture_policy::place::DisplayPlace;
+use std::sync::atomic::{AtomicBool, Ordering};
+use windows::Win32::Foundation::E_INVALIDARG;
 
 mod exact;
 pub use exact::{ExactWindow, SurfaceLoss};
 
 pub(super) const WGC_FRAME_POOL_CAPACITY: usize = 2;
+
+/// What a capture says when Windows does not take its display.
+pub(in crate::capture) const REFUSED: &str = "Windows Graphics Capture cannot capture this display";
+/// Whether the last display asked for was refused for as long as was waited: such a PC does not
+/// wait that long again until Windows Graphics Capture has taken a display.
+pub(in crate::capture) static REFUSED_BEFORE: AtomicBool = AtomicBool::new(false);
+
+/// How long Windows may refuse a display it already lists. It takes up to about two seconds after
+/// a virtual display came or moved until Windows Graphics Capture knows it, and refuses the right
+/// monitor handle until then (#247).
+pub(super) fn patience(refused_before: bool) -> Duration {
+    Duration::from_millis(if refused_before { 500 } else { 3000 })
+}
+
+/// Asks at once, and again while Windows says it does not know the display, for `patience` at most.
+pub(super) fn once_known<T>(
+    patience: Duration,
+    mut ask: impl FnMut() -> windows::core::Result<T>,
+    mut wait: impl FnMut(Duration),
+) -> windows::core::Result<T> {
+    const STEP: Duration = Duration::from_millis(25);
+    let mut waited = Duration::ZERO;
+    loop {
+        match ask() {
+            Err(error) if error.code() == E_INVALIDARG && waited < patience => {
+                wait(STEP);
+                waited += STEP;
+            }
+            answer => return answer,
+        }
+    }
+}
+
+/// The captured display was moved on the desktop: only a new capture is sure to show it.
+#[derive(Debug)]
+pub(in crate::capture) struct DisplayMoved;
+impl std::fmt::Display for DisplayMoved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the captured display moved on the desktop")
+    }
+}
+impl std::error::Error for DisplayMoved {}
 
 /// Select only within the current pool's capacity so a busy producer cannot
 /// keep capture draining forever. Each acquired frame is validated, including
@@ -82,7 +126,7 @@ pub struct Wgc {
     /// cannot: its shared textures keep the first size, so it fails and the
     /// host reopens it at the new size.
     pub(super) follow_resize: bool,
-    closed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    closed: std::sync::Arc<AtomicBool>,
     closed_token: Option<i64>,
     /// Whether the compositions since the last published picture changed
     /// the foreground window (the frame pool's closures borrow `self`).
@@ -190,6 +234,21 @@ enum Source {
     Monitor(usize),
     /// A game window's HWND.
     Window(usize),
+}
+/// The handle Windows has for the display `name` now: a changed layout can give it another one.
+fn monitor_named(name: &str) -> Result<windows::Win32::Graphics::Gdi::HMONITOR> {
+    let choices = displays()?;
+    let display =
+        select_display(&choices, name)?.with_context(|| format!("{name} is not on the desktop"))?;
+    // SAFETY: The factory, adapter and output are live COM objects returned by these calls, and
+    // GetDesc returns an owned struct.
+    unsafe {
+        let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
+        let output = factory
+            .EnumAdapters1(display.adapter_index)?
+            .EnumOutputs(display.output_index)?;
+        Ok(output.GetDesc()?.Monitor)
+    }
 }
 /// The upper left corner of a display on the desktop, or None while its handle is dead.
 fn monitor_place(monitor: usize) -> Option<(i32, i32)> {
@@ -513,38 +572,33 @@ impl Wgc {
                     None,
                 ),
                 None => {
-                    // During quick reconnects or client switches while the virtual display
-                    // topology is still settling, WGC's `CreateForMonitor` can transiently return
-                    // `E_INVALIDARG` (0x80070057) for a few hundred ms before succeeding
-                    // (Rubylight#247). Bound retries so normal startups pay zero delay and
-                    // transient transitions stay on WGC instead of falling back to DDX.
-                    const E_INVALIDARG: i32 = 0x8007_0057u32 as i32;
-                    const MAX_RETRIES: u32 = 5;
                     let mut monitor = d.Monitor;
-                    let mut attempt = 0u32;
-                    let (item, place) = loop {
-                        let place = monitor_place(monitor.0 as usize);
-                        match interop.CreateForMonitor::<GraphicsCaptureItem>(monitor) {
-                            Ok(item) => break (item, place),
-                            Err(err)
-                                if pinned_monitor.is_none() && err.code().0 == E_INVALIDARG && attempt < MAX_RETRIES =>
+                    let known = once_known(
+                        if pinned_monitor.is_some() {
+                            Duration::ZERO
+                        } else {
+                            patience(REFUSED_BEFORE.load(Ordering::Relaxed))
+                        },
+                        || {
+                            let mut place = monitor_place(monitor.0 as usize);
+                            if place.is_none()
+                                && pinned_monitor.is_none()
+                                && let Ok(fresh) = monitor_named(&gpu.display.display_name)
                             {
-                                attempt += 1;
-                                tracing::debug!(
-                                    attempt,
-                                    "WGC CreateForMonitor returned E_INVALIDARG during display transition; retrying"
-                                );
-                                std::thread::sleep(std::time::Duration::from_millis(100));
-                                if let Ok(fresh) = gpu.output().and_then(|o| Ok(o.GetDesc()?)) {
-                                    monitor = fresh.Monitor;
-                                }
+                                monitor = fresh;
+                                place = monitor_place(monitor.0 as usize);
                             }
-                            Err(err) => {
-                                return Err(err)
-                                    .context("Windows Graphics Capture cannot capture this display");
-                            }
-                        }
-                    };
+                            interop
+                                .CreateForMonitor::<GraphicsCaptureItem>(monitor)
+                                .map(|item| (item, place))
+                        },
+                        std::thread::sleep,
+                    );
+                    if pinned_monitor.is_none() {
+                        let refused = matches!(&known, Err(error) if error.code() == E_INVALIDARG);
+                        REFUSED_BEFORE.store(refused, Ordering::Relaxed);
+                    }
+                    let (item, place) = known.context(REFUSED)?;
                     (item, Source::Monitor(monitor.0 as usize), place)
                 }
             };
@@ -553,11 +607,11 @@ impl Wgc {
                 size.Width > 0 && size.Height > 0,
                 "WGC returned an empty capture area"
             );
-            let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let closed = std::sync::Arc::new(AtomicBool::new(false));
             let flag = closed.clone();
             let closed_token = item
                 .Closed(&windows::Foundation::TypedEventHandler::new(move |_, _| {
-                    flag.store(true, std::sync::atomic::Ordering::Release);
+                    flag.store(true, Ordering::Release);
                     Ok(())
                 }))
                 .inspect_err(|error| tracing::warn!(%error, "WGC cannot report the display or window leaving; a capture that stops is found by its monitor or window check"))
@@ -733,13 +787,13 @@ impl Wgc {
         Ok(image.map(std::sync::Arc::new))
     }
     pub(super) fn next_native_frame(&mut self) -> Result<Option<Direct3D11CaptureFrame>> {
-        if self.closed.load(std::sync::atomic::Ordering::Acquire) {
+        if self.closed.load(Ordering::Acquire) {
             bail!("{}", self.source.gone());
         }
         if let Source::Monitor(monitor) = self.source
             && self.place.moved(Instant::now(), || monitor_place(monitor))
         {
-            bail!("the captured display moved on the desktop");
+            return Err(DisplayMoved.into());
         }
         let newest = newest_capture_frame(
             if self.drain_to_newest {
@@ -759,6 +813,12 @@ impl Wgc {
         )?;
         if newest.is_none() {
             self.focus.lock().unwrap().refresh(Instant::now());
+        }
+        if let (Source::Monitor(monitor), Some(frame)) = (self.source, &newest)
+            && self.place.after_move(monitor_place(monitor))
+        {
+            let _ = frame.Close();
+            return Ok(None);
         }
         match (self.source, newest) {
             (Source::Window(_), Some(frame)) => self.window_frame(frame),

@@ -65,7 +65,7 @@ GET /api/native/v1/capabilities
 | `coop` | while this host can run Nucleus Co-op sessions | [Endpoints](#endpoints) |
 | `update` | where the host installs its own updates (an installed service) | [Power and update](#power-and-update-powerrestart-powershutdown-update) |
 | `pairing.approve` | while pairing is on (`enable_pairing`) | [Approve a device](#approve-a-device-pairingapprove) |
-| `usb` | while `usb_forwarding` is on and the USB/IP driver is installed | [USB forwarding](#usb-forwarding) |
+| `usb` | while USB devices are on (`usb_forwarding`) and the USB/IP driver is installed | [USB forwarding](#usb-forwarding) |
 | `clipboard.image` | while `clipboard_image` is on (the default) | [Image clipboard](#image-clipboard) |
 | `folders` | while the host shares at least one folder | [Shared folders](#shared-folders) |
 | `stream.dvr` | always on a host with Stream DVR (whether the replay buffer runs is in `GET /dvr`) | [Stream DVR](#stream-dvr-streamdvr) |
@@ -160,6 +160,8 @@ All paths start with `/api/native/v1`. "Owner" means the caller owns the current
 | POST | `/coop/join` `{"session": N}` | Launch; **Can join co-op games** to take another device's free slot | Joined `{"session", "slot", "app_id"}`: the slot is held until this device launches `app_id`. 403 `permission_required`, 409 `no_session` or `coop_refused`, 503 `temporarily_unavailable` while Nucleus Co-op cannot run |
 | GET | `/stream/doctor` | View or Launch | DoctorSnapshot (feature `stream.doctor_v2`, see [Stream Doctor](#stream-doctor-streamdoctor_v2)) |
 | POST | `/stream/doctor/apply` `{"action", "remedy", "trial_id"?}` | Launch, the stream's owner | DoctorSnapshot after it. 409 `no_session` or `not_session_owner`, 422 `not_writable` (`message` says why) or `invalid_value` |
+| GET | `/usb/setup` | any paired device | UsbSetup: where the PC stands with USB devices (see [USB forwarding](#usb-forwarding)) |
+| POST | `/usb/setup`, no body or `{}` | the owner's own device that may use USB devices | UsbSetup: 200 when ready, 202 while the driver is being installed. 403 `usb_disabled`, 409 `host_in_use`, 400 `invalid_request`, 503 `temporarily_unavailable` |
 | GET | `/usb/tunnel` | `usb`, a token from `0x553A` | 101, then USB/IP (feature `usb`, see [USB forwarding](#usb-forwarding)) |
 
 Permission bits are the existing ones: List `1 << 24`, View `1 << 25`, Launch `1 << 26`, Upload files `1 << 18`, Download files `1 << 19`. Host control and Approve new devices are separate per-device flags (see below).
@@ -1048,20 +1050,46 @@ A device with **Approve new devices** or Host control approves a new one from th
 
 ## USB forwarding
 
-Feature `usb` is listed while the host's USB forwarding setting (`usb_forwarding`, off by default) is on and its USB/IP driver (usbip-win2) is installed. The device needs the `usb` permission.
+Feature `usb` is listed while USB devices are on at the host (`usb_forwarding`, off by default) and its USB/IP driver (usbip-win2, on Linux `vhci_hcd`) is ready. The device needs the `usb` permission.
 
-`usb` is a boolean in `permissions`, missing from older hosts and then `false`. Like host control, it is not a `perm` bit, and only the admin console sets it. Unlike host control, turning `allow_usb` off disconnects the device, as removing `perm` bits does. It is `"allow_usb": true` in the device's `extra` map: only a JSON `true`, never a string, a number, a `perm` bit or an access level. `/api/clients/update` accepts `true`, `false` or `null` for it.
+`usb` is a boolean in `permissions`, missing from older hosts and then `false`. It is not a `perm` bit. It follows the owner's answer for the device, `"allow_usb"` in the device's `extra` map, which only the admin console sets: `/api/clients/update` accepts `true`, `false` or `null`, and only a JSON `true` is a yes. Without an answer (`null` or missing), a device the owner paired has it exactly while it has both Keyboard and Mouse. Devices that came by an invite, guests and browsers never have it without a `true`, and then only together with Keyboard and Mouse. A change that takes it away disconnects the device, as removing `perm` bits does.
+
+**Where the PC stands.** The capabilities have `"usb": {"version": 2, "state": "…"}` on hosts that can take USB devices; older hosts and macOS have no `usb` there. Clients show what is missing by `state`:
+
+| `state` | Meaning |
+|---|---|
+| `ready` | The driver runs and USB devices are on: attach away |
+| `needs_setup` | One `POST /usb/setup`, or **Set up** in the console, away |
+| `setting_up` | The driver is being installed |
+| `needs_restart` | Installed; works after Windows restarted once. A restart of the host changes nothing about it |
+| `needs_administrator` | The PC's administrator installs the driver (Linux) |
+| `off` | The owner turned USB devices off; only the console turns them on again |
+| `not_allowed` | This device may not use them. Guests get this for every state but `ready` |
+
+Take an unknown `state` as if it were missing and go by the feature and the permission.
+
+**Setting it up.** `POST /usb/setup` starts one fixed thing: it installs the USB/IP driver the host ships, where that is missing, and turns `usb_forwarding` on. It takes no parameters. Both methods answer `{"state": "…", "error": null}`; `error` is why the last installation failed; the state is `needs_setup` again then, USB devices stay off, and another press tries again. The PC's USB hubs restart meanwhile, so a read may fail when its network adapter is on one: keep asking `GET /usb/setup` until the state is no longer `setting_up`. A second press while one runs, or on a PC that is ready, is no error. It is refused:
+
+| HTTP | `code` | When |
+|---|---|---|
+| 400 | `invalid_request` | The body has parameters |
+| 403 | `usb_disabled` | The device is a guest or came by an invite, may not use USB devices, or the owner turned them off |
+| 404 | `not_found` | The host takes no USB devices (macOS) |
+| 409 | `host_in_use` | Somebody streams from the PC |
+| 503 | `temporarily_unavailable` | The administrator has to install the driver, or paired devices started it three times within ten minutes |
 
 | Method | Path | Needs | Result |
 |---|---|---|---|
+| GET | `/usb/setup` | any paired device | UsbSetup |
+| POST | `/usb/setup` | the owner's own device with `usb` | UsbSetup |
 | GET | `/usb/tunnel` | `usb`, a token | 101, then USB/IP |
 
-- The USB tunnel is a request with `Connection: Upgrade`, `Upgrade: rubylight-usbip/1` and `X-Rubylight-Usb-Token` (32 hex digits). The token comes from control message `0x553A` ([control messages](control-messages.md#0x553a-usb-forwarding)): it is good once, for 30 s, and only for the device that asked for it. After `101 Switching Protocols` the connection carries standard USB/IP, with the client as the USB/IP server. The host relays it to its driver over 127.0.0.1, checking every message against what the driver asked, so no USB/IP port is reachable from the network and a client can't hand the driver malformed USB/IP. A missing token or `Upgrade` is `invalid_request`, and an unknown, expired, already used or another device's token `not_found`.
+- The USB tunnel is a request with `Connection: Upgrade`, `Upgrade: rubylight-usbip/1` and `X-Rubylight-Usb-Token` (32 hex digits). The token comes from control message `0x553A` ([control messages](control-messages.md#0x553a-usb-forwarding)): it is good once, for 30 s, and only for the device that asked for it. After `101 Switching Protocols` the connection carries standard USB/IP, with the client as the USB/IP server. The host relays it to its driver over 127.0.0.1, checking every message against what the driver asked, so no USB/IP port is reachable from the network and a client can't hand the driver malformed USB/IP. It also reads the device's own descriptors on the way: a network adapter ends the attachment with reason `9` unless `usb_network_adapters` is on, whatever the client said about the device. A missing token or `Upgrade` is `invalid_request`, and an unknown, expired, already used or another device's token `not_found`.
 - An attachment ends with the client's own DETACH, the console's detach (`POST /api/usb/detach`), either end closing the tunnel, the stream ending, or the device disconnecting. The client hears why on `0x553A`, unless it is the one that disconnected.
 
 | HTTP | `code` | When |
 |---|---|---|
-| 403 | `usb_disabled` | The host's USB forwarding setting is off, or the device has no `usb` permission |
+| 403 | `usb_disabled` | USB devices are off at the host, or the device has no `usb` permission |
 | 409 | `usb_limit` | The host already forwards as many devices as it allows |
 
 ## Stream DVR (`stream.dvr`)
@@ -1121,17 +1149,22 @@ The caller's stream is the one its device plays or watches; without one, `sessio
 | `controller_unavailable` (formerly `controller_driver`) | Virtual controllers unavailable without a specific cause |
 | `controller_admin` | Virtual controllers require administrator rights on the PC |
 | `controller_repair` | The virtual gamepad driver is missing, broken or repeatedly refuses the host |
+| `controller_unseen` | A virtual controller was made, but Windows never started or listed its device, so games can't see it |
+| `xbox_controller_unseen` | Windows has no driver for the virtual Xbox One or Xbox Series controller, as on Windows Server, or didn't load it, so games can't see it |
 | `input_not_ready` | The host has no input path for the stream, or not for its controllers yet |
 | `input_blocked` | Windows refuses the injected input (mostly the lock screen or a permission prompt) |
 | `input_not_allowed` | The device sends input its permissions do not allow |
 | `games_on_monitor` | Windows keeps another display as the main one, so games open there |
 | `xbox_controllers_full` | Windows' four XInput players are taken, so a controller of this stream plays as a DualShock 4 |
+| `xbox_stand_in` | Automatic gave a controller the `xinput_x360` type, because this Windows has no driver for the Xbox Series one |
 | `hdr_picture_unlabelled` | The game's picture looks like HDR10, but Windows reports an ordinary one, so its colors are washed out. A guess from the picture, made only for games known to ask the graphics card for HDR |
 | `hdr_needs_real_display` | The running game offers HDR only on a display connected to the graphics card, and the stream shows a virtual one |
 
-The remedies are `bitrate_stepdown`, `wifi_keep_awake`, `hdr10_picture` and `hdr_display`. `bitrate_stepdown` lowers the stream's live bitrate by a fifth, never below 500 kbps, capped where a client's `/bitrate` request would be (`max_bitrate`, and the codec's runtime cap: 8 Gbps for PyroWave, 2 Gbps otherwise), so `target_kbps` is what the host applies. The step keeps the launch's FEC share inside the bitrate, so the encoder's own rate moves by the same fifth and an undo gives it back exactly. As a manual change does, the client's bitrate takes over from the host's own bitrate controllers for the rest of the stream, undo included. `wifi_keep_awake` turns on gap-only 4-byte (`RLKA`) video-port keep-awake datagrams at the default 2 ms interval for this stream so aggressive Wi-Fi power saving does not batch frames into stutters; its trial runs independently of `bitrate_stepdown` and refuses with `already_active` when keep-awake is already enabled. `POST /stream/doctor/apply` with `{"action": "apply", "remedy": "bitrate_stepdown"}` (or `"wifi_keep_awake"`) applies it; `{"action": "undo", "remedy": "bitrate_stepdown", "trial_id": "t-3"}` returns to `previous_value`. Trials live in the stream and end with it; nothing is saved. A trial whose bitrate something else changed since (the player, or another client request) has `can_undo` false, and its undo is refused with 422 `not_writable` so that change stays. An undo the host's limit now holds below `previous_value` is refused with 422 `not_writable` (`capped`) and the trial stays; a bitrate that moved between the host reading and setting it is refused the same way (`bitrate_changed`), with nothing changed. Only the stream's owner applies a remedy: a guest reads the snapshot with `caller_is_owner` false and each remedy's `reason` `not_owner`, and a device without Launch reads `permission_required`. Other refusals name `at_minimum`, `trial_active`, `already_active`, `bitrate_unknown`, `no_trial` (422 `invalid_value`) and `unknown_remedy` (422 `invalid_value`).
+The remedies are `bitrate_stepdown`, `wifi_keep_awake`, `hdr10_picture`, `hdr_display` and `xinput_pad`. `bitrate_stepdown` lowers the stream's live bitrate by a fifth, never below 500 kbps, capped where a client's `/bitrate` request would be (`max_bitrate`, and the codec's runtime cap: 8 Gbps for PyroWave, 2 Gbps otherwise), so `target_kbps` is what the host applies. The step keeps the launch's FEC share inside the bitrate, so the encoder's own rate moves by the same fifth and an undo gives it back exactly. As a manual change does, the client's bitrate takes over from the host's own bitrate controllers for the rest of the stream, undo included. `wifi_keep_awake` turns on gap-only 4-byte (`RLKA`) video-port keep-awake datagrams at the default 2 ms interval for this stream so aggressive Wi-Fi power saving does not batch frames into stutters; its trial runs independently of `bitrate_stepdown` and refuses with `already_active` when keep-awake is already enabled. `POST /stream/doctor/apply` with `{"action": "apply", "remedy": "bitrate_stepdown"}` (or `"wifi_keep_awake"`) applies it; `{"action": "undo", "remedy": "bitrate_stepdown", "trial_id": "t-3"}` returns to `previous_value`. Trials live in the stream and end with it; nothing is saved. A trial whose bitrate something else changed since (the player, or another client request) has `can_undo` false, and its undo is refused with 422 `not_writable` so that change stays. An undo the host's limit now holds below `previous_value` is refused with 422 `not_writable` (`capped`) and the trial stays; a bitrate that moved between the host reading and setting it is refused the same way (`bitrate_changed`), with nothing changed. Only the stream's owner applies a remedy: a guest reads the snapshot with `caller_is_owner` false and each remedy's `reason` `not_owner`, and a device without Launch reads `permission_required`. Other refusals name `at_minimum`, `trial_active`, `already_active`, `bitrate_unknown`, `no_trial` (422 `invalid_value`) and `unknown_remedy` (422 `invalid_value`).
 
 `hdr10_picture` is offered beside `hdr_picture_unlabelled`: the host reads the game's picture as HDR10 for this stream, as the `hdr_picture` setting does for a game, and an undo reads it as Windows reports it again. `hdr_display` is offered beside `hdr_needs_real_display` while the PC has a real HDR display, whose name is in the remedy's `display`, with a refused one too: the running game plays there from its next start. It is the one remedy that is saved (the game's `display-output`, `virtual-display-mode` and `dd-configuration-option`), so it needs the Host control permission (`reason` `host_control_required` otherwise). Its undo puts the game's previous settings back, and is refused with 422 `not_writable` when they changed since. Both report `applied_value` 1 and `previous_value` 0. A client that does not know them ignores them.
+
+`xinput_pad` is offered beside `xbox_controller_unseen`: the stream's Xbox One and Xbox Series controllers become **Xbox 360 (works without focus)** (`gamepad = xinput_x360`) at once, which needs none of Windows' Xbox drivers. It lasts for this stream, its undo gives the chosen type back, and the saved type never changes. It is refused with 422 `not_writable` and `gamepad_driver_outdated` when the PC's gamepad driver is older and doesn't have the type, and with `xbox_controllers_full` while XInput's four places are taken; every controller stays as it is then. The answer waits up to two seconds for the controllers to change.
 
 ## Reserved features
 

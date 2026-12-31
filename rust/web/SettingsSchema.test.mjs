@@ -68,15 +68,6 @@ test('Linux alone offers its Gamescope and its GPU priority', async () => {
   }
 });
 
-test('Linux offers limits only for sources it can sync', async () => {
-  const { linuxSettings } = await server.ssrLoadModule('/src/lib/schema/linux.ts');
-  const limits = linuxSettings(parts).map(setting => setting.key).filter(key => key.startsWith('library_limit_'));
-  assert.deepEqual(limits.sort(), ['epic', 'gog', 'local', 'rom', 'steam', 'total'].map(source => 'library_limit_' + source));
-  for (const source of ['battlenet', 'ea', 'microsoft', 'playnite', 'ubisoft']) {
-    assert.ok(settings.has('library_limit_' + source), source);
-  }
-});
-
 test('Linux offers static HDR controls without promising dynamic metadata', async () => {
   const { linuxSettings } = await server.ssrLoadModule('/src/lib/schema/linux.ts');
   const keys = new Set(linuxSettings(parts).map(setting => setting.key));
@@ -628,17 +619,6 @@ test('DVR replay buffer estimate reports achievable duration and RAM usage', asy
   assert.match(fitsText, /At your 40 Mbps bitrate limit, 60 s uses up to ~287 MiB of your 512 MiB limit \(full 60 s fits\)/);
 });
 
-test('client list limits are optional whole numbers independent of recent imports', () => {
-  for (const source of ['total', 'steam', 'epic', 'battlenet', 'ea', 'ubisoft', 'gog', 'microsoft', 'local', 'rom', 'playnite']) {
-    const key = `library_limit_${source}`;
-    const setting = settings.get(key);
-    assert.equal(setting.group, 'Game list limits', key);
-    assert.equal(setting.default, 0, key);
-    for (const valid of ['0', '1', '10000']) assert.equal(numberError(setting, valid), '', key);
-    for (const invalid of ['-1', '1.5', '10001']) assert.ok(numberError(setting, invalid), key);
-  }
-});
-
 test('library counts and time limits reject fractions instead of saving values the host would ignore', () => {
   // These are Config::integer inputs in core/src/steam.rs and core/src/playnite.rs.
   for (const key of [
@@ -751,13 +731,13 @@ test('file transfer is off by default, its options show once it is on, and the d
   assert.deepEqual(computeChanges(settings, { file_transfer: null }, sent), { file_transfer: null });
 });
 
-test('USB forwarding is live, unlabelled and off, and takes 1 to 16 devices once it is on', () => {
+test('USB devices are live, unlabelled and off, and take 1 to 16 devices once they are on', () => {
   const forwarding = settings.get('usb_forwarding');
   assert.deepEqual([forwarding.category, forwarding.group, forwarding.default, forwarding.advanced], ['input', 'USB devices', false, false]);
   assert.doesNotMatch(forwarding.label, /Experimental/);
   assert.equal(pending.some(setting => setting.key.startsWith('usb_')), false);
   const devices = settings.get('usb_max_devices');
-  assert.deepEqual([devices.category, devices.group, devices.default], ['input', 'USB devices', 4]);
+  assert.deepEqual([devices.category, devices.group, devices.default], ['input', 'USB devices', 8]);
   assert.equal(devices.visibleWhen({}), false);
   assert.equal(devices.visibleWhen({ usb_forwarding: 'enabled' }), true);
   // core/src/config.rs: 1 to 16.
@@ -1237,9 +1217,9 @@ test('"Applies after a restart" marks exactly the settings the host answers a sa
   assert(restartKeys.includes('port'));
 });
 
-test('the configuration guide names every setting the console shows', async () => {
+test('the settings page names every setting the console shows', async () => {
   const { readFile } = await import('node:fs/promises');
-  const guide = await readFile(new URL('../../docs/configuration.md', import.meta.url), 'utf8');
+  const guide = await readFile(new URL('../../docs/settings.md', import.meta.url), 'utf8');
   assert.deepEqual(schema.settings.map(setting => setting.key).filter(key => !new RegExp(`\\b${key}\\b`).test(guide)), []);
 });
 
@@ -1362,7 +1342,7 @@ test('the generated web schema matches the declarative TOML catalog in rust/core
     restartKeys.sort(),
     'restart flags must match settings.toml',
   );
-  assert.equal(parts.length, 295);
+  assert.equal(parts.length, 286);
 });
 
 test('D3D12 for virtual displays has four choices, keeps what was saved and never calls direct conversion a custom value', () => {
