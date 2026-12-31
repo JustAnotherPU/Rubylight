@@ -221,7 +221,7 @@ def pointer_checks():
     for moving in (False, True, False, True):
         results.setdefault(moving, []).extend(play(game, capture, mouse, moving))
     still, moved = results[False], results[True]
-    # Every tenth of a second counts once a game's pictures wait behind the pointer's.
+    # A picture for the pointer alone could take the turn of the game's next one.
     late = statistics.median(moved) - statistics.median(still)
     detail = f"{len(still)} and {len(moved)} pictures, {late * 1000:+.1f} ms"
     check("a moving pointer holds no game back", late < 0.004 and len(moved) > len(still) * 0.95, detail)
