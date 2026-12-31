@@ -365,9 +365,12 @@ fn native_virtual_display_that_windows_brings_back_turned_stands_upright() -> Re
     // By hand, during the stream.
     crate::display::set_rotation(&own, 2)?;
     Topology::save_current()?;
+    // Before a heartbeat has seen it.
+    display.apply_mode("stream request");
+    let fresh = shown(&display);
     display.last_feed = Instant::now() - Duration::from_secs(2);
     display.feed()?;
-    display.apply_mode("after a layout");
+    display.apply_mode_after_layout("after a layout");
     let by_hand = shown(&display);
     drop(display);
     std::thread::sleep(Duration::from_millis(1500));
@@ -384,6 +387,7 @@ fn native_virtual_display_that_windows_brings_back_turned_stands_upright() -> Re
     let saved = Topology::save_current();
     drop(display);
     upright.and(saved)?;
+    assert_eq!(fresh?.0, 2, "a refresh change undid the player's turn");
     assert_eq!(by_hand?, (2, 720, 1280));
     assert_eq!(arrived?.0, 2, "Windows did not bring the turn back");
     assert_eq!(next?, (1, 1280, 720));
