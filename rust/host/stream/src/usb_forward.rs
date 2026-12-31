@@ -97,6 +97,11 @@ pub trait Vhci: Send + Sync {
     /// Attaches `busid` from the USB/IP server on 127.0.0.1:`tcp_port` and returns the hub
     /// port. Blocks until the driver imported the device or failed.
     fn attach(&self, tcp_port: u16, busid: &str) -> Result<u32>;
+    /// Whether programs can use the attached device of this model. The driver has it a moment
+    /// before the PC has read and started it. True as well when the PC does not say.
+    fn started(&self, _vid: u16, _pid: u16) -> bool {
+        true
+    }
     /// Unplugs hub `port` and stops the driver attaching the device again.
     fn detach(&self, port: u32, tcp_port: u16, busid: &str) -> Result<()>;
     /// Stops the driver attaching the device again when its hub port is unknown.
@@ -131,6 +136,10 @@ impl Vhci for Usbip {
     }
     fn attach(&self, tcp_port: u16, busid: &str) -> Result<u32> {
         usbip()?.attach(tcp_port, busid)
+    }
+    #[cfg(windows)]
+    fn started(&self, vid: u16, pid: u16) -> bool {
+        butterpollo_win_io::input::UsbipDriver::started(vid, pid)
     }
     fn detach(&self, port: u32, tcp_port: u16, busid: &str) -> Result<()> {
         // A seat change can revoke permission to attach. Closing an owned
