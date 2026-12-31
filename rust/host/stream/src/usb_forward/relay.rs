@@ -107,7 +107,10 @@ impl UsbForwarding {
                 guard.settled = true;
                 return self.finish(&opened, Vec::new());
             }
-            Err(failed) => {
+            Err(mut failed) => {
+                if failed.reason == UsbReason::Driver && vhci.restart_may_help() {
+                    failed.reason = UsbReason::Restart;
+                }
                 tracing::warn!(client = %opened.client, device = %opened.device.name, error = format!("{:#}", failed.error), reason = ?failed.reason, "USB attach failed");
                 let notice = vec![failed.notice(opened.request_id)];
                 // Whatever the driver took in comes out again.
