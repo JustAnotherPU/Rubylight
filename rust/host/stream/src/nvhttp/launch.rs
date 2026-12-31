@@ -575,7 +575,8 @@ struct Turn<'a> {
 /// Moonlight and a WebRTC launch: end the sessions it replaces, wait for their resources, begin
 /// the session state, queue the launch, prepare the display, controllers and app, and keep the
 /// app. The caller holds `launch_transition` in `turn`, which a game in a Windows session of its
-/// own gives back as soon as it needs nothing of the PC's. The launch stays queued until its
+/// own gives back as soon as it needs nothing of the PC's, and a co-op launch before it waits for
+/// its player's game window. The launch stays queued until its
 /// transport starts it.
 /// Co-op and private background games leave the host's own app running.
 #[allow(
@@ -850,9 +851,24 @@ fn launch_back_half(
     if let Some(switch) = &switch {
         switch.prepare_stream(h);
     }
+    // This launch's own, also once its turn is over: `Host::launch_stopped` is the next one's then.
+    let cancellation = h.launch_cancellation();
+    let stopped = || {
+        cancellation
+            .as_ref()
+            .is_some_and(|cancel| cancel.requested())
+    };
+    // A co-op stream takes nothing of the PC's display, sound or app from here on; it waits for its
+    // player's game, for minutes if that starts slowly. Others launch, quit and end meanwhile, and
+    // what is meant for this launch removes it from the pending ones.
+    if launch.nucleus.is_some() && switch.is_none() {
+        drop(turn.take());
+    }
     if role != Role::InputOnly {
         #[cfg(any(test, feature = "test-support"))]
-        if let Some(fixture) = h.reconnect_fixture() {
+        if let Some(fixture) = h.reconnect_fixture()
+            && launch.nucleus.is_none()
+        {
             let output = crate::display_session::launch_monitor::fixture_output(h, &launch);
             fixture.prepare(&launch);
             fixture.prepare_monitor(h, &launch, output.as_deref());
@@ -860,7 +876,7 @@ fn launch_back_half(
         }
         if !after_commands && launch.preparation.lock().unwrap().is_none() {
             let prepared = timed("display preparation", || {
-                prepare_launch_display(h, args, &launch, &pre_display_audio)
+                prepare_launch_display(h, args, &launch, &pre_display_audio, &stopped)
             });
             match prepared {
                 Ok(prepared) => *launch.preparation.lock().unwrap() = Some(Box::new(prepared)),
@@ -1015,7 +1031,7 @@ fn launch_back_half(
     }
     // Stopped meanwhile (Quit, End session, the device's next launch): the game this launch
     // started is closed again, and nothing of it is kept.
-    if h.launch_stopped() {
+    if stopped() {
         let canceled = h.sessions.lock().unwrap().pending.remove(&id);
         drop(prepared_app);
         drop(canceled);
@@ -1469,6 +1485,8 @@ pub(super) fn launch_app_error(error: anyhow::Error) -> anyhow::Error {
     error
 }
 
+#[cfg(test)]
+mod coop_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

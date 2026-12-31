@@ -740,10 +740,11 @@ pub(super) fn prepare_launch_display(
     args: &Args,
     launch: &Launch,
     defaults: &std::sync::OnceLock<Option<butterpollo_win_io::audio_route::PreDisplayDefaults>>,
+    stopped: &crate::display_session::Stop,
 ) -> Result<crate::display_session::StreamPreparation> {
     // First: a watched display still reads as live to what follows, and a kept
     // display's resume or a co-op player's window prepares no stream of its own.
-    let _wake_watch = crate::display_session::hold_off_wake_watch();
+    let wake_watch = crate::display_session::hold_off_wake_watch();
     if crate::stream::launch_hdr_calibration(launch).is_none()
         && let Some(selection) = launch
             .client
@@ -790,9 +791,7 @@ pub(super) fn prepare_launch_display(
     crate::stream::cap_stream_resolution(&mut stream, &config, &launch.warnings);
     stream.validate()?;
     if crate::gamescope::held(launch) {
-        return crate::display_session::prepare_stream(h, launch, &stream, &config, &|| {
-            h.launch_stopped()
-        });
+        return crate::display_session::prepare_stream(h, launch, &stream, &config, stopped);
     }
     // Save the original HDMI/DP endpoints before Windows can disconnect them (#217).
     // A layout retry must keep the first snapshot, even after Windows picked another sink.
@@ -812,7 +811,15 @@ pub(super) fn prepare_launch_display(
     if launch.nucleus.is_some() {
         // The request may have waited its turn behind another player's.
         let left = crate::nucleus::START_WAIT.saturating_sub(launch.timeline.elapsed());
-        return crate::nucleus::prepare(h, launch, &stream, &config, left);
+        return crate::nucleus::prepare(
+            h,
+            launch,
+            &stream,
+            &config,
+            left,
+            stopped,
+            Some(wake_watch),
+        );
     }
     if launch.role == Role::Stream {
         // Reuse only this client's own retained display; another
@@ -852,7 +859,7 @@ pub(super) fn prepare_launch_display(
         launch,
         &stream,
         &config,
-        &|| h.launch_stopped(),
+        stopped,
         &before_display_change,
     )
 }
@@ -1083,7 +1090,9 @@ pub(super) fn prepare_launch_app(
                         launch.warnings.set("display_layout", message);
                     } else {
                         let prepared = timed("display preparation", || {
-                            prepare_launch_display(h, args, launch, &Default::default())
+                            prepare_launch_display(h, args, launch, &Default::default(), &|| {
+                                h.launch_stopped()
+                            })
                         })?;
                         *launch.preparation.lock().unwrap() = Some(Box::new(prepared));
                     }

@@ -235,8 +235,10 @@ impl Drop for Watch {
 
 /// The stream of a co-op launch: its player's game window at the stream's
 /// size, once Nucleus Co-op shows it: within `start_wait` while it starts the
-/// games, within [`WINDOW_WAIT`] once the session runs. No display is prepared,
-/// changed or kept. The capture follows a window Nucleus replaces; a window
+/// games, within [`WINDOW_WAIT`] once the session runs, but never longer than
+/// `start_wait`: the client gives up then. `stopped` says that the launch was
+/// told to stop. `wake_watch` ends with the look at the displays: a stream that
+/// ends during the wait gets the user's displays back at once. No display is prepared, changed or kept. The capture follows a window Nucleus replaces; a window
 /// that is gone is said loudly and never shown as another window or a
 /// display.
 pub fn prepare(
@@ -245,23 +247,20 @@ pub fn prepare(
     stream: &butterpollo_media_policy::rtsp::Negotiated,
     config: &Config,
     start_wait: Duration,
+    stopped: &crate::display_session::Stop,
+    wake_watch: Option<butterpollo_win_display::display_arrangement::WakeWatchOff>,
 ) -> Result<crate::display_session::StreamPreparation> {
     let seat = launch.nucleus.context("the launch has no co-op slot")?;
     let instance = h
         .nucleus
         .instance(seat.session)
         .ok_or_else(|| Refusal::unavailable("The co-op session ended: launch it again"))?;
-    instance.resize(seat.slot, stream.display_size())?;
-    // The display only picks the GPU the window is captured on.
-    let display = butterpollo_win_graphics::capture::primary_display()
-        .context("no display is on the desktop to capture the game window on")?;
-    let waits = Waits {
-        start: start_wait,
-        running: WINDOW_WAIT,
-    };
-    let first = match first_window_while(instance.as_ref(), seat.slot, &display, waits, || {
+    let canceled = || {
         if h.stop.load(std::sync::atomic::Ordering::Acquire) {
             return Some("The host is stopping".to_owned());
+        }
+        if stopped() {
+            return Some(crate::process::LAUNCH_STOPPED.to_owned());
         }
         let live = {
             let sessions = h.sessions.lock().unwrap();
@@ -284,11 +283,31 @@ pub fn prepare(
             return Some("This device no longer holds its co-op slot".to_owned());
         }
         None
-    }) {
+    };
+    // Before the window is sized: the device's next launch may ask for another size.
+    if let Some(reason) = canceled() {
+        return Err(Refusal::unavailable(reason).into());
+    }
+    instance.resize(seat.slot, stream.display_size())?;
+    // The display only picks the GPU the window is captured on.
+    let display = butterpollo_win_graphics::capture::primary_display();
+    #[cfg(any(test, feature = "test-support"))]
+    let display = display.or_else(|| h.reconnect_fixture().map(|_| "DISPLAY1".to_owned()));
+    let display = display.context("no display is on the desktop to capture the game window on")?;
+    drop(wake_watch);
+    let waits = Waits {
+        start: start_wait,
+        running: WINDOW_WAIT.min(start_wait),
+        before: START_WAIT.saturating_sub(start_wait),
+    };
+    let began = Instant::now();
+    let first = match first_window_while(instance.as_ref(), seat.slot, &display, waits, canceled) {
         Ok(first) => first,
         Err(WindowWaitError::Canceled(reason)) => {
             return Err(Refusal::unavailable(reason).into());
         }
+        // Its request had waited too long already: the game gets its time with the next launch.
+        Err(WindowWaitError::Failed(error)) if began.elapsed() < WINDOW_WAIT => return Err(error),
         Err(WindowWaitError::Failed(error)) => {
             return Err(
                 match end_without_window(&h.nucleus, seat, instance.as_ref(), WINDOW_WAIT) {
@@ -379,11 +398,12 @@ enum WindowWaitError {
 }
 
 /// How long a launch waits for its window: while Nucleus Co-op still starts
-/// the games, and once the session runs.
+/// the games, and once the session runs. `before` had passed since its request.
 #[derive(Clone, Copy)]
 struct Waits {
     start: Duration,
     running: Duration,
+    before: Duration,
 }
 
 /// Slot `slot`'s first capture target, waiting up to `wait` for its window.
@@ -397,6 +417,7 @@ pub fn first_window(
     let waits = Waits {
         start: wait,
         running: wait,
+        before: Duration::ZERO,
     };
     match first_window_while(instance, slot, display, waits, || None) {
         Ok(target) => Ok(target),
@@ -439,7 +460,7 @@ fn first_window_while(
                     None => Some(format!(
                         "{error:#}: the co-op helper showed no window for Player {} within {} s",
                         slot + 1,
-                        waits.running.as_secs()
+                        (waits.before + began.elapsed()).as_secs()
                     )),
                 };
                 if let Some(why) = why {
@@ -570,6 +591,7 @@ mod tests {
             Waits {
                 start: Duration::from_secs(30),
                 running: Duration::from_secs(30),
+                before: Duration::ZERO,
             },
             || {
                 ticks += 1;
@@ -612,6 +634,7 @@ mod tests {
         let waits = |start| Waits {
             start: Duration::from_millis(start),
             running: Duration::ZERO,
+            before: Duration::from_secs(80),
         };
         let wait = |slot, waits, cancel: &mut dyn FnMut() -> Option<String>| {
             first_window_while(&instance, slot, "D", waits, cancel)
@@ -647,7 +670,56 @@ mod tests {
         };
         assert_eq!(
             error.to_string(),
-            "Player 3's game window is not open: the co-op helper showed no window for Player 3 within 0 s"
+            "Player 3's game window is not open: the co-op helper showed no window for Player 3 within 80 s"
         );
+    }
+
+    /// #516: a launch that already waited for the start, or for its turn, hears why its window is
+    /// missing before its client gives up, also once the session runs. That short wait says nothing
+    /// about the game, which stays open for the next launch.
+    #[test]
+    fn a_running_session_gives_a_launch_only_the_time_its_client_has_left() {
+        use butterpollo_session::session::Role;
+        let f = crate::state::test_support::Fixture::new();
+        let h = &f.host;
+        h.set_reconnect_fixture(Default::default());
+        let pc = Arc::new(fake::Pc::installed());
+        h.nucleus.use_pc(pc.clone());
+        let mut app = h.apps.read().unwrap()[0].clone();
+        app.name = "Portal 2".into();
+        app.cmd = format!("\"{}\"", fake::EXE);
+        let mut config = h.config.read().unwrap().clone();
+        let mode = ("background_mode".to_owned(), "coop_helper".to_owned());
+        config.values.extend([mode]);
+        let mut launch = f.launch(f.client(u32::MAX), Role::Stream);
+        let seat = h
+            .nucleus
+            .admit(Admission {
+                launch: &launch.id,
+                client: &launch.client,
+                game: Game::Background(&app),
+                size: (1920, 1080),
+                config: &config,
+                warnings: Default::default(),
+                release_parked: &|| Ok(()),
+                instances: None,
+            })
+            .unwrap();
+        launch.nucleus = Some(seat);
+        let queued = h.sessions.lock().unwrap().queue(launch.clone());
+        assert!(queued.unwrap().is_empty());
+        pc.last().session.lock().unwrap().running(&[None]);
+        let stream = butterpollo_media_policy::rtsp::Negotiated::default();
+        let began = Instant::now();
+        let left = Duration::from_millis(200);
+        let error = prepare(h, &launch, &stream, &config, left, &|| false, None)
+            .err()
+            .expect("there is no window");
+        assert!(began.elapsed() < Duration::from_secs(20));
+        assert!(
+            error.to_string().ends_with("for Player 1 within 110 s"),
+            "{error}"
+        );
+        assert!(h.nucleus.instance(seat.session).unwrap().end().is_none());
     }
 }
