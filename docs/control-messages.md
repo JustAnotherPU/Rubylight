@@ -592,6 +592,7 @@ Each is absent until the host offers it.
 | serverinfo | `NvidiaEnhancements` | the NVIDIA image enhancements this PC can run, as bits: 1 RTX HDR, 2 RTX Video enhancement; absent or 0 without the NVIDIA components and where neither runs |
 | serverinfo | `HdrDynamicControl` | `1`: the host reads `rlHdrDynamic` |
 | serverinfo | `DisplayScaleVersion` | the host reads `rlDisplayScale` |
+| serverinfo | `ScrollPointsPerNotch` | how many points of its screen the host scrolls for one wheel notch (120 units); a Mac host sends it while `high_resolution_scrolling` is on, so Nightjar on a Mac scrolls a trackpad as far as the fingers go. Missing means unknown |
 | serverinfo | `SecondScreenVersion` | the host reads `rlSecondScreen` |
 | serverinfo | `VirtualDisplayDefault` | `true` when this device gets a virtual display by default and the driver is ready. Nightjar uses this with `VirtualDisplayCapable` for rotation. Missing means no default advertised. A physical display choice still wins. |
 | serverinfo | `ScreenChangeVersion` | `1`: the installed virtual display driver makes a display with a second size, so a launch may name a foldable's two screens for `0x555E` |

@@ -14,9 +14,9 @@ use windows::{
             TextPatternRangeEndpoint_Start, TextUnit_Character, UIA_AriaRolePropertyId,
             UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId,
             UIA_ControlTypePropertyId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId,
-            UIA_LocalizedControlTypePropertyId, UIA_NamePropertyId, UIA_ProcessIdPropertyId,
-            UIA_RuntimeIdPropertyId, UIA_TextPatternId, UIA_ValueIsReadOnlyPropertyId,
-            UIA_ValuePatternId,
+            UIA_LocalizedControlTypePropertyId, UIA_NamePropertyId,
+            UIA_NativeWindowHandlePropertyId, UIA_ProcessIdPropertyId, UIA_RuntimeIdPropertyId,
+            UIA_TextPatternId, UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
         },
     },
     core::{BSTR, Result},
@@ -77,6 +77,7 @@ pub(super) unsafe fn cache(automation: &IUIAutomation) -> Result<IUIAutomationCa
             UIA_RuntimeIdPropertyId,
             UIA_ProcessIdPropertyId,
             UIA_BoundingRectanglePropertyId,
+            UIA_NativeWindowHandlePropertyId,
         ] {
             cache.AddProperty(property)?;
         }

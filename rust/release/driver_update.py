@@ -74,6 +74,7 @@ OLD = {
     '8.1.7': '7000e40029108d662c4c09c09b205b2dd1a7541c40bfcf8d16fb06d70ab9be0d',
     '8.2.0': '10d38e39a4aa218f1e2010d4bff62e8fda22e370337312f970187adedd61d2a1',
     '8.2.1': '0034f5a30205c4db2c827151c331d66a4b613713013be4638c6525cb9f5ec702',
+    '8.3.0': '833ced755cc2af44ff65c6e7590c834ec87e0f3da14b6ab3eee700be0996dd49',
 }
 # The workflow's jobs. All of them have to pass.
 PARTS = {'fresh', *(f'update from {old}' for old in OLD)}
@@ -584,7 +585,7 @@ class Test:
         with zipfile.ZipFile(package) as archive:
             archive.extractall(report.folder.parent / 'package')
         [self.package] = (report.folder.parent / 'package').iterdir()
-        # Not from the file's name: a pre-release's says -rc.N, its programs may not.
+        # Not from the file's name, which says nothing about its programs.
         self.version = locked_version((self.package / 'licenses' / 'Cargo.lock').read_text(encoding='utf-8'))
         # Beside the package's DLLs, which it needs as the host does.
         self.probe = self.package / PROBE

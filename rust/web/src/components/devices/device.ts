@@ -7,8 +7,9 @@ import { VIRTUAL_DISPLAY_KEYS, layerValues } from '../library/earlier-overrides'
 import { grantsValue, readGrants, type FolderGrants } from '../../lib/shared-folders';
 import { SETTING as STREAM_PRESET, presets } from '../../lib/stream-presets';
 import { virtualDisplayLayouts, VIRTUAL_DISPLAY_MODES } from '../../lib/virtual-display';
-import { windowsHost } from '../../lib/platform';
+import { macHost, windowsHost } from '../../lib/platform';
 import { linuxGamepad } from '../../lib/schema/linux';
+import { macSettings } from '../../lib/schema/macos';
 import { settings as basicSettings } from '../../lib/schema/basics';
 import { settings as displaySettings } from '../../lib/schema/display';
 import { settings as extensionSettings } from '../../lib/schema/extensions';
@@ -178,10 +179,11 @@ function savedPreset(value: unknown): string {
 export const DISPLAY_OVERRIDES = ['dd_rotation_option', 'dd_manual_rotation', 'dd_virtual_display_scale'] as const;
 export type DisplayOverride = (typeof DISPLAY_OVERRIDES)[number];
 
+const hostSettings = [...displaySettings, ...extensionSettings];
 /** The choices each display override offers, as the host settings offer them. */
 export const DISPLAY_OVERRIDE_OPTIONS = Object.fromEntries(
   DISPLAY_OVERRIDES.map((key) => {
-    const control = [...displaySettings, ...extensionSettings].find((setting) => setting.key === key)?.control;
+    const control = [...(macHost ? macSettings(hostSettings) : []), ...hostSettings].find((setting) => setting.key === key)?.control;
     if (control?.kind !== 'select') throw new Error(`${key} is not a select setting`);
     return [key, control.options.map(({ value, label }) => ({ value, label }))];
   }),

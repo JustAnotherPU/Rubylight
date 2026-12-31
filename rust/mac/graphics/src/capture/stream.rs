@@ -2,7 +2,7 @@
 
 use super::{Device, WGC_START_TIMEOUT, output::Output};
 use crate::timing::Timer;
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow};
 use block2::RcBlock;
 use dispatch2::{DispatchQoS, DispatchQueue, DispatchQueueAttr, DispatchRetained};
 use objc2::{
@@ -44,9 +44,15 @@ impl std::error::Error for Unavailable {}
 /// or to the delegate while waiting for the first picture.
 pub(super) fn capture_error(action: &str, error: &NSError) -> anyhow::Error {
     use objc2_screen_capture_kit::{SCStreamErrorCode, SCStreamErrorDomain};
-    let message = format!("{action}: {error}");
     // SAFETY: ScreenCaptureKit exports a constant error domain.
     let domain = unsafe { SCStreamErrorDomain };
+    // Taken away while the host runs, whose own check still says yes.
+    let declined = &*error.domain() == domain && error.code() == SCStreamErrorCode::UserDeclined.0;
+    let message = if declined {
+        super::NOT_ALLOWED.to_owned()
+    } else {
+        format!("{action}: {error}")
+    };
     if &*error.domain() == domain
         && [
             SCStreamErrorCode::UserDeclined.0,
@@ -76,7 +82,10 @@ fn filter(id: u32, deadline: Instant) -> Result<Filter> {
                 // The filter retains its selected display beyond the block's lifetime.
                 unsafe {
                     if let Some(error) = error.as_ref() {
-                        bail!("ScreenCaptureKit could not list displays: {error}");
+                        return Err(capture_error(
+                            "ScreenCaptureKit could not list displays",
+                            error,
+                        ));
                     }
                     let displays = content.as_ref().context("No shareable content")?.displays();
                     let display = displays
@@ -329,6 +338,8 @@ impl Drop for Stream {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::bail;
+
     use super::*;
 
     #[test]
