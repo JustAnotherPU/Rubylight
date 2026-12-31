@@ -342,7 +342,8 @@ pub fn problem(directory: &Path, warnings: &Warnings) -> Option<Problem> {
     };
     // As the console titles them (`host-readiness.ts`).
     let title = match only.code.as_str() {
-        FIREWALL => "Windows Firewall blocks Rubylight",
+        FIREWALL if cfg!(windows) => "Windows Firewall blocks Rubylight",
+        FIREWALL => "a firewall blocks Rubylight",
         crate::updater::UPDATE_FAILED => "the automatic update failed",
         crate::updater::DISPLAY_DRIVER => {
             "the virtual display driver is not set up for this version"
@@ -681,14 +682,13 @@ mod tests {
             warnings.set(code, "for information");
         }
         assert_eq!(now(), None);
-        warnings.set(FIREWALL, "Windows Firewall rule \"x\" blocks it.");
-        assert_eq!(
-            now(),
-            Some((
-                "Needs a look: Windows Firewall blocks Rubylight".into(),
-                PAGE_HOME
-            ))
-        );
+        warnings.set(FIREWALL, "A rule blocks it.");
+        let firewall = if cfg!(windows) {
+            "Needs a look: Windows Firewall blocks Rubylight"
+        } else {
+            "Needs a look: a firewall blocks Rubylight"
+        };
+        assert_eq!(now(), Some((firewall.into(), PAGE_HOME)));
         warnings.set(crate::updater::UPDATE_FAILED, "It could not be installed.");
         assert_eq!(now(), Some(("2 things need a look".into(), PAGE_HOME)));
         // Dismissed in the console: the tray drops it too.

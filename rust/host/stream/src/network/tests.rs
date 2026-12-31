@@ -234,6 +234,15 @@ fn a_tunnelled_peer_is_never_this_pc_or_the_local_network() {
         crate::state::pairing_source(per_device.ip()),
         "a device over the internet"
     );
+    let tailnet = "127.78.1.1".parse().unwrap();
+    assert_eq!(
+        crate::state::pairing_source(tailnet),
+        "a device on Tailscale"
+    );
+    let (title, text) = crate::state::pairing_notice("Phone", tailnet);
+    assert_eq!(title, "Pairing request from a device on Tailscale");
+    assert!(text.contains("over Tailscale") && text.contains("only if you expect it"));
+    assert!(!text.contains("internet"), "{text}");
 
     // The address the host listens on, registered by the tunnel for this connection only.
     let shared: SocketAddr = "192.168.4.69:50011".parse().unwrap();
