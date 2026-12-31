@@ -55,6 +55,7 @@ jobs:
         if: inputs.commit
         env:
           COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git fetch --quiet origin "$COMMIT"
           python3 rust/release/beta.py verify "$COMMIT"
@@ -96,3 +97,4 @@ jobs:
           name: rubylight-macos-${{ inputs.release && 'signed' || 'test' }}-${{ inputs.commit || github.sha }}
           path: dist/*.dmg*
           if-no-files-found: error
+          retention-days: 7

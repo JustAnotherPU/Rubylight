@@ -3,8 +3,9 @@ main and the number both share.
 
   python rust/release/nightjar_beta.py --clone <folder> --commit <sha of main> --tag <tag> [--rehearse]
 
-It finds nightjar's commit with the same files as client/ has there: the mirror brings a commit over once Nightjar's checks
-passed (nightjar-mirror.yml). On top of it, outside any branch, it tags one commit that only sets the version and adds the
+It finds nightjar's commit with the same files as client/ has there. The mirror brings a commit over once Nightjar's checks
+passed (nightjar-mirror.yml): if it didn't yet, the newest one below it that nightjar has is taken, and the run's summary
+says which. None from before Nightjar's last beta. On top of it, outside any branch, it tags one commit that only sets the version and adds the
 release text. The tag starts nightjar's release.yml, which builds, signs and publishes it like any release, and clears it
 away if that fails. There is none while a release is under way or when the app didn't change since its last beta. Before the
 tag it deletes what the new beta makes superfluous: betas older than the newest full release, of the newer ones all but the
@@ -13,7 +14,7 @@ newest seven, betas that were never published, and the release candidates of bef
 `folder` is a clone of nightjar with its whole history. Without --rehearse, which only prints the text, the token in GH_TOKEN
 must be allowed to write there.
 """
-import argparse, pathlib, re, sys
+import argparse, os, pathlib, re, sys
 import beta
 from beta import NIGHTJAR, Refused, git, key, newest
 sys.path.append(str(beta.ROOT / 'tools'))
@@ -33,8 +34,7 @@ def bullets(text, path):
 
 def under_way(clone, commit, full):
     """The version nightjar's main already bears without a release."""
-    version = VERSION_NAME.search(git('show', f'{commit}:{GRADLE}', tree=clone))[2]
-    return None if f'v{version}' == full else version
+    return beta.unreleased(VERSION_NAME.search(git('show', f'{commit}:{GRADLE}', tree=clone))[2], full)
 
 
 def notes(tag, commit, previous, full, lines, told):
@@ -50,13 +50,23 @@ def notes(tag, commit, previous, full, lines, told):
 
 
 def mirrored(clone, commit):
-    """nightjar's newest commit with the files client/ has in this commit of Rubylight."""
-    files = git('rev-parse', f'{commit}:client')
-    for line in git('log', '--format=%H %T', 'origin/main', tree=clone).splitlines():
-        made, tree = line.split()
-        if tree == files:
-            return made
-    raise Refused(f"nightjar has no commit with the client/ of {commit}: the mirror brings it over once Nightjar's checks passed there")
+    """nightjar's commit with the files client/ has in this commit of Rubylight, or in the newest one below it that has one:
+    both commits. The mirror brings a commit over once Nightjar's checks passed, which takes longer than the host's."""
+    there = {}
+    for line in git('log', '--format=%T %H', 'origin/main', tree=clone).splitlines():
+        there.setdefault(*line.split())  # The newest of several.
+    for sha in git('rev-list', '--first-parent', '--max-count=500', commit).splitlines():
+        if made := there.get(git('rev-parse', f'{sha}:client')):
+            return sha, made
+    raise Refused(f'nightjar has none of the newest 500 commits up to {commit}: does nightjar-mirror.yml still run?')
+
+
+def say(text):
+    """In the log, and in the summary of the workflow's run."""
+    print(f'::notice::{text}')
+    if file := os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(file, 'a', encoding='utf-8') as out:
+            out.write(f'{text}\n\n')
 
 
 def outdated(clone, app, tags):
@@ -76,16 +86,19 @@ def outdated(clone, app, tags):
 
 def make(clone, main, tag, rehearse):
     def none(why):
-        print(f'::notice::no beta of Nightjar today: {why}')
+        say(f'No beta of Nightjar today: {why}')
 
     app, version = beta.releases(NIGHTJAR), tag[1:]
     full, last = newest(app, beta=False), newest(app, beta=True)
     if not full or not key(tag) or '-' not in tag or key(tag) <= key(full):
         raise Refused(f'{tag} is no beta newer than the full release {full}')
-    commit = mirrored(clone, main)
+    source, commit = mirrored(clone, main)
+    if source != main:
+        say(f"nightjar doesn't have {main} yet, or Nightjar's checks failed there. The newest one it has is {source}, there {commit}")
     if bears := under_way(clone, commit, full):
         return none(f'the release of {bears} is under way')
     previous = last if last and key(last) > key(full) else full
+    # None either if nightjar only has one from before the last beta.
     if not (lines := beta.changes(previous, commit, APP, clone)):
         return none(f"the app didn't change since {previous}")
     tags = beta.app_tags('v')
@@ -96,12 +109,8 @@ def make(clone, main, tag, rehearse):
     if rehearse:
         return
     for old in outdated(clone, app, tags):
-        for made in app:
-            if made['tag'] == old:
-                beta.send('DELETE', f'releases/{made["id"]}', repository=NIGHTJAR)
-        if old in tags:
-            beta.send('DELETE', f'git/refs/tags/{old}', repository=NIGHTJAR)
-        print(f'deleted {old}')
+        if beta.delete(old, [made for made in app if made['tag'] == old], old in tags, NIGHTJAR):
+            print(f'deleted {old}')
     git('checkout', '--quiet', '--detach', commit, tree=clone)
     gradle, texts = clone / GRADLE, clone / NOTES
     gradle.write_text(VERSION_NAME.sub(rf'\g<1>{version}\g<3>', gradle.read_text(encoding='utf-8'), count=1), encoding='utf-8', newline='\n')
@@ -109,7 +118,7 @@ def make(clone, main, tag, rehearse):
     texts.write_text(f'{before}\n## New in {version}\n\n{text}{heading}{after}', encoding='utf-8', newline='\n')
     git('commit', '--quiet', '-m', f'Nightjar {version}: only the version and its text, on top of {commit[:10]}', '--', GRADLE, NOTES, tree=clone)
     git('-c', 'credential.helper=!gh auth git-credential', 'push', '--quiet', 'origin', f'HEAD:refs/tags/{tag}', tree=clone)
-    print(f'::notice::{PAGE}/actions/workflows/release.yml builds and publishes {tag}, {len(lines)} changes since {previous}')
+    say(f'{PAGE}/actions/workflows/release.yml builds and publishes {tag} from {commit}, {len(lines)} changes since {previous}')
 
 
 def main(arguments=None):

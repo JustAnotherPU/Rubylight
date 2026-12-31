@@ -22,7 +22,7 @@ class Nightjar(unittest.TestCase):
             self.git('config', *setting.split('=', 1))
         subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(self.origin)], check=True)
         self.git('remote', 'add', 'origin', str(self.origin))
-        self.app = [release('v9.8.0')]
+        self.app, self.refused = [release('v9.8.0')], ()
         self.commit('release(9.8.0): out', {'app/build.gradle': GRADLE.format('9.8.0'), 'RELEASE_NOTES.md': NOTES})
         self.tag('v9.8.0')
 
@@ -50,15 +50,28 @@ class Nightjar(unittest.TestCase):
         self.sent = []
         clone = pathlib.Path(tempfile.mkdtemp(dir=self.work.parent))
         self.git('clone', '-q', '--no-checkout', str(self.origin), str(clone))
-        files = self.git('rev-parse', f'{main}^{{tree}}')
-        git = lambda *arguments, **options: files if arguments == ('rev-parse', 'M:client') else beta.git(*arguments, **options)
-        with (patch.object(beta, 'releases', lambda repository: self.app if repository == beta.NIGHTJAR else self.fail(repository)),
+
+        def git(*arguments, tree=None, **options):
+            if tree:
+                return beta.git(*arguments, tree=tree, **options)
+            return self.git(*[argument.replace(':client', '^{tree}') for argument in arguments])
+        summary = clone / 'summary.md'
+        summary.write_text('', encoding='utf-8')
+        with (patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(summary)),
+              patch.object(beta, 'releases', lambda repository: self.app if repository == beta.NIGHTJAR else self.fail(repository)),
               patch.object(beta, 'app_tags', lambda start: [tag for tag in self.tags() if tag.startswith(start)]),
-              patch.object(beta, 'send', lambda method, path, body=None, repository=None: self.sent.append((method, repository, path))),
+              patch.object(beta, 'send', self.send),
               patch.object(nightjar_beta, 'git', git),
               contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(said)):
-            self.assertEqual(nightjar_beta.main(['--clone', str(clone), '--commit', 'M', '--tag', f'v{version}', *more]), code, said.getvalue())
+            self.assertEqual(nightjar_beta.main(['--clone', str(clone), '--commit', self.git('rev-parse', main), '--tag', f'v{version}', *more]),
+                             code, said.getvalue())
+        self.summary = summary.read_text(encoding='utf-8')
         return said.getvalue()
+
+    def send(self, method, path, body=None, repository=None):
+        self.sent.append((method, repository, path))
+        if path in self.refused:
+            raise beta.Refused('Repository rule violations found')
 
     def test_a_beta_only_sets_the_version_and_its_text(self):
         main = self.commit('fix(nightjar): the picture fits again', {'app/src/App.java': 'x', 'notes.d/fit.md':
@@ -92,11 +105,53 @@ class Nightjar(unittest.TestCase):
         self.commit('Not checked on the host yet', {'app/src/App.java': 'y'})
         self.assertNotIn('Not checked', self.call('9.8.1-beta.1', main=main))
         self.assertEqual(self.git('rev-parse', 'v9.8.1-beta.1^', folder=self.origin), main)
-        # One that the mirror didn't bring over, because Nightjar's checks failed there.
-        (self.work / 'app/src/App.java').write_text('z', encoding='utf-8')
-        self.git('commit', '-qam', 'Red')
-        self.assertIn("once Nightjar's checks passed", self.call('9.8.1-beta.2', main='HEAD', code=1))
-        self.assertEqual((self.sent, self.tags()), ([], ['v9.8.0', 'v9.8.1-beta.1']))
+        self.assertNotIn("doesn't have", self.summary)
+        self.assertIn(f'publishes v9.8.1-beta.1 from {main}', self.summary)
+
+    def test_without_the_hosts_commit_it_takes_the_newest_below_it_that_nightjar_has(self):
+        first = self.commit('First', {'app/src/App.java': 'x'})
+        self.call('9.8.1-beta.1')
+        self.app.append(release('v9.8.1-beta.1'))
+        # The mirror didn't bring this one over: Nightjar's checks failed there, or still go.
+        def only_here(text):
+            (self.work / 'app/src/App.java').write_text(text, encoding='utf-8', newline='\n')
+            self.git('commit', '-qam', f'Only here: {text}')
+            return self.git('rev-parse', 'HEAD')
+        red = only_here('red')
+        # Nothing new below it.
+        self.assertIn("the app didn't change since v9.8.1-beta.1", self.call('9.8.1-beta.2', main=red))
+        self.assertIn(f"nightjar doesn't have {red} yet", self.summary)
+        # Something new, which players get today.
+        self.git('reset', '-q', '--hard', first)
+        second = self.commit('Second', {'app/src/App.java': 'y'})
+        red = only_here('red')
+        self.assertIn('### New since 9.8.1-beta.1\n\n- Second\n', self.call('9.8.1-beta.2', main=red))
+        self.assertEqual(self.git('rev-parse', 'v9.8.1-beta.2^', folder=self.origin), second)
+        self.assertIn(f"doesn't have {red} yet, or Nightjar's checks failed there. The newest one it has is {second}, there {second}", self.summary)
+        self.assertIn(f'publishes v9.8.1-beta.2 from {second}', self.summary)
+        # Never one from before the last beta, although it has other files than that.
+        self.app.append(release('v9.8.1-beta.2'))
+        self.assertIn("the app didn't change since v9.8.1-beta.2", self.call('9.8.1-beta.3', main=first))
+        self.assertEqual((self.sent, self.tags()), ([], ['v9.8.0', 'v9.8.1-beta.1', 'v9.8.1-beta.2']))
+        # A mirror that stands still is no quiet day.
+        self.git('checkout', '-q', '--orphan', 'other')
+        self.assertIn('does nightjar-mirror.yml still run?', self.call('9.8.1-beta.3', main=only_here('other'), code=1))
+
+    def test_a_hotfix_from_its_own_branch_stops_no_beta(self):
+        self.commit('First', {'app/src/App.java': 'x'})
+        self.call('9.8.2-beta.1')
+        # 9.8.1 comes from a branch off 9.8.0, and main goes on saying 9.8.0.
+        self.git('checkout', '-q', '-b', 'hotfix', 'v9.8.0')
+        (self.work / 'app/build.gradle').write_text(GRADLE.format('9.8.1'), encoding='utf-8', newline='\n')
+        self.git('commit', '-qam', 'release(9.8.1): out')
+        self.tag('v9.8.1')
+        self.git('checkout', '-q', 'main')
+        self.app += [release('v9.8.2-beta.1'), release('v9.8.1')]
+        self.commit('Second', {'app/src/App.java': 'y'})
+        text = self.call('9.8.2-beta.2')
+        self.assertIn('### New since 9.8.2-beta.1\n\n- Second\n', text)
+        self.assertIn('install [9.8.1](', text)
+        self.assertEqual((self.sent, self.tags()), ([], ['v9.8.0', 'v9.8.1', 'v9.8.2-beta.1', 'v9.8.2-beta.2']))
 
     def test_there_is_none_without_a_change_to_the_app(self):
         self.commit('docs: a page', {'docs/page.md': 'x', 'README.md': 'x', '.github/workflows/x.yml': 'x', 'notes.d/x.md': '## en\n- x\n',
@@ -137,11 +192,18 @@ class Nightjar(unittest.TestCase):
         for version in ('9.8.0-beta.9', '9.8.0', '9.9.0', '9.8.1-rc.1'):
             self.call(version, code=1)
             self.assertEqual(self.sent, [])
-        self.call('9.8.1-beta.4')
+        # The ruleset may keep the candidate's tag: then its release stays too, and the beta comes all the same.
+        self.refused = ('git/refs/tags/v9.8.1-rc.70',)
+        self.assertIn('::warning::v9.8.1-rc.70 of', self.call('9.8.1-beta.4'))
+        self.assertIn('v9.8.1-beta.4', self.tags())
         # beta.1 is a draft, and beta.3 a tag that may still be building.
-        self.assertEqual(self.sent, [('DELETE', beta.NIGHTJAR, path) for path in (
-            'releases/11', 'git/refs/tags/v9.7.1-beta.1', 'releases/12', 'git/refs/tags/v9.8.1-beta.1',
-            'releases/14', 'git/refs/tags/v9.8.1-rc.70')])
+        first = [('DELETE', beta.NIGHTJAR, path) for path in (
+            'git/refs/tags/v9.7.1-beta.1', 'releases/11', 'git/refs/tags/v9.8.1-beta.1', 'releases/12', 'git/refs/tags/v9.8.1-rc.70')]
+        self.assertEqual(self.sent, first)
+        self.refused = ()
+        self.commit('One more', {'app/src/App.java': 'z'})
+        self.call('9.8.1-beta.5')
+        self.assertEqual(self.sent, [*first, ('DELETE', beta.NIGHTJAR, 'releases/14')])
 
     def test_the_newest_seven_betas_stay(self):
         # Nightjar up to 8.3.1 reads only the newest ten releases, so a full one has to stay among them.
@@ -177,17 +239,38 @@ class Today(unittest.TestCase):
         # After everything that leaves files behind.
         self.assertLessEqual({*jobs['release']['needs'], 'release'}, set(clean['needs']))
         with tempfile.TemporaryDirectory() as folder:
-            stub = pathlib.Path(folder) / 'gh'
-            stub.write_text('#!/bin/sh\necho "$*" >> calls\ncase "$*" in *DELETE*) ;; *releases*) printf "$MADE";; *artifacts*) printf "7\\n8\\n";; esac\n', encoding='utf-8')
+            stub, calls = pathlib.Path(folder) / 'gh', pathlib.Path(folder) / 'calls'
+            stub.write_text('#!/bin/sh\necho "$*" >> calls\ncase "$*" in *DELETE*refs/tags*) exit $REFUSED;; *DELETE*) ;; *releases*) printf "$MADE";; '
+                            '*artifacts*) printf "7\\n8\\n";; *matching-refs*) printf "$AT";; esac\n', encoding='utf-8')
             stub.chmod(0o755)
-            for made, deleted in (('', ['artifacts/7', 'artifacts/8', 'v9.8.1-beta.1']), ('5 false', []),
-                                  ('5 true', ['releases/5', 'artifacts/7', 'artifacts/8', 'v9.8.1-beta.1'])):
-                (stub.parent / 'calls').write_text('', encoding='utf-8')
-                subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', clean['steps'][0]['run']], cwd=folder, check=True, capture_output=True,
-                               env=os.environ | {'PATH': f'{folder}:{os.environ["PATH"]}', 'MADE': made, 'REPO': 'repos/o/r',
-                                                 'GITHUB_REF_NAME': 'v9.8.1-beta.1', 'GITHUB_RUN_ID': '1'})
-                calls = (stub.parent / 'calls').read_text(encoding='utf-8').splitlines()
-                self.assertEqual([next((end for end in deleted if call.endswith(end)), call) for call in calls if 'DELETE' in call], deleted)
+            files, tag, ours = ['artifacts/7', 'artifacts/8'], 'refs/tags/v9.8.1-beta.1', 'c' * 40
+            for made, at, refused, deleted in (
+                    ('', ours, 0, [*files, tag]), ('5 false', ours, 0, []), ('5 true', ours, 0, [*files, 'releases/5', tag]),
+                    # Run again after it was cleared away: nothing is there to delete, or the next beta got the number.
+                    ('', '', 0, files), ('5 true', '', 0, [*files, 'releases/5']), ('5 true', 'd' * 40, 0, files),
+                    ('', ours, 1, [*files, tag])):
+                calls.write_text('', encoding='utf-8')
+                done = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', clean['steps'][0]['run']], cwd=folder, capture_output=True, text=True,
+                                      env=os.environ | {'PATH': f'{folder}:{os.environ["PATH"]}', 'MADE': made, 'AT': at, 'REFUSED': str(refused), 'REPO': 'repos/o/r',
+                                                        'GITHUB_REF_NAME': 'v9.8.1-beta.1', 'GITHUB_RUN_ID': '1', 'GITHUB_SHA': ours})
+                self.assertEqual((done.returncode, 'stays' in done.stdout), (0, bool(refused)), done.stderr)
+                asked = [call for call in calls.read_text(encoding='utf-8').splitlines() if 'DELETE' in call]
+                self.assertEqual([next((end for end in deleted if call.endswith(end)), call) for call in asked], deleted)
+
+    def test_a_beta_that_was_cleared_away_stops_before_anything_is_built(self):
+        jobs = yaml.safe_load((beta.ROOT / 'client/.github/workflows/release.yml').read_text(encoding='utf-8'))['jobs']
+        checkout, ready = jobs['preflight']['steps'][:2]
+        # The tag is gone: GitHub still hands out its commit, and the step after it says what happened.
+        self.assertEqual(checkout['with']['ref'], '${{ github.sha }}')
+        self.assertEqual((ready['if'], ready['run']), ("github.ref_type == 'tag' && contains(github.ref_name, '-beta.')",
+                                                       'python3 scripts/beta_ready.py "$GITHUB_REF_NAME" "$GITHUB_SHA"'))
+        for name in ('desktop-linux', 'desktop-windows', 'sign-windows', 'android', 'webos', 'decky', 'release'):
+            self.assertIn('preflight', jobs[name]['needs'], name)
+        [publish] = [step['run'] for step in jobs['release']['steps'] if step.get('id') == 'publish']
+        self.assertLess(publish.index('scripts/beta_ready.py "$GITHUB_REF_NAME" "$GITHUB_SHA"'), publish.index('if gh release view'))
+        for name in ('preflight', 'release'):
+            files = next(step['with']['sparse-checkout'] for step in jobs[name]['steps'] if 'sparse-checkout' in step.get('with', {})).split()
+            self.assertLessEqual({'scripts/beta_ready.py', 'scripts/signing_logins.py'}, set(files), name)
 
     def test_the_sources_and_the_version_are_where_it_looks(self):
         self.assertRegex(nightjar_beta.VERSION_NAME.search((beta.ROOT / 'client/app/build.gradle').read_text(encoding='utf-8'))[2], r'^\d+\.\d+\.\d+')

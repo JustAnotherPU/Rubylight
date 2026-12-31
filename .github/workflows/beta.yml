@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       rehearse:
-        description: Build, sign and test one, also without changes or DAILY_BETA, then publish nothing and delete the signed files
+        description: Build, sign and test one without its Mac image, also without changes or DAILY_BETA, then publish nothing and delete the signed files
         type: boolean
         default: false
 concurrency:
@@ -101,10 +101,10 @@ jobs:
     uses: ./.github/workflows/rust-windows.yml
     with:
       beta: ${{ needs.plan.outputs.commit }}
-  # Macs are scarce: its image is made meanwhile and follows the beta (mac below).
+  # Macs are scarce: its image is made meanwhile and follows the beta (mac below). A rehearsal has none.
   mac-build:
     needs: plan
-    if: needs.plan.outputs.go == 'true'
+    if: needs.plan.outputs.go == 'true' && !inputs.rehearse
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -264,21 +264,24 @@ jobs:
           echo "::notice::published $GITHUB_SERVER_URL/$GH_REPO/releases/tag/$TAG"
   # A beta that wasn't published leaves no tag, no draft and no signed files: any account could download those.
   clean:
-    needs: [plan, build, sign, test, take, publish]
+    needs: [plan, build, mac-build, sign, test, take, publish]
     if: ${{ always() && needs.plan.outputs.go == 'true' && needs.publish.result != 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     permissions:
       contents: write # deletes the tag and the draft
-      actions: write # deletes the artifact
+      actions: write # stops the Mac build and deletes the artifacts
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.plan.outputs.tag }}
+      MAC: ${{ needs.mac-build.outputs.run }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
-      - run: python3 rust/release/beta.py clean "$GITHUB_RUN_ID" "$TAG"
+      - run: python3 rust/release/beta.py clean "$GITHUB_RUN_ID" "$TAG" ${MAC:+--mac "$MAC"}
   # The beta is out by now. If its Mac image fails, this turns red and the others keep theirs.
   mac:
     needs: [plan, mac-build, publish]
