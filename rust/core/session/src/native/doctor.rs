@@ -129,6 +129,8 @@ pub enum Refusal {
     UnknownRemedy,
     /// The installed gamepad driver is older and doesn't have the pad.
     NoSuchPad,
+    /// All of XInput's places are taken.
+    XinputFull,
     /// The caller may watch but not change streams (no Launch permission).
     NoPermission,
     /// The PC's bitrate limit is now below the bitrate an undo returns to.
@@ -157,6 +159,7 @@ impl Refusal {
             Refusal::Replaced => "trial_replaced",
             Refusal::UnknownRemedy => "unknown_remedy",
             Refusal::NoSuchPad => "gamepad_driver_outdated",
+            Refusal::XinputFull => "xbox_controllers_full",
             Refusal::NoPermission => "permission_required",
             Refusal::Capped => "capped",
             Refusal::Moved => "bitrate_changed",
@@ -181,6 +184,9 @@ impl Refusal {
             Refusal::UnknownRemedy => "This PC does not offer that remedy.",
             Refusal::NoSuchPad => {
                 "The gamepad driver on the PC doesn't have this controller type. Run Rubylight setup again there."
+            }
+            Refusal::XinputFull => {
+                "Windows shows games four Xbox controllers at most, and four are connected. Disconnect one of them first."
             }
             Refusal::NoPermission => {
                 "This device may watch streams on this PC but not change them."
@@ -216,6 +222,7 @@ impl Refusal {
             | Refusal::AlreadyActive
             | Refusal::NoDisplay
             | Refusal::NoSuchPad
+            | Refusal::XinputFull
             | Refusal::Changed => ErrorCode::NotWritable,
         }
     }
@@ -262,6 +269,15 @@ pub struct Trials {
     display: Option<DisplayTrial>,
     /// The ID of the trial that gave the stream's Xbox controllers the XInput pad.
     xinput_pad: Option<String>,
+}
+
+/// What the host knows about [`RemedyId::XinputPad`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct XinputPad {
+    /// The stream's Xbox controllers have the XInput pad.
+    pub in_force: bool,
+    /// Why the PC has no such pad to give now.
+    pub refusal: Option<Refusal>,
 }
 
 /// What the host knows about the two HDR remedies.
@@ -373,11 +389,12 @@ impl Trials {
     }
 
     /// Whether the caller's Xbox controllers can get the XInput pad now.
-    /// `in_force`: they have it.
-    pub fn check_apply_xinput_pad(&self, owner: bool, in_force: bool) -> Result<(), Refusal> {
+    pub fn check_apply_xinput_pad(&self, owner: bool, pad: XinputPad) -> Result<(), Refusal> {
         if !owner {
             Err(Refusal::NotOwner)
-        } else if in_force {
+        } else if let Some(refusal) = pad.refusal {
+            Err(refusal)
+        } else if pad.in_force {
             Err(Refusal::AlreadyActive)
         } else {
             Ok(())
@@ -443,7 +460,7 @@ impl Trials {
         owner: bool,
         problems: &[HostProblem],
         hdr: &HdrFacts,
-        xinput_pad: bool,
+        xinput_pad: XinputPad,
     ) -> Vec<EligibleRemedy> {
         let offer = |id, display, answer: Result<(), Refusal>| {
             let answer = if may_change {
@@ -732,8 +749,7 @@ pub struct Facts {
     /// [`problems`] of the stream's warnings.
     pub problems: Vec<HostProblem>,
     pub hdr: HdrFacts,
-    /// The stream's Xbox controllers have the XInput pad of [`RemedyId::XinputPad`].
-    pub xinput_pad: bool,
+    pub xinput_pad: XinputPad,
 }
 
 /// `GET /stream/doctor`'s answer.
@@ -755,7 +771,7 @@ pub fn snapshot(facts: Facts, trials: &Trials) -> DoctorSnapshot {
         active_trials: if streaming {
             let mut active = trials.active(live, facts.live_keepawake_ms);
             active.extend(trials.active_hdr(&facts.hdr));
-            active.extend(trials.active_xinput_pad(facts.xinput_pad));
+            active.extend(trials.active_xinput_pad(facts.xinput_pad.in_force));
             active
         } else {
             Vec::new()

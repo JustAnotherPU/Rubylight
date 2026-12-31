@@ -11,7 +11,7 @@ fn server(configured: u16) -> Gamepads {
     let mut pads = scripted_pads();
     pads.profile = configured;
     pads.available = !0;
-    pads.sight.no_xbox_driver = true;
+    (pads.sight.no_xbox_driver, pads.sight.has_xinput) = (true, true);
     pads.set_warnings(Default::default());
     pads
 }
@@ -94,6 +94,59 @@ fn every_co_op_player_gets_the_pad_games_see() {
     }
 }
 
+/// XInput's four places are also for background games' pads, which the streams don't count.
+#[test]
+fn no_pad_goes_before_its_replacement_has_a_place() {
+    use crate::input::gamepad_backend::Hold;
+    // Chosen by hand and pressed: the pad stays, and what is wrong stays told.
+    let mut pads = server(VHF_XBOX_SERIES);
+    arrive(&mut pads, 0, 1);
+    for hold in [Hold::Full, Hold::Resting] {
+        script(&mut pads).hold = Some(hold);
+        let calls = script(&mut pads).calls.len();
+        let mut policy = pads.policy.clone();
+        policy.xinput_instead = true;
+        pads.set_policy(policy).unwrap();
+        pads.apply(&state(0, 1)).unwrap();
+        assert_eq!(pads.profiles[&0], VHF_XBOX_SERIES);
+        assert_eq!(script(&mut pads).calls[calls..], ["submit 0"], "{hold:?}");
+        assert_eq!(told(&pads), ["input_xbox_unseen"]);
+    }
+    // A place is free again: the next input takes it.
+    script(&mut pads).hold = None;
+    pads.apply(&state(0, 1)).unwrap();
+    assert_eq!(pads.profiles[&0], XINPUT_X360);
+    assert!(told(&pads).is_empty());
+
+    // Automatic gives what a fifth Xbox controller gets, and keeps it.
+    let mut pads = server(0);
+    script(&mut pads).hold = Some(Hold::Full);
+    arrive(&mut pads, 0, 1);
+    assert_eq!(pads.profiles[&0], VHF_DS4);
+    assert_eq!(told(&pads), ["input_xinput_full"]);
+    script(&mut pads).hold = None;
+    pads.apply(&state(0, 1)).unwrap();
+    assert_eq!(pads.profiles[&0], VHF_DS4, "none changes in a game");
+}
+
+/// XInput refuses a pad in every slot alike, so one refusal is enough.
+#[test]
+fn a_refused_xinput_pad_is_asked_for_once() {
+    let mut pads = server(0);
+    let refusal = Err(anyhow::anyhow!("no place"));
+    script(&mut pads).plugs.push_back(refusal);
+    // For the VHF driver's pads the next slot may help.
+    script(&mut pads).every_slot = true;
+    let arrival = Event::Arrival {
+        id: 0,
+        kind: 1,
+        capabilities: 0,
+        buttons: 0,
+    };
+    pads.apply(&arrival).unwrap_err();
+    assert_eq!(script(&mut pads).calls, ["plug 0"]);
+}
+
 #[test]
 fn an_ordinary_windows_gets_its_xbox_pad() {
     let mut pads = server(0);
@@ -128,6 +181,7 @@ fn hold_a(pads: &mut Gamepads, time: Duration) -> bool {
         // A pad that just started may refuse its first reports.
         let _ = pads.apply(&held);
         let _ = pads.refresh();
+        pads.look_at_pads();
         std::thread::sleep(Duration::from_millis(8));
     }
     a_game_sees_a_held()

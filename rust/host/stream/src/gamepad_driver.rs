@@ -26,6 +26,8 @@ pub const BROKEN: &str = "gamepad_driver_broken";
 pub const WAITS: &str = "gamepad_driver_waits";
 /// The PC-wide controller type is an Xbox one that this Windows can't show to games.
 pub const XBOX_UNSEEN: &str = "gamepad_xbox_unseen";
+/// The same with a gamepad driver too old for the type that games see.
+pub const XBOX_UNSEEN_SETUP: &str = "gamepad_xbox_unseen_setup";
 /// How long it has to be so before anybody is told, and how often the host looks again. The
 /// service waits as long before it sets up a missing driver.
 const AGAIN: Duration = Duration::from_secs(60);
@@ -66,7 +68,8 @@ impl Drop for Running {
 /// Looks at the driver, and follows it for as long as it doesn't work. Costs a moment while it
 /// does. Only for the installed host whose settings need this driver.
 pub fn look(h: &Shared) {
-    tell_xbox(h, butterpollo_win_io::input::xbox_driver_missing);
+    use butterpollo_win_io::input::{PrivatePads, xbox_driver_missing};
+    tell_xbox(h, xbox_driver_missing, PrivatePads::lately);
     if !concerns(h) {
         clear(&h.warnings);
         return;
@@ -101,21 +104,33 @@ pub fn look(h: &Shared) {
 
 /// Says that games can't see the PC-wide controller type somebody chose, where `missing` is
 /// Windows' driver for it. Automatic takes another by itself, and a stream says it of a type
-/// chosen for a device or a game.
-fn tell_xbox(h: &Shared, missing: impl FnOnce() -> bool) {
+/// chosen for a device or a game. The console offers the type games see with one click, so the
+/// gamepad driver must have it (`offered`).
+fn tell_xbox(h: &Shared, missing: impl FnOnce() -> bool, offered: impl FnOnce() -> bool) {
     use butterpollo_input_policy::{input_policy::gamepad_profile, xinput_players::is_xbox};
     let chosen = {
         let config = h.config.read().unwrap();
         config.boolean("controller", true)
             && is_xbox(gamepad_profile(config.get("gamepad", "auto")))
     };
-    if chosen && missing() {
-        h.warnings.set(
-            XBOX_UNSEEN,
-            "The virtual controller type is an Xbox One or Xbox Series controller, but this Windows has no driver for them, so games can't see it. Windows Server comes without that driver.",
-        );
-    } else {
-        crate::host_warnings::withdraw(&h.directory, &h.warnings, XBOX_UNSEEN);
+    let now = (chosen && missing()).then(|| {
+        if offered() {
+            (
+                XBOX_UNSEEN,
+                "The virtual controller type is an Xbox One or Xbox Series controller, but this Windows has no driver for them, so games can't see it. Windows Server comes without that driver.",
+            )
+        } else {
+            (
+                XBOX_UNSEEN_SETUP,
+                "The virtual controller type is an Xbox One or Xbox Series controller, but this Windows has no driver for them, so games can't see it. The installed gamepad driver is too old for the type that needs no such driver. Run Rubylight setup again, then choose Automatic.",
+            )
+        }
+    });
+    for code in [XBOX_UNSEEN, XBOX_UNSEEN_SETUP] {
+        match now {
+            Some((now, text)) if now == code => h.warnings.set(code, text),
+            _ => crate::host_warnings::withdraw(&h.directory, &h.warnings, code),
+        }
     }
 }
 

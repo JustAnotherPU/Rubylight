@@ -429,7 +429,9 @@ impl Gamepads {
             xinput_players: BTreeMap::new(),
             past_xinput: BTreeSet::new(),
             #[cfg(windows)]
-            sight: super::unseen_pads::Sight::new(),
+            sight: super::unseen_pads::Sight::new(
+                available & (1 << (butterpollo_input_policy::input_policy::XINPUT_X360 - 1)) != 0,
+            ),
             carried_steam: BTreeMap::new(),
             dualsenses: BTreeMap::new(),
             dualsense_failed: BTreeSet::new(),

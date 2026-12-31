@@ -363,12 +363,15 @@ impl Gamepads {
             .map(|global| u32::from(*global))
             .ok_or_else(|| anyhow::anyhow!("controller {id} is not plugged in"))
     }
+    /// Whether games can see the pads ([`crate::input::unseen_pads`]).
+    #[cfg(windows)]
+    pub(in crate::input) fn look_at_pads(&mut self) {
+        self.sight.poll(Instant::now(), &self.warnings);
+    }
     pub(in crate::input) fn refresh(&mut self) -> Result<()> {
         let attached = self.finish_attaches();
         let attached = attached.and(self.replace_unlinked_usb_pads(Instant::now()));
         let mut keepalive = self.backend.refresh();
-        #[cfg(windows)]
-        self.sight.poll(Instant::now(), &self.warnings);
         if !self.ps_reports.is_empty() {
             keepalive = keepalive.and(self.refresh_ps(Instant::now()));
         }

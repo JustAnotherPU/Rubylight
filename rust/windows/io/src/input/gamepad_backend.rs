@@ -387,11 +387,36 @@ impl Mixed {
             &mut self.vhf
         }
     }
+    /// A slot changes hands only once its new pad is in, and [`Self::unplug`] gives it back to
+    /// the VHF driver, whose pad an earlier stream may have left there.
     fn plug(&mut self, slot: u32, profile: u16) -> Result<()> {
+        let xinput = profile == XINPUT_X360;
+        let backend = if xinput {
+            &mut self.xinput
+        } else {
+            &mut self.vhf
+        };
+        backend.plug(slot, profile)?;
         self.slots &= !(1 << slot);
-        self.slots |= u32::from(profile == XINPUT_X360) << slot;
-        self.of(slot).plug(slot, profile)
+        self.slots |= u32::from(xinput) << slot;
+        Ok(())
     }
+    fn unplug(&mut self, slot: u32) -> Result<()> {
+        let unplugged = self.of(slot).unplug(slot);
+        self.slots &= !(1 << slot);
+        unplugged
+    }
+}
+/// What [`Backend::hold_xinput`] says.
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Hold {
+    /// The next plug of the pad that works without focus has its place.
+    Held,
+    /// XInput's four places are taken.
+    Full,
+    /// The driver just failed to start such a pad and isn't asked again yet.
+    Resting,
 }
 /// Whether the installed driver has the pad that works without focus, the only one that can
 /// belong to one Windows session.
@@ -416,12 +441,15 @@ impl Backend {
     /// Whether another slot may help when the driver refuses one: each VHF
     /// slot is the driver's own, and ViGEmBus has none.
     pub(super) fn every_slot_differs(&self) -> bool {
-        match self {
-            Self::Vhf(_) => true,
-            #[cfg(windows)]
-            Self::Mixed(_) => true,
-            _ => false,
+        #[cfg(windows)]
+        if matches!(self, Self::Mixed(_)) {
+            return true;
         }
+        #[cfg(all(windows, test))]
+        if let Self::Fake(driver) = self {
+            return driver.every_slot;
+        }
+        matches!(self, Self::Vhf(_))
     }
     /// Whether the driver removes a client's pads as its handle closes, as
     /// ViGEmBus and the first-party VHF driver (`EvtFileCleanup`) do.
@@ -581,14 +609,6 @@ impl Backend {
             return client.plug(slot);
         }
         #[cfg(windows)]
-        if profile == XINPUT_X360 && matches!(self, Self::Vhf(_)) {
-            *self = Self::Mixed(Box::new(Mixed {
-                vhf: std::mem::replace(self, Self::Vhf(None)),
-                xinput: Self::Xinput(xinput_pad::Client::of_stream()),
-                slots: 0,
-            }));
-        }
-        #[cfg(windows)]
         if let Self::Mixed(mixed) = self {
             return mixed.plug(slot, profile);
         }
@@ -612,10 +632,34 @@ impl Backend {
         self.ioctl_into(0x801, &b, &mut []).map_err(plug_error)?;
         Ok(())
     }
+    /// Takes one of XInput's four places for the next pad that works without focus, before
+    /// another pad goes for it.
+    #[cfg(windows)]
+    pub(super) fn hold_xinput(&mut self) -> Hold {
+        match self {
+            Self::Vhf(_) => {
+                let mut xinput = xinput_pad::Client::of_stream();
+                let hold = xinput.hold();
+                if hold == Hold::Held {
+                    *self = Self::Mixed(Box::new(Mixed {
+                        vhf: std::mem::replace(self, Self::Vhf(None)),
+                        xinput: Self::Xinput(xinput),
+                        slots: 0,
+                    }));
+                }
+                hold
+            }
+            Self::Mixed(mixed) => mixed.xinput.hold_xinput(),
+            Self::Xinput(client) => client.hold(),
+            Self::Vigem(_) => Hold::Full,
+            #[cfg(test)]
+            Self::Fake(driver) => driver.hold.unwrap_or(Hold::Held),
+        }
+    }
     pub(super) fn unplug(&mut self, slot: u32) -> Result<()> {
         #[cfg(windows)]
         if let Self::Mixed(mixed) = self {
-            return mixed.of(slot).unplug(slot);
+            return mixed.unplug(slot);
         }
         #[cfg(test)]
         if let Self::Fake(driver) = self {
@@ -932,6 +976,12 @@ pub(crate) mod fake {
         pub(crate) motion_calls: Vec<(u32, u8)>,
         /// `(slot, state, percent)` triples passed to `battery`.
         pub(crate) battery_calls: Vec<(u32, u8, u8)>,
+        /// What asking for one of XInput's places answers; unset, there is one.
+        #[cfg(windows)]
+        pub(in crate::input) hold: Option<Hold>,
+        /// Another slot may help after a refusal, as with the VHF driver.
+        #[cfg(windows)]
+        pub(crate) every_slot: bool,
     }
     pub(crate) type FeedbackQueue = VecDeque<Result<Option<(u16, Vec<u8>)>>>;
     impl Driver {

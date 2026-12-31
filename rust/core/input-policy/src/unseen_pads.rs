@@ -48,12 +48,16 @@ fn numbers<'a>(controllers: impl Iterator<Item = &'a u16>) -> String {
 }
 
 /// What the stream says about the controllers (numbered from 0, as on the wire) games can't see:
-/// those that lack only Windows' Xbox driver (`xbox`), or the others.
-pub fn unseen_text(unseen: &BTreeMap<u16, Unseen>, xbox: bool) -> Option<String> {
+/// those that lack only Windows' Xbox driver (`xbox`), or the others. `offered`: the gamepad
+/// driver has the XInput pad.
+pub fn unseen_text(unseen: &BTreeMap<u16, Unseen>, xbox: bool, offered: bool) -> Option<String> {
     let those = || (unseen.iter()).filter(|(_, why)| why.wants_xbox_driver() == xbox);
     let why = those().map(|(_, why)| *why).min()?;
     let numbers = numbers(those().map(|(id, _)| id));
     Some(match why {
+        Unseen::NoXboxDriver | Unseen::NotXbox if !offered => format!(
+            "Games can't see controller {numbers}: Windows has no driver for Xbox One and Xbox Series controllers or didn't load it. The installed gamepad driver is too old for the type that needs none. Run Rubylight setup again, then reconnect."
+        ),
         Unseen::NoXboxDriver => format!(
             "Games can't see controller {numbers}: this Windows has no driver for Xbox One and Xbox Series controllers. Windows Server comes without it. Xbox 360 (works without focus) needs no such driver: choose it as the Virtual controller type of this device or game, then reconnect."
         ),
@@ -107,18 +111,24 @@ mod tests {
 
     #[test]
     fn each_unseen_controller_is_named_with_the_reason_and_the_way_out() {
-        assert_eq!(unseen_text(&BTreeMap::new(), true), None);
+        assert_eq!(unseen_text(&BTreeMap::new(), true, true), None);
         let unseen = BTreeMap::from([
             (0, Unseen::NotXbox),
             (1, Unseen::Problem(28)),
             (2, Unseen::NoXboxDriver),
         ]);
-        let xbox = unseen_text(&unseen, true).unwrap();
+        let xbox = unseen_text(&unseen, true, true).unwrap();
         assert!(
             xbox.starts_with("Games can't see controller 1, 3: this Windows has no driver"),
             "{xbox}"
         );
-        let other = unseen_text(&unseen, false).unwrap();
+        assert!(xbox.contains("choose it as"), "{xbox}");
+        let older = unseen_text(&unseen, true, false).unwrap();
+        assert!(
+            older.contains("Run Rubylight setup again") && !older.contains("choose it as"),
+            "an older driver would refuse that type: {older}"
+        );
+        let other = unseen_text(&unseen, false, true).unwrap();
         assert!(
             other.starts_with("Games can't see controller 2: ") && other.contains("(code 28)"),
             "{other}"

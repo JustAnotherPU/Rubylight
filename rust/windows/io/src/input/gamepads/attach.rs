@@ -872,6 +872,32 @@ impl Gamepads {
         }
         Ok(profile)
     }
+    /// The pad controller `id` gets where `instead` should stand in for `wanted`: that one only
+    /// with a place in XInput, which background games take too. Without a place the controller
+    /// keeps the pad it has, and one that just arrived gets what a fifth Xbox controller does.
+    #[cfg(windows)]
+    fn with_place(&mut self, id: u16, wanted: u16, instead: u16) -> u16 {
+        use gamepad_backend::Hold;
+        let has = (self.active.get(&id)).and_then(|_| self.profiles.get(&id).copied());
+        if has == Some(instead) {
+            return instead;
+        }
+        match (self.backend.hold_xinput(), has) {
+            // Resting without a pad: the plug says why.
+            (Hold::Held, _) | (Hold::Resting, None) => return instead,
+            (_, Some(has)) => return has,
+            (Hold::Full, None) => {}
+        }
+        let stand_in =
+            xinput_players::stand_in(self.available).filter(|_| self.policy.stand_in_past_xinput);
+        let Some(stand_in) = stand_in else {
+            return wanted;
+        };
+        self.xinput_players.remove(&id);
+        self.past_xinput.insert(id);
+        self.tell_past_xinput();
+        stand_in
+    }
     /// Says which controllers play as a DualShock 4 because XInput was full.
     pub(super) fn tell_past_xinput(&self) {
         match xinput_players::stand_in_text(&self.past_xinput) {
@@ -930,14 +956,20 @@ impl Gamepads {
         let wanted = self.within_xinput(id, profile)?;
         // Counted as the Xbox pad it stands for, so a fifth is a DualShock 4 here too.
         #[cfg(windows)]
-        let profile = butterpollo_input_policy::unseen_pads::seen_instead(
+        let instead = butterpollo_input_policy::unseen_pads::seen_instead(
             wanted,
             self.available,
             self.sight.no_xbox_driver,
             self.profile != 0,
             self.policy.xinput_instead,
-        )
-        .unwrap_or(wanted);
+        );
+        #[cfg(windows)]
+        let profile = match instead {
+            Some(instead) => self.with_place(id, wanted, instead),
+            None => wanted,
+        };
+        #[cfg(windows)]
+        let was = self.sight.why(id);
         let mut replaced = false;
         if let Some(global) = self.active.get(&id).copied() {
             if self.profiles.get(&id) == Some(&profile) {
@@ -951,7 +983,8 @@ impl Gamepads {
         if let Some(error) = reclaim_until_lost(&SLOTS, |global| self.backend.unplug(global)) {
             return Err(error);
         }
-        let every_slot = self.backend.every_slot_differs();
+        // XInput refuses the pad that works without focus in every slot alike.
+        let every_slot = profile != XINPUT_X360 && self.backend.every_slot_differs();
         let plugged = plug_in_free_slot(&SLOTS, every_slot, |global| {
             self.backend.plug(u32::from(global), profile)
         });
@@ -972,7 +1005,9 @@ impl Gamepads {
         self.sight.plugged(
             id,
             (global, profile),
-            profile != wanted && !self.policy.xinput_instead,
+            // Neither what the player pressed for nor a fifth's DualShock 4.
+            profile == XINPUT_X360 && instead.is_some() && !self.policy.xinput_instead,
+            was,
             Instant::now(),
             &self.warnings,
         );

@@ -36,7 +36,7 @@ fn facts(owner: bool, live: u32) -> Facts {
         stages: None,
         problems: Vec::new(),
         hdr: HdrFacts::default(),
-        xinput_pad: false,
+        xinput_pad: XinputPad::default(),
     }
 }
 
@@ -190,7 +190,7 @@ fn without_a_stream_nothing_is_offered() {
             stages: None,
             problems: Vec::new(),
             hdr: HdrFacts::default(),
-            xinput_pad: false,
+            xinput_pad: XinputPad::default(),
         },
         &trials,
     );
@@ -527,14 +527,18 @@ fn a_controller_games_cannot_see_gets_another_type_for_this_stream_only() {
     );
     assert_eq!(trials.undo_xinput_pad(true, None), Err(Refusal::NoTrial));
     let trial = trials.applied_xinput_pad();
+    let in_force = |in_force| XinputPad {
+        in_force,
+        refusal: None,
+    };
     assert_eq!(
-        trials.check_apply_xinput_pad(true, true),
+        trials.check_apply_xinput_pad(true, in_force(true)),
         Err(Refusal::AlreadyActive)
     );
     // The problem is gone with it, and its Undo stays.
-    let answer = |xinput_pad| {
+    let answer = |pad| {
         let facts = Facts {
-            xinput_pad,
+            xinput_pad: in_force(pad),
             ..facts(true, 20_000)
         };
         snapshot(facts, &trials)
@@ -555,5 +559,33 @@ fn a_controller_games_cannot_see_gets_another_type_for_this_stream_only() {
         Err(Refusal::NoTrial)
     );
     assert_eq!(trials.undo_xinput_pad(true, Some(&trial)), Ok(()));
-    trials.check_apply_xinput_pad(true, false).unwrap();
+    trials
+        .check_apply_xinput_pad(true, in_force(false))
+        .unwrap();
+}
+
+/// An older gamepad driver doesn't have the pad, and XInput has four places: the button isn't
+/// offered then, and the reason says which it is.
+#[test]
+fn a_controller_type_the_pc_cannot_give_is_not_offered() {
+    for refusal in [Refusal::NoSuchPad, Refusal::XinputFull] {
+        let xinput_pad = XinputPad {
+            in_force: false,
+            refusal: Some(refusal),
+        };
+        let facts = Facts {
+            problems: vec![HostProblem::XboxControllerUnseen],
+            xinput_pad,
+            ..facts(true, 20_000)
+        };
+        let trials = Trials::default();
+        assert_eq!(
+            offer(&snapshot(facts, &trials), RemedyId::XinputPad),
+            Some(Err(refusal.reason().into()))
+        );
+        assert_eq!(
+            trials.check_apply_xinput_pad(true, xinput_pad),
+            Err(refusal)
+        );
+    }
 }

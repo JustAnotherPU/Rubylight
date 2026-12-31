@@ -19,7 +19,7 @@ use butterpollo_media_policy::{
 use butterpollo_session::{
     native::{
         LAUNCH,
-        doctor::{self, Facts, HdrFacts, Refusal, Trials},
+        doctor::{self, Facts, HdrFacts, Refusal, Trials, XinputPad},
     },
     state::Client,
 };
@@ -221,9 +221,7 @@ fn run(
             if undo {
                 trials.undo_xinput_pad(owner, request.trial_id.as_deref())
             } else {
-                trials
-                    .check_apply_xinput_pad(owner, h.controller_sessions.xinput_instead(&s.launch))
-                    .and_then(|()| has_xinput_pad().then_some(()).ok_or(Refusal::NoSuchPad))
+                trials.check_apply_xinput_pad(owner, xinput_pad(h, &s, true))
             }
             .map_err(refused)?;
             h.controller_sessions.set_xinput_instead(&s.launch, !undo);
@@ -236,6 +234,12 @@ fn run(
                 "stream doctor: the controller type games see on this Windows {}",
                 if undo { "undone" } else { "applied" }
             );
+            drop(trials);
+            // The answer shows the pads as they are then, so the player's line stays in its place.
+            if !(h.controller_sessions).followed(&s.launch, Duration::from_secs(2)) {
+                tracing::warn!("the controllers still change their type");
+            }
+            return Ok(snapshot(h, client, true, Some(&s)));
         }
         RemedyId::Unknown => return Err(refused(Refusal::UnknownRemedy)),
     }
@@ -243,12 +247,27 @@ fn run(
     Ok(snapshot(h, client, true, Some(&s)))
 }
 
-/// Whether the installed gamepad driver has the pad that works without focus.
-fn has_xinput_pad() -> bool {
+/// The pad that works without focus, for this stream's Xbox controllers. The driver is asked for
+/// it only when `asked`.
+fn xinput_pad(h: &Shared, s: &Session, asked: bool) -> XinputPad {
+    XinputPad {
+        in_force: h.controller_sessions.xinput_instead(&s.launch),
+        refusal: asked.then(no_xinput_pad).flatten(),
+    }
+}
+
+/// Why this PC can't give a controller the pad that works without focus.
+fn no_xinput_pad() -> Option<Refusal> {
     #[cfg(windows)]
-    return butterpollo_win_io::input::PrivatePads::lately();
+    {
+        use butterpollo_win_io::input::PrivatePads;
+        if !PrivatePads::lately() {
+            return Some(Refusal::NoSuchPad);
+        }
+        (!PrivatePads::place_free()).then_some(Refusal::XinputFull)
+    }
     #[cfg(not(windows))]
-    false
+    Some(Refusal::NoSuchPad)
 }
 
 /// The most a client may set on `s` now: `max_bitrate` and its codec's
@@ -301,7 +320,7 @@ fn snapshot(h: &Shared, client: &Client, may_change: bool, s: Option<&Session>) 
             stages: None,
             problems: Vec::new(),
             hdr: HdrFacts::default(),
-            xinput_pad: false,
+            xinput_pad: XinputPad::default(),
         };
         return doctor::snapshot(idle, &Default::default());
     };
@@ -328,6 +347,7 @@ fn snapshot(h: &Shared, client: &Client, may_change: bool, s: Option<&Session>) 
     let problems = doctor::problems(&s.warnings());
     let trials = s.doctor.lock().unwrap_or_else(PoisonError::into_inner);
     let asked = problems.contains(&HostProblem::HdrNeedsRealDisplay);
+    let unseen = problems.contains(&HostProblem::XboxControllerUnseen);
     let facts = Facts {
         session_active: true,
         owner: owns(s),
@@ -338,7 +358,7 @@ fn snapshot(h: &Shared, client: &Client, may_change: bool, s: Option<&Session>) 
         stages: recent_stages(&report, rates.as_ref()),
         problems,
         hdr: hdr_facts(h, client, s, &trials, asked),
-        xinput_pad: h.controller_sessions.xinput_instead(&s.launch),
+        xinput_pad: xinput_pad(h, s, unseen),
     };
     doctor::snapshot(facts, &trials)
 }

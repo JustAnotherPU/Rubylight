@@ -384,6 +384,14 @@ impl Pool {
         }
     }
 
+    /// Waits until this stream's pads follow [`Self::set_xinput_instead`]; false after `timeout`.
+    pub fn followed(&self, launch: &Launch, timeout: Duration) -> bool {
+        let pads = (self.0.lock().unwrap())
+            .get(&key(launch))
+            .map(|entry| entry.pads.clone());
+        pads.is_none_or(|pads| pads.policy_applied(timeout))
+    }
+
     /// Whether [`Self::set_xinput_instead`] is in force for this stream.
     pub fn xinput_instead(&self, launch: &Launch) -> bool {
         let entries = self.0.lock().unwrap();

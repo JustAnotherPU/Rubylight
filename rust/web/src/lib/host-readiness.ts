@@ -275,6 +275,7 @@ const WARNING_TITLES: Record<string, string> = {
   gamepad_driver_broken: 'Controllers don’t work in games',
   gamepad_driver_waits: 'Controllers don’t work in games',
   gamepad_xbox_unseen: 'Games can’t see the controller type',
+  gamepad_xbox_unseen_setup: 'Games can’t see the controller type',
   service_restart_limit: 'Rubylight had stopped',
   host_crashed: 'Rubylight had crashed',
   guest_port: 'Guest links don’t work',
