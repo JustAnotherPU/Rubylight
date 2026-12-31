@@ -467,6 +467,25 @@ fn files_saved_as_utf16_or_in_the_ansi_code_page_load() {
 }
 
 #[test]
+fn a_default_that_an_older_host_refuses_is_not_written() {
+    let mut config = Config::parse("amd_enforce_hrd = auto\nport = 47989").unwrap();
+    config
+        .update(serde_json::json!({"port": 48989}).as_object().unwrap())
+        .unwrap();
+    assert!(!config.text().contains("amd_enforce_hrd"));
+    for (sent, written) in [("enabled", true), ("auto", false), ("disabled", true)] {
+        config
+            .update(
+                serde_json::json!({"amd_enforce_hrd": sent})
+                    .as_object()
+                    .unwrap(),
+            )
+            .unwrap();
+        assert_eq!(config.text().contains("amd_enforce_hrd"), written, "{sent}");
+    }
+}
+
+#[test]
 fn update_is_transactional_and_rejects_injection() {
     let mut c = Config::default();
     assert!(
