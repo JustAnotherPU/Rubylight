@@ -734,6 +734,8 @@ pub async fn maintain(
     let steam_returning = Arc::new(AtomicBool::new(false));
     let mut display_recovery = DisplayRecoveryRetry::default();
     let mut deferred_limiter = DeferredLimiter::default();
+    let mut rtss_at = Instant::now();
+    let rtss_followed = Arc::new(AtomicBool::new(false));
     let mut library_tick_watch = LibraryTickWatch::default();
     let mut hotkey = RestoreHotkey::default();
     let mut work_owner = crate::workstation::local::Owner::default();
@@ -808,6 +810,19 @@ pub async fn maintain(
             }
             start_deferred(&h);
             deferred_limiter.poll(&h, Instant::now());
+        }
+        // An RTSS started for a stream closes after it, also on a host that rests.
+        if Instant::now() >= rtss_at && butterpollo_win_io::limiter::started_rtss() {
+            rtss_at = Instant::now() + Duration::from_secs(1);
+            let game = h
+                .current_app
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|app| !app.is_desktop());
+            spawn_exclusive(&rtss_followed, move || {
+                butterpollo_win_io::limiter::follow_started_rtss(game)
+            });
         }
         hotkey.poll(&h);
         work_owner.poll(&h);
@@ -958,6 +973,7 @@ pub async fn maintain(
             auto_lock.due(),
             work_owner.due(),
             crate::steam_account::due(&h),
+            butterpollo_win_io::limiter::started_rtss().then_some(rtss_at),
             display_recovery.due(butterpollo_win_display::display_recovery::has_pending()),
         ];
         let at = idle_until(Instant::now(), timers.into_iter().flatten());
