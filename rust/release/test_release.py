@@ -1164,7 +1164,7 @@ class Signing(unittest.TestCase):
                 'dpkg-query': '[ -n "$OLD" ] && printf %s "$OLD"', 'rpm': '[ -n "$OLD" ] && printf %s "$OLD"',
                 'pacman': f'if [ "$1" = -Q ]; then [ -n "$OLD" ] && echo "$OLD"; exit; fi; echo "$@" >>"{calls}"; ! echo "$@" | grep -q "$REFUSE"',
             }
-            for name in ('apt-get', 'dnf', 'zypper'):
+            for name in ('apt-get', 'dnf', 'zypper', 'rpm-ostree'):
                 stubs[name] = f'[ "$1" = update ] || echo "$@" >>"{calls}"; ! echo "$@" | grep -q "$REFUSE"'
             for name, text in stubs.items():
                 (commands / name).write_text(f'#!/bin/sh\n{text}\n')
@@ -1213,6 +1213,7 @@ class Signing(unittest.TestCase):
                         self.assertEqual(run(system, other)[0], [[host]], other)
                         self.assertNotIn('Gamescope', run(system, other)[1])
                     if not fits:
+                        self.assertIn('has no package of it for this distribution. See', said)
                         continue
                     # It doesn't go in: Rubylight does.
                     calls_made, said = run(system, old('9.0.0'), refuse=names[fits])
@@ -1226,6 +1227,20 @@ class Signing(unittest.TestCase):
                     calls_made, said = run(system, old('9.0.0'))
                     self.assertEqual(calls_made, [[host]])
                     self.assertIn('To get it, run this again later.', said)
+            # An image-based system takes both in one step too, and names what they replace.
+            (folder / 'ostree-booted').touch()
+            listed('SHA256SUMS-gamescope', names.values())
+            system, old = 'ID=bazzite\nID_LIKE=fedora\nVERSION_ID=45', 'installed 9.0.0'
+            host, gamescope = 'rubylight-9.1.0-linux-x86_64.rpm', names['fedora45']
+            calls_made, said = run(system, old)
+            self.assertEqual(calls_made, [[host, gamescope]])
+            self.assertIn('uninstall rubylight rubylight-gamescope --install ', calls.read_text())
+            self.assertNotIn('Gamescope', said)
+            self.assertIn('Restart the PC', said)
+            calls_made, said = run(system, old, refuse=gamescope)
+            self.assertEqual(calls_made, [[host, gamescope], [host]])
+            self.assertIn(told, said)
+            self.assertEqual(run(system, '')[0], [[host]])
 
     @unittest.skipUnless(sys.platform == 'linux', 'a shell script for Linux')
     def test_a_copy_in_the_home_folder_is_replaced_given_back_and_removed(self):

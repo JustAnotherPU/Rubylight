@@ -43,15 +43,20 @@ gamescope_systems() (
 	esac
 )
 
-# Downloads the package of rubylight-gamescope for this system and names it in $gamescope.
+# Downloads the package of rubylight-gamescope for this system and names it in $gamescope. Says in
+# $kept why there is none.
 get_gamescope() {
-	curl -fsSL -O "$repository/releases/download/$tag/SHA256SUMS-gamescope" 2>/dev/null || return 1
+	kept="Rubylight Gamescope stays at $old: its package for ${tag#v} could not be downloaded yet. To get it, run this again later."
+	curl -fsSL -O "$repository/releases/download/$tag/SHA256SUMS-gamescope" 2>/dev/null || return 0
 	name=$(sed 's/^[^ ]* [ *]//' SHA256SUMS-gamescope |
 		grep -x "rubylight-gamescope-${tag#v}-\($(gamescope_systems)\)-x86_64\.$format" | head -n1)
-	[ -n "$name" ] || return 1
-	curl -fsSL -O "$repository/releases/download/$tag/$name" || return 1
-	grep "[ *]$name\$" SHA256SUMS-gamescope | sha256sum -c --quiet - || return 1
-	gamescope=$name
+	if [ -z "$name" ]; then
+		kept="Rubylight Gamescope stays at $old: release ${tag#v} has no package of it for this distribution. See $repository/blob/main/docs/linux.md#gamescope"
+		return 0
+	fi
+	curl -fsSL -O "$repository/releases/download/$tag/$name" || return 0
+	grep "[ *]$name\$" SHA256SUMS-gamescope | sha256sum -c --quiet - || return 0
+	gamescope=$name kept=
 }
 
 # Runs the package manager's command $@ once with all packages. When they don't go in together,
@@ -59,9 +64,26 @@ get_gamescope() {
 packages() {
 	if [ -n "$gamescope" ]; then
 		! "$@" "$folder/$package" "$folder/$gamescope" || return 0
-		kept="Rubylight Gamescope stays at $old: its new package could not be installed on this system."
+		gamescope_refused
 	fi
 	"$@" "$folder/$package"
+}
+gamescope_refused() {
+	kept="Rubylight Gamescope stays at $old: its new package could not be installed on this system."
+}
+# The same for image-based systems, where a package replaces the one before it by name.
+image_packages() {
+	before=
+	! rpm -q rubylight >/dev/null 2>&1 || before=rubylight
+	if [ -n "$gamescope" ]; then
+		! $root rpm-ostree uninstall $before rubylight-gamescope --install "$folder/$package" --install "$folder/$gamescope" || return 0
+		gamescope_refused
+	fi
+	if [ -n "$before" ]; then
+		$root rpm-ostree uninstall rubylight --install "$folder/$package"
+	else
+		$root rpm-ostree install --idempotent "$folder/$package"
+	fi
 }
 
 # A function, so that a download that breaks off half-way runs nothing.
@@ -104,11 +126,7 @@ main() {
 	[ $manager = home ] || old=$(gamescope_version)
 	if [ -n "$old" ] && [ "$old" != "${tag#v}" ] &&
 		[ "$(printf '%s\n' "$old" "${tag#v}" | sort -V | head -n1)" = "$old" ]; then
-		if [ $manager = rpm-ostree ]; then
-			kept="Rubylight Gamescope stays at $old. To update it, download its package from $repository/releases/tag/$tag and run: rpm-ostree uninstall rubylight-gamescope --install <file>"
-		elif ! get_gamescope; then
-			kept="Rubylight Gamescope stays at $old: release ${tag#v} has no package of it for this distribution yet. To get it, run this again later."
-		fi
+		get_gamescope
 	fi
 
 	new=true start=rubylight-start
@@ -142,11 +160,7 @@ main() {
 	dnf) packages $root dnf install -y ;;
 	zypper) packages $root zypper --non-interactive install --allow-unsigned-rpm ;;
 	rpm-ostree)
-		if rpm -q rubylight >/dev/null 2>&1; then
-			$root rpm-ostree uninstall rubylight --install "$folder/$package"
-		else
-			$root rpm-ostree install --idempotent "$folder/$package"
-		fi
+		image_packages
 		[ -z "$kept" ] || printf '\n%s\n' "$kept"
 		printf '\nRubylight %s is installed. Restart the PC and open Rubylight from the applications menu. If Steam starts in Game Mode, switch to Desktop Mode first.\n' "${tag#v}"
 		exit 0
