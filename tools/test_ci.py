@@ -2175,10 +2175,46 @@ else ostree --repo="$repo" summary -u "${sign[@]}"; fi
         release = yaml.safe_load((ci.ROOT / 'client/.github/workflows/release.yml').read_text(encoding='utf-8'))
         start = release['jobs']['apple']
         self.assertEqual(start['needs'], ['preflight', 'release'])
-        self.assertIn("!contains(needs.preflight.outputs.version, '-')", start['if'])
+        self.assertIn("(!contains(needs.preflight.outputs.version, '-') || contains(needs.preflight.outputs.version, '-rc.'))", start['if'])
         self.assertIn('gh workflow run release-apple.yml', start['steps'][0]['run'])
+        self.assertIn('-f wait_for_tests=true', start['steps'][0]['run'])
         publish = next(s['run'] for s in release['jobs']['release']['steps'] if s.get('id') == 'publish')
+        # A candidate's page says as well that they follow, in the text rc.yml gave its draft.
+        candidate = publish[publish.index('flags+=(--draft=false)'):publish.index('published_here=false')]
+        self.assertLess(candidate.index('--json body'), candidate.index('apple_release.py body'))
+        self.assertIn('flags+=(--notes-file candidate.md)', candidate)
         self.assertLess(publish.index('gh release download --pattern nightjar-source.json'), publish.index('gh release create'))
+
+    @unittest.skipUnless(os.name == 'posix' and shutil.which('bash') and shutil.which('jq'), 'runs the step with a stand-in for gh')
+    def test_candidates_get_apple_packages_beside_a_release(self):
+        apple = yaml.safe_load((ci.ROOT / 'client/.github/workflows/release-apple.yml').read_text(encoding='utf-8'))
+        script = (ci.ROOT / 'client/scripts/apple_release.py').read_text(encoding='utf-8')
+        # The script finds a candidate's earlier runs by this name.
+        self.assertIn("format('Apple packages for {0}', inputs.tag)", apple['run-name'])
+        self.assertIn('f"Apple packages for {tag}"', script)
+        # One candidate at a time, the newest waits, and nothing is cancelled while it builds or publishes.
+        self.assertIn("contains(inputs.tag, '-rc.') && 'candidate' || inputs.tag", apple['concurrency']['group'])
+        self.assertIs(apple['concurrency']['cancel-in-progress'], False)
+        self.assertEqual(apple['jobs']['plan']['permissions'], {'contents': 'write', 'actions': 'read'})
+        # Each Mac test that ends starts the newest candidate's run, and no release waits for that.
+        job = apple['jobs']['candidate']
+        self.assertEqual(job['if'], "github.event_name == 'repository_dispatch'")
+        self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'write'})
+        for name, other in apple['jobs'].items():
+            self.assertNotIn('candidate', other.get('needs', []), name)
+
+        def started(*tags):
+            with tempfile.TemporaryDirectory() as tmp:
+                gh = pathlib.Path(tmp) / 'gh'
+                gh.write_text('#!/bin/bash\nif [ "$1" = release ]; then echo "$RELEASES" | jq -r "${@: -1}"; else echo "$@"; fi\n', encoding='utf-8')
+                gh.chmod(0o755)
+                env = dict(os.environ, PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}", RELEASES=json.dumps([dict(tagName=tag) for tag in tags]))
+                return subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', job['steps'][0]['run']], env=env,
+                                      capture_output=True, text=True, timeout=30, check=True).stdout.strip()
+
+        self.assertEqual(started('v8.3.1-rc.9', 'v8.3.1-rc.4', 'v8.3.0'),
+                         'workflow run release-apple.yml --ref main -f tag=v8.3.1-rc.9 -f wait_for_tests=true')
+        self.assertEqual(started('v8.3.0', 'v8.2.1'), '')
 
     def test_main_takes_over_what_a_branch_already_tested(self):
         for name in ('android', 'ios', 'macos', 'webos', 'windows'):
