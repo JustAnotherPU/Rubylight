@@ -869,12 +869,6 @@ Before the first process stops, the host writes `quick-suspend.json` to the prof
 
 While a curtain is up the host looks at the PC four times a second, instead of every 2 seconds, and lifts the curtain once the game's window has been in front for two looks. It brings a minimised game, or one behind its store's window, to the front as before (issue #131), just sooner. A launcher that wants a sign in or an update (Steam, Epic Games, the EA app, Ubisoft Connect, the Xbox app, Battle.net, GOG Galaxy, the Riot Client) and Windows' administrator prompt turn the curtain into a card with **Show PC screen**; the host never clicks or types into them. The curtain always lifts: when the launched app closes, when the device shows the PC's screen, and 45 seconds after the launch whatever the PC shows, with a line saying the game is still starting. A launch that starts no game window (the desktop, a launcher's own window, a Playnite or background launch) and a resume have no curtain.
 
-## Limit the games shown on connection
-
-Under **Settings → Games → Game list limits**, set a maximum for each source and a total across sources. Zero means unlimited. For example, with Steam at 5 and the total at 12, the host skips Steam games after the fifth and keeps filling the list from other sources in host order. Clients may sort the result differently. In a paired device’s **Stream settings**, override the total for that device or choose **Inherit** to follow the host.
-
-These limits apply to the Moonlight app list and Nightjar’s Home library. They leave discovery, imports, artwork and the host library unchanged. Desktop, Steam Big Picture, manual apps, the running game and session controls such as Remote Input and Remote Monitor do not count. The limits leave existing device permissions and display options unchanged. A star stored on a client cannot keep a game in the host’s list. Raise the limit or set it to zero and refresh the list to see more games. These preferences do not restrict launch permissions.
-
 ## When a Playnite game closes
 
 On Windows, **Playnite (Fullscreen)** appears beside **Steam Big Picture** when Rubylight finds Playnite. Open a portable copy once. Rubylight remembers its folder until the copy is removed. Select the tile to browse with a controller. Close a game to return to Playnite, then exit Playnite to end the stream. If Playnite was in Desktop mode, Rubylight switches it back when you finish.
