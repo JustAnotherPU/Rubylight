@@ -1153,6 +1153,14 @@ the long read stays unanswered, and takes zeros for none, after qiin2333's commi
 Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/814, GPL-3.0):
 client/app/src/main/java/com/limelight/binding/input/driver/{SwitchProController,SwitchProReport}.java.
 
+2026-12-31 — Nightjar sends Dolby Digital as IEC 61937 for optical and older ARC
+receivers, after ghjkllasdf-fake's commit 0ff7da58 in Moonlight V+
+(https://github.com/qiin2333/moonlight-vplus/pull/617, GPL-3.0). Under
+client/app/src/main/java/com/limelight/: binding/audio/{Spdif,AudioPassthrough,
+AudioEncodedOutput}.java, and binding/audio/AndroidAudioRenderer.java, GameConnection.java,
+nvstream/NvConnectionPreflight.java and preferences/{PreferenceConfiguration,PreferenceReader}.java
+(Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
+
 2026-12-30 — Nightjar adapted the XRing HEVC options and fallback reported
 by KafuuChino657 in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/1062,
 qiin2333 and contributors, GPL-3.0). Under client/app/src/main/java/com/limelight/
