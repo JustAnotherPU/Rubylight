@@ -555,6 +555,57 @@ fn live_virtual_display_two_pixels_a_point() -> Result<()> {
     Ok(())
 }
 
+/// Phones held upright, and one turned during its stream, at two pixels a point.
+#[test]
+#[ignore = "requires permission to wake the Mac's output and change its live display topology"]
+#[allow(clippy::print_stdout)]
+fn live_upright_virtual_display_two_pixels_a_point() -> Result<()> {
+    use crate::display::{find_monitor, output_scale};
+
+    let awake = crate::awake::Hold::new()?;
+    crate::display::monitors()?;
+    let mut failed = Vec::new();
+    for (width, height) in [(1170, 2532), (1080, 2400), (1440, 3088), (2160, 3840)] {
+        let options = VirtualOptions {
+            dense: true,
+            ..VirtualOptions::default()
+        };
+        let checked = (|| -> Result<()> {
+            let display = VirtualDisplay::create_options(
+                "rubylight-live-upright",
+                width,
+                height,
+                60_000,
+                options,
+            )?;
+            for (width, height) in [(width, height), (height, width), (width, height)] {
+                display.request(move |owner, key| owner.set_mode(key, (width, height, 60_000)))?;
+                let monitor = find_monitor(&display.device_id())?;
+                let points = objc2_core_graphics::CGDisplayBounds(display.id).size;
+                let points = (points.width as u32, points.height as u32);
+                println!(
+                    "{width}x{height}: pixels {:?} points {points:?}",
+                    monitor.pixel_size()
+                );
+                anyhow::ensure!(
+                    monitor.pixel_size() == (width, height)
+                        && points == (width / 2, height / 2)
+                        && output_scale(&display.name)? == 200,
+                    "not at two pixels a point"
+                );
+            }
+            Ok(())
+        })();
+        if let Err(error) = checked {
+            failed.push(format!("{width}x{height}: {error:#}"));
+        }
+    }
+    let removed = shutdown_virtual_displays();
+    drop(awake);
+    anyhow::ensure!(removed && failed.is_empty(), "{removed} {failed:?}");
+    Ok(())
+}
+
 /// Each size and refresh a Nightjar or Moonlight client commonly asks for, one display at a time.
 #[test]
 #[ignore = "requires permission to wake the Mac's output and change its live display topology"]

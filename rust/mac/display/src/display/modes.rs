@@ -117,8 +117,7 @@ pub fn dpi_scale(monitor: &Monitor) -> Result<u32> {
     Ok(percent(find(&monitor.display_name)?.info.scale))
 }
 
-/// The largest scale a virtual display takes: double density, where that leaves a desktop of at
-/// least 640 by 360 points.
+/// The largest scale a virtual display takes: double density, where the size has room for it.
 pub fn largest_scale(output: &str) -> Result<u32> {
     let mode = mode(output)?;
     Ok(offered_scale(400, (mode.dmPelsWidth, mode.dmPelsHeight)))
@@ -127,8 +126,7 @@ pub fn largest_scale(output: &str) -> Result<u32> {
 /// The scale a virtual display of this size shows for a wished one: macOS has one or two pixels
 /// for each point, and nothing between.
 pub fn offered_scale(percent: u32, (width, height): (u32, u32)) -> u32 {
-    let wished = percent >= 150 && width >= 1280 && height >= 720;
-    100 * density((width, height, 0), wished)
+    100 * density((width, height, 0), percent >= 150)
 }
 
 pub fn output_scale(output: &str) -> Result<u32> {
@@ -179,7 +177,11 @@ mod tests {
             (150, (2752, 2064), 200),
             (200, (2752, 2064), 200),
             (400, (2560, 1664), 200),
+            // A phone held upright.
+            (200, (1170, 2532), 200),
+            (200, (1080, 2400), 200),
             // Half of these would leave no room for a desktop, or no whole points.
+            (200, (640, 1136), 100),
             (200, (1136, 640), 100),
             (200, (2751, 2064), 100),
             // macOS has no single density for a display this wide.
