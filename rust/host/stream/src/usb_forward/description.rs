@@ -4,7 +4,9 @@
 
 use super::Requested;
 use anyhow::{Context, Result, bail, ensure};
-use rubylight_protocol::usb::network::{is_class as is_network_class, is_model as is_network_model};
+use rubylight_protocol::usb::network::{
+    is_class as is_network_class, is_model as is_network_model,
+};
 use rubylight_protocol::usbip::{self as wire, Header};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
