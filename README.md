@@ -10,7 +10,7 @@
   Works with Moonlight. <strong>Coming from Sunshine, Apollo or Vibepollo?</strong> <a href="docs/getting-started.md#coming-from-another-host">Your devices stay paired.</a>
 </p>
 <p align="center">
-  <a href="https://github.com/RamazanKara/Rubylight/releases/latest"><img src="docs/media/readme/button-windows.svg" width="267" height="48" alt="Download for Windows"></a>
+  <a href="https://rubylight.de/pc/"><img src="docs/media/readme/button-windows.svg" width="267" height="48" alt="Download for Windows"></a>
   <a href="docs/macos.md#install-and-start"><img src="docs/media/readme/button-mac.svg" width="187" height="48" alt="Install on Mac"></a>
   <a href="docs/linux-install.md"><img src="docs/media/readme/button-linux.svg" width="197" height="48" alt="Install on Linux"></a><br>
   <a href="client/README.md#download"><img src="docs/media/readme/button-nightjar.svg" width="245" height="48" alt="Get the Nightjar app"></a>
@@ -94,7 +94,7 @@ Then the timing. Nightjar has three ways to make the picture move the way the ga
 
 ## Get started in three steps
 
-1. **Install Rubylight on your gaming PC.** On Windows, [download the installer](https://github.com/RamazanKara/Rubylight/releases/latest) and run it. It sets up the service and the signed drivers for virtual displays and controllers. Already using Sunshine, Apollo or Vibepollo? Replace it and keep your settings and paired devices, or [install alongside it](docs/getting-started.md#coming-from-another-host). On Linux, one command [installs the package for your distribution](docs/linux-install.md) and opens the console:
+1. **Install Rubylight on your gaming PC.** On Windows, [download the installer](https://rubylight.de/pc/) and run it. It sets up the service and the signed drivers for virtual displays and controllers. Already using Sunshine, Apollo or Vibepollo? Replace it and keep your settings and paired devices, or [install alongside it](docs/getting-started.md#coming-from-another-host). On Linux, one command [installs the package for your distribution](docs/linux-install.md) and opens the console:
 
    ```sh
    curl -fsSL https://rubylight.de/install.sh | sh
@@ -106,7 +106,7 @@ Then the timing. Nightjar has three ways to make the picture move the way the ga
    brew install --cask ramazankara/tap/rubylight
    ```
 
-2. **Pair on your home network.** Open [https://localhost:47990](https://localhost:47990) on the PC and choose a password. Under **Devices**, select **Pair a device** and scan the QR code with [Nightjar](client/README.md#download). With Moonlight, enter the PIN it shows.
+2. **Pair on your home network.** The installer opens the console on the PC, at [https://localhost:47990](https://localhost:47990). Choose a password there, get [Nightjar](https://rubylight.de/nightjar/) on the device you want to play on, and scan the QR code the console shows. With Moonlight, enter the PIN it shows.
 3. **Start Desktop or a game.** Begin with 1080p60 without HDR to check picture, sound and controls, then go up. **Home** shows how the stream is doing.
 
 <p align="center">
