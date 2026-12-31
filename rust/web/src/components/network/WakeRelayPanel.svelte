@@ -9,25 +9,29 @@
   import LoadState from '../LoadState.svelte';
   import Panel from '../Panel.svelte';
   import StatusPill from '../StatusPill.svelte';
-  import { api, type WakeRelayPeer, type WakeRelayStatus } from '../../lib/api';
+  import { api, type InternetPlayStatus, type WakeRelayPeer, type WakeRelayStatus } from '../../lib/api';
   import { confirm } from '../../lib/feedback.svelte';
   import { keepRowFocus } from '../../lib/design/focus';
   import { poll } from '../../lib/format';
   import { link } from '../../lib/router.svelte';
   import { reason } from '../maintenance/util';
-  import { RELAY_COMMAND, relayName, relaySeen, relayStale } from './wake-relay';
+  import { RELAY_COMMAND, hardToReach, relayName, relaySeen, relayStale } from './wake-relay';
 
   let {
     initial = null,
+    initialInternet = null,
     saved = null,
   }: {
     initial?: WakeRelayStatus | null;
+    initialInternet?: InternetPlayStatus | null;
     /** The settings as last saved: a new value loads the status again, as the switch may have changed. */
     saved?: unknown;
   } = $props();
 
   const ROTATE = 'rotate';
   let status = $state<WakeRelayStatus | null>(untrack(() => initial));
+  /** The PC's own way to the internet, which its relays share. */
+  let internet = $state<InternetPlayStatus | null>(untrack(() => initialInternet));
   let loadError = $state('');
   /** What failed last (Remove or Rotate keys) and why, in the host's words. */
   let actionError = $state<{ title: string; message: string } | null>(null);
@@ -42,6 +46,10 @@
 
   async function load() {
     const id = ++latestReq;
+    api.health.internetPlay().then(
+      (next) => (internet = next),
+      () => {},
+    );
     try {
       const next = await api.wakeRelay.status();
       if (!alive || id !== latestReq) return;
@@ -161,6 +169,8 @@
                 <span>{relayName(relay)}</span>
                 {#if stale}
                   <StatusPill status="warning" label="Not refreshing" />
+                {:else if hardToReach(internet)}
+                  <StatusPill status="warning" label="May be out of reach" />
                 {:else}
                   <StatusPill status="ready" />
                 {/if}
@@ -174,6 +184,8 @@
                   Check that it is on, on this network and still running <code>{RELAY_COMMAND}</code>. If it stopped after a refusal, run
                   <code>{RELAY_COMMAND} --enroll</code> on it.
                 </p>
+              {:else if status.enabled && hardToReach(internet)}
+                <p class="hint muted">Devices on mobile data may not reach this relay through your router. Turning on IPv6 in the router can help.</p>
               {/if}
             </div>
             <Button size="sm" variant="danger" busy={busy === relay.id} disabled={busy !== null} onclick={() => remove(relay)}>
