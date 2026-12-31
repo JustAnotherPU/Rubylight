@@ -683,6 +683,44 @@ fn a_profile_with_earlier_setting_names_loads_under_the_current_ones() {
     std::fs::remove_dir_all(&directory).ok();
 }
 
+/// A Vibepollo profile imported before the fix stored its copied covers as
+/// `\\?\C:\...\covers\<sha256>.png`: the host refused them as device paths,
+/// showed the default cover and warned. It now shows them, without a warning,
+/// and writes the repaired path back.
+#[cfg(windows)]
+#[test]
+fn covers_an_earlier_import_stored_as_device_paths_show_again() {
+    let directory = super::super::test_support::Fixture::profile();
+    let cover = directory
+        .join("covers")
+        .join(format!("{}.png", "0123456789abcdef".repeat(4)));
+    std::fs::create_dir_all(cover.parent().unwrap()).unwrap();
+    std::fs::write(&cover, b"\x89PNG\r\n\x1a\ncover").unwrap();
+    let cover = cover.display().to_string();
+    std::fs::write(
+        directory.join("apps.json"),
+        json!({"env": {}, "apps": [{"name": "Game", "image-path": format!(r"\\?\{cover}")}]})
+            .to_string(),
+    )
+    .unwrap();
+    let f = super::super::test_support::Fixture::load(directory.clone());
+    assert_eq!(
+        f.host.apps.read().unwrap()[0].extra["image-path"],
+        json!(cover)
+    );
+    let warnings = f.host.warnings.snapshot();
+    assert!(
+        !warnings
+            .iter()
+            .any(|warning| warning.code == crate::host_warnings::NETWORK_COVER),
+        "{warnings:?}"
+    );
+    let saved: Value = serde_json::from_slice(&std::fs::read(&f.host.apps_path).unwrap()).unwrap();
+    assert_eq!(saved["apps"][0]["image-path"], json!(cover));
+    drop(f);
+    std::fs::remove_dir_all(&directory).ok();
+}
+
 #[test]
 fn concurrent_web_session_refresh_uses_short_rotation_grace_until_revoked() {
     let f = super::super::test_support::Fixture::new();

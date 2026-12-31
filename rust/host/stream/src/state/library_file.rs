@@ -76,8 +76,9 @@ impl super::Host {
     }
 }
 
-/// Give each app a uuid and bring its settings to what the host reads now
-/// (`migrate_app`); true when anything changed.
+/// Give each app a uuid, bring its settings to what the host reads now
+/// (`migrate_app`) and repair a cover an earlier import stored as a device
+/// path (`repair_imported_cover`); true when anything changed.
 pub(super) fn normalize_library(document: &mut Value) -> bool {
     let mut assigned = false;
     if let Some(list) = document.get_mut("apps").and_then(Value::as_array_mut) {
@@ -93,6 +94,8 @@ pub(super) fn normalize_library(document: &mut Value) -> bool {
             // A ViGEmBus controller type, say, becomes its VHF pad, and a
             // setting saved under an earlier name takes its current one.
             assigned |= butterpollo_config::config::migrate_app(app);
+            // A cover an earlier import stored as `\\?\C:\...` shows again.
+            assigned |= butterpollo_session::migration::repair_imported_cover(app);
         }
     }
     assigned
