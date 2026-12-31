@@ -287,7 +287,7 @@ class Today(unittest.TestCase):
         self.assertRegex(nightjar_beta.VERSION_NAME.search((beta.ROOT / 'client/app/build.gradle').read_text(encoding='utf-8'))[2], r'^\d+\.\d+\.\d+')
         self.assertRegex((beta.ROOT / 'rust/release/next-version').read_text(encoding='utf-8'), r'\A\d+\.\d+\.\d+\n\Z')
         for path in sorted((beta.ROOT / 'client/notes.d').glob('*.md')):
-            if path.name != 'README.md':
+            if path.name not in ('README.md', 'headline.md'):
                 self.assertTrue(nightjar_beta.bullets(path.read_text(encoding='utf-8'), path.name)[1], path.name)
 
 

@@ -1348,9 +1348,12 @@ impl Host {
             adapter, backend, outcomes,
         );
         for m in &missing {
-            // A setting is the user's choice, not a fault, and most GPUs
-            // encode 4:2:0 only.
-            if m.codec.yuv444 || m.reason.contains("turned off in the host settings") {
+            // A setting is the user's choice, not a fault, and neither is a
+            // codec the GPU was built without; most encode 4:2:0 only.
+            if m.codec.yuv444
+                || m.cause == butterpollo_media_policy::codec_support::Cause::NotOnThisGpu
+                || m.reason.contains("turned off in the host settings")
+            {
                 tracing::info!(adapter, codec = m.codec.label(), reason = %m.reason, "codec not advertised");
             } else {
                 tracing::warn!(adapter, codec = m.codec.label(), reason = %m.reason, "codec not advertised");

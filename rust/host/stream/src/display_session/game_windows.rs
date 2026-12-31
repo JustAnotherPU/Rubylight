@@ -3,7 +3,10 @@ use super::{Prepared, Ready};
 use crate::state::{Launch, Shared};
 use butterpollo_session::background::Rect;
 use butterpollo_win_display::display;
-use butterpollo_win_io::window_placement::{Displaced, Returned};
+use butterpollo_win_io::{
+    input::{on_default_desktop, on_input_desktop},
+    window_placement::{Displaced, Returned},
+};
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 /// How often, and how many times, returned windows are looked at again: Windows
@@ -50,11 +53,18 @@ pub(super) fn remember(prepared: &Prepared) -> Option<()> {
         .filter(|a| a.generation == generation)?
         .window_processes_in(&processes)
         .ok()?;
-    let windows = Displaced::capture(&pids, target(&prepared.output)?)?;
+    let source = target(&prepared.output)?;
+    let windows = on_default_desktop(|| Displaced::capture(&pids, source))??;
     let mut guard = h.current_app.try_lock().ok()?;
     let app = guard
         .as_mut()
         .filter(|a| a.generation == generation && a.display.as_ref() == Some(identity))?;
+    // Still there: this display goes before they were back on it.
+    let earlier = app.displaced.take().filter(|(of, _)| of == identity);
+    let windows = match earlier {
+        Some((_, earlier)) => windows.with_earlier(earlier),
+        None => windows,
+    };
     app.displaced = Some((identity.clone(), windows));
     Some(())
 }
@@ -66,7 +76,8 @@ pub(crate) fn of_parked(pids: &BTreeSet<u32>, output: &str) -> Option<Displaced>
     if let Some(capture) = CAPTURE.take() {
         return capture(pids, output);
     }
-    butterpollo_win_io::input::on_input_desktop(|| Displaced::capture(pids, target(output)?))
+    let source = on_input_desktop(|| target(output))?;
+    on_default_desktop(|| Displaced::capture(pids, source))?
 }
 
 #[cfg(test)]
@@ -77,20 +88,22 @@ thread_local! {
     pub(crate) static CAPTURE: std::cell::Cell<Option<Capture>> = const { std::cell::Cell::new(None) };
 }
 
+/// The display of a running game's stream stands: its windows come back to it. Any other display
+/// leaves the list as it is.
 pub(super) fn resume(h: &Shared, launch: &Launch, display: &Ready) -> Option<()> {
     if display.joined {
         return None;
     }
     let (generation, saved) = {
-        let mut guard = h.current_app.lock().unwrap();
+        let guard = h.current_app.lock().unwrap();
         let app = guard
-            .as_mut()
+            .as_ref()
             .filter(|a| a.id == launch.app_id && a.owner == launch.client.uuid && !a.background)?;
-        let (identity, saved) = app.displaced.take()?;
-        if display.identity.as_ref() != Some(&identity) {
+        let (identity, saved) = app.displaced.as_ref()?;
+        if display.identity.as_ref() != Some(identity) || saved.returning.strong_count() > 0 {
             return None;
         }
-        (app.generation.clone(), saved)
+        (app.generation.clone(), saved.clone())
     };
     let processes = crate::process::session_processes().ok()?;
     let pids = h
@@ -102,10 +115,19 @@ pub(super) fn resume(h: &Shared, launch: &Launch, display: &Ready) -> Option<()>
         .window_processes_in(&processes)
         .ok()?;
     let output = display.output();
-    let returned = butterpollo_win_io::input::on_input_desktop(|| {
-        Some(saved.restore(&pids, target(&output)?))
-    })?;
-    keep(h, launch, display, generation, returned);
+    let target = on_input_desktop(|| target(&output))?;
+    let returned = on_default_desktop(|| saved.restore(&pids, target))?;
+    let looking = Arc::new(());
+    {
+        let mut guard = h.current_app.lock().unwrap();
+        let app = guard.as_mut().filter(|a| a.generation == generation)?;
+        if returned.is_empty() {
+            app.displaced = None;
+        } else if let Some((_, windows)) = &mut app.displaced {
+            windows.returning = Arc::downgrade(&looking);
+        }
+    }
+    keep(h, launch, display, generation, returned, looking);
     Some(())
 }
 
@@ -121,7 +143,15 @@ enum Now {
 
 /// Look at the returned windows again for two seconds, beside the stream's
 /// start: Windows can put them back on the PC's monitor while the displays settle.
-fn keep(h: &Shared, launch: &Launch, display: &Ready, generation: String, mut returned: Returned) {
+/// Only then is their list done with: a display that goes earlier leaves it.
+fn keep(
+    h: &Shared,
+    launch: &Launch,
+    display: &Ready,
+    generation: String,
+    mut returned: Returned,
+    looking: Arc<()>,
+) {
     if returned.is_empty() {
         return;
     }
@@ -133,65 +163,77 @@ fn keep(h: &Shared, launch: &Launch, display: &Ready, generation: String, mut re
     let looks = std::thread::Builder::new()
         .name("returned-windows".into())
         .spawn(move || {
-            look_again(
+            let _looking = looking;
+            let same = |app: &crate::process::RunningApp| {
+                lease.strong_count() > 0
+                    && app.generation == generation
+                    && app.owner == owner
+                    && !app.background
+                    && app.display == identity
+            };
+            let stayed = look_again(
                 || std::thread::sleep(LOOK_EVERY),
                 || {
-                    let Some(h) = host.upgrade().filter(|_| lease.strong_count() > 0) else {
+                    let Some(h) = host.upgrade() else {
                         return Now::Changed;
                     };
-                    let Some(guard) = h.try_current_app() else {
-                        return Now::Busy;
-                    };
-                    let same = guard.as_ref().is_some_and(|app| {
-                        app.generation == generation
-                            && app.owner == owner
-                            && !app.background
-                            && app.display == identity
-                    });
-                    if same { Now::Same } else { Now::Changed }
+                    match h.try_current_app().as_deref() {
+                        None => Now::Busy,
+                        Some(Some(app)) if same(app) => Now::Same,
+                        Some(_) => Now::Changed,
+                    }
                 },
                 || {
-                    butterpollo_win_io::input::on_input_desktop(|| {
-                        // The display can be missing for a moment while they settle.
-                        target(&output).is_none_or(|target| {
-                            returned.look(target);
-                            !returned.is_empty()
-                        })
+                    // The display can be missing for a moment while they settle.
+                    let Some(target) = on_input_desktop(|| target(&output)) else {
+                        return true;
+                    };
+                    on_default_desktop(|| {
+                        returned.look(target);
+                        !returned.is_empty()
                     })
+                    .unwrap_or(true)
                 },
             );
+            if stayed
+                && let Some(h) = host.upgrade()
+                && let Some(app) = h.current_app.lock().unwrap().as_mut().filter(|a| same(a))
+            {
+                app.displaced = None;
+            }
         });
     if let Err(error) = looks {
         tracing::warn!(%error, "returned game windows are not looked at again");
     }
 }
 
-/// `look` says whether a window is left to look at.
+/// `look` says whether a window is left to look at. False once the game or its stream changed.
 fn look_again(
     mut pause: impl FnMut(),
     mut now: impl FnMut() -> Now,
     mut look: impl FnMut() -> bool,
-) {
+) -> bool {
     for _ in 0..LOOKS {
         pause();
         match now() {
             Now::Busy => continue,
-            Now::Changed => return,
+            Now::Changed => return false,
             Now::Same => {}
         }
         if !look() {
-            return;
+            break;
         }
     }
+    true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn looks(now: impl FnMut() -> Now, left: impl Fn(u32) -> bool) -> (u32, u32) {
+    fn looks(now: impl FnMut() -> Now, left: impl Fn(u32) -> bool) -> (u32, u32, bool) {
         let (mut pauses, mut looks) = (0, 0);
-        look_again(
+        let stayed = look_again(
             || pauses += 1,
             now,
             || {
@@ -199,24 +241,24 @@ mod tests {
                 left(looks)
             },
         );
-        (pauses, looks)
+        (pauses, looks, stayed)
     }
 
     #[test]
     fn returned_windows_are_looked_at_for_two_seconds_and_no_longer() {
-        assert_eq!(looks(|| Now::Same, |_| true), (LOOKS, LOOKS));
+        assert_eq!(looks(|| Now::Same, |_| true), (LOOKS, LOOKS, true));
         assert_eq!(LOOK_EVERY * LOOKS, Duration::from_secs(2));
     }
 
     #[test]
     fn nothing_is_moved_once_the_game_or_its_stream_changed() {
         let mut states = [Now::Same, Now::Busy, Now::Same, Now::Changed].into_iter();
-        assert_eq!(looks(|| states.next().unwrap(), |_| true), (4, 2));
-        assert_eq!(looks(|| Now::Changed, |_| true), (1, 0));
+        assert_eq!(looks(|| states.next().unwrap(), |_| true), (4, 2, false));
+        assert_eq!(looks(|| Now::Changed, |_| true), (1, 0, false));
     }
 
     #[test]
     fn looking_ends_with_the_last_window() {
-        assert_eq!(looks(|| Now::Same, |n| n < 3), (3, 3));
+        assert_eq!(looks(|| Now::Same, |n| n < 3), (3, 3, true));
     }
 }

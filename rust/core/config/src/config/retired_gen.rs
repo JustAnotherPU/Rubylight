@@ -122,6 +122,17 @@ pub const REMOVED_KEYS: &[&str] = &[
     "limit_framerate",
     "nvenc_h264_cavlc",
     "amd_coder",
+    "library_limit_total",
+    "library_limit_steam",
+    "library_limit_epic",
+    "library_limit_battlenet",
+    "library_limit_ea",
+    "library_limit_ubisoft",
+    "library_limit_gog",
+    "library_limit_microsoft",
+    "library_limit_local",
+    "library_limit_rom",
+    "library_limit_playnite",
 ];
 
 /// Prefixes of retired FFmpeg-only Quick Sync and software encoder knobs.

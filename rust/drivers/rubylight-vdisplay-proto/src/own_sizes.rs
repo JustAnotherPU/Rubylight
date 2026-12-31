@@ -31,7 +31,7 @@ impl OwnSize {
 ///
 /// A size that doesn't fit into the preferred one is left out. Many games start in the largest
 /// size of the list, and that has to stay the stream's. A size that is listed already keeps its
-/// one entry. A rate above both the stream's and 60 Hz comes down to the faster of them.
+/// one entry. A rate above both the display's and 60 Hz comes down to the faster of them.
 ///
 /// As with the derived sizes, only the copy sent to Windows is expanded, so none of them ever
 /// takes one of the history's places ([`modes::MODE_LIST_CAP`]).

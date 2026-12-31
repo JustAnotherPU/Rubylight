@@ -752,3 +752,39 @@ fn the_retired_driver_switches_are_dropped_and_no_longer_reach_the_amf_encoder()
         assert!(!layer.contains_key(key));
     }
 }
+
+/// The game list limits are gone: a saved one is dropped from the settings file and from a
+/// device's overrides, and everything beside it stays.
+#[test]
+fn the_game_list_limits_are_dropped_from_the_file_and_the_overrides() {
+    for source in [
+        "total",
+        "steam",
+        "epic",
+        "battlenet",
+        "ea",
+        "ubisoft",
+        "gog",
+        "microsoft",
+        "local",
+        "rom",
+        "playnite",
+    ] {
+        let key = format!("library_limit_{source}");
+        let saved = format!("{key} = 5\nlibrary_recent_games = 7\n");
+        let (mut config, retired) = super::Config::parse_retiring(&saved).unwrap();
+        assert_eq!(retired.len(), 1, "{key}");
+        assert_eq!(config.text(), "library_recent_games = 7\n");
+        let layer = serde_json::json!({ key.as_str(): 0, "fec_percentage": 20 });
+        config.update(layer.as_object().unwrap()).unwrap();
+        assert!(!config.values.contains_key(&key), "{key}");
+        let mut layer = layer.as_object().unwrap().clone();
+        assert!(super::migrate_overrides(&mut layer));
+        assert_eq!(
+            layer,
+            *serde_json::json!({"fec_percentage": 20})
+                .as_object()
+                .unwrap()
+        );
+    }
+}

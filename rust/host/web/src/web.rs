@@ -14,6 +14,8 @@ pub use clients::handle as update_clients;
 pub use clients::pairing_qr;
 mod config;
 mod displays;
+#[cfg(windows)]
+mod firewall;
 pub(crate) mod dvr;
 mod folder_status;
 mod gamepad_driver;
@@ -493,6 +495,10 @@ pub(crate) async fn api(
     }
     if path == "/api/gamepad-driver" || path == "/api/gamepad-driver/repair" {
         return gamepad_driver::handle(&h, &method, path).await;
+    }
+    #[cfg(windows)]
+    if method == Method::POST && path == "/api/firewall/allow" {
+        return firewall::allow(&h).await;
     }
     // The app editor's game settings files: which devices have a saved copy. Console-only.
     if method == Method::GET && path == "/api/game-settings" {

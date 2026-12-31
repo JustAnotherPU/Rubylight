@@ -86,6 +86,7 @@ impl Reports {
             input_window: Default::default(),
             source_rate: Default::default(),
             warned_virtual_display: false,
+            held_display: Default::default(),
         };
         let (ticks, due) = channel();
         let busy = Arc::new(AtomicBool::new(false));
@@ -290,6 +291,7 @@ struct Reporter {
     input_window: butterpollo_input_policy::input_latency::InputLatency,
     source_rate: butterpollo_media_policy::pipeline_rates::SourceRate,
     warned_virtual_display: bool,
+    held_display: butterpollo_media_policy::display_policy::HeldDisplay,
 }
 
 impl Reporter {
@@ -303,6 +305,14 @@ impl Reporter {
         let Some(window) = tick.window else {
             return;
         };
+        let given = s.launch.limiter_policy.lock().unwrap().clone();
+        self.held_display.look(
+            &*s.launch.warnings,
+            tick.backend == "idd-push",
+            given.map(|policy| policy.display_rate.0),
+            display_mhz,
+            tick.stream_mhz,
+        );
         let raw_source_mhz = pipeline.as_ref().and_then(|r| r.source_mhz);
         let capture_mhz = pipeline.as_ref().and_then(|r| r.capture_mhz);
         // What the stream can show: its own rate, or the

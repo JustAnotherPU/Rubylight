@@ -175,6 +175,33 @@ fn a_slower_custom_rate_keeps_the_stream_rate_but_not_stale_history() {
 }
 
 #[test]
+fn a_live_display_keeps_the_rate_it_runs_at_when_another_is_offered() {
+    // Windows switched a display off that ran at 120 Hz when only 240 Hz was left in its list.
+    let requested = Mode {
+        width: 2560,
+        height: 1440,
+        refresh_mhz: vec![120_000],
+    };
+    let created = modes::advertised_modes(requested, &[]);
+    let monitor = Monitor::pending(1, 1, 1, created, false, false);
+    let offer = |rate| {
+        let modes = monitor.updated_modes(2560, 1440, rate, &monitor.modes());
+        let rates = modes[0].refresh_mhz.clone();
+        assert!(modes.iter().all(|m| m.refresh_mhz == rates), "{modes:?}");
+        *lock(&monitor.modes) = modes;
+        rates
+    };
+    for (rate, live, settled) in [
+        (240_000, &[240_000, 120_000][..], &[240_000][..]),
+        (119_880, &[119_880, 240_000], &[119_880]),
+        (120_000, &[120_000, 119_880], &[120_000]),
+    ] {
+        assert_eq!(offer(rate), live);
+        assert_eq!(offer(rate), settled);
+    }
+}
+
+#[test]
 fn own_sizes_are_listed_after_a_resize_too_but_never_remembered() {
     let requested = Mode {
         width: 1920,

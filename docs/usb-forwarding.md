@@ -32,7 +32,7 @@ To choose for one device, open **Settings** beside it on **Devices**, then **Cus
 ## What the PC checks itself
 
 - **Network adapters are refused.** One from another device could redirect the PC's whole internet traffic. The PC reads what a device really is while the driver connects it, whatever the client says about it. **Allow USB network adapters** (`usb_network_adapters`, off by default) lets them in.
-- **Nothing new while the PC is locked.** A device waits until somebody signs in at the PC, then attaches by itself. Until then it stays with the stream as before, so a keyboard, a mouse or a controller can sign in. Nightjar before 8.4 is refused at once instead. What is attached already stays.
+- **Nothing new while the PC is locked.** A device waits until somebody signs in at the PC, then attaches by itself. Until then it stays with the stream as before, so a keyboard, a mouse or a controller can sign in. Nightjar before 8.3.2 is refused at once instead. What is attached already stays.
 - **A notice for each new model.** The first time a device brings a USB model, the PC says which one and from where.
 - **Limits.** At most 8 devices at the same time (**Max USB devices**, `usb_max_devices`, 1 to 16), and 20 tries a minute for each device you stream to.
 
