@@ -105,7 +105,7 @@ function adapt(setting: Setting): Setting {
     case 'play_audio_on_pc':
       return {
         ...setting,
-        description: "Keep audio playing on this Mac's speakers while streaming instead of muting them.",
+        description: "Keep audio playing on this Mac's speakers while streaming instead of muting them. Muting is for the whole Mac, also with Game only.",
         details: undefined,
       };
     case 'controller':
