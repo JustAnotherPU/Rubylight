@@ -14,9 +14,9 @@ pub use clients::handle as update_clients;
 pub use clients::pairing_qr;
 mod config;
 mod displays;
+pub(crate) mod dvr;
 #[cfg(windows)]
 mod firewall;
-pub(crate) mod dvr;
 mod folder_status;
 mod gamepad_driver;
 mod graphics_check;
