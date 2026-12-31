@@ -95,7 +95,7 @@ async function fixture(t, options = {}) {
       mapping: { enabled: false, mapped: [], failed: [], method: null, externalIpv4: null, error: null,
         ipv6Method: null, ipv6Pinholes: 0, ipv6Error: null },
     });
-    if (url.pathname === '/api/usb') return reply({ status: true, devices: [] });
+    if (url.pathname === '/api/usb') return reply({ status: true, state: 'ready', error: null, devices: [] });
     if (url.pathname === '/api/token/routes') return reply({ routes: [] });
     // Help's panels, so every page renders without a page error.
     if (url.pathname === '/api/coop/sessions') return reply({ sessions: [] });

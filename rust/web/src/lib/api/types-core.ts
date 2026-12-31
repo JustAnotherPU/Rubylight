@@ -318,8 +318,10 @@ export interface Client {
   allow_sleep?: boolean | string | null;
   /** Restart and shut down PC from this device. Sent as true or null; only a JSON true grants it. */
   allow_restart_shutdown?: boolean | null;
-  /** USB forwarding from this device. Sent as true or null; only a JSON true grants it. */
+  /** USB devices from this device: the owner's yes or no; without one an own device follows Keyboard and Mouse. */
   allow_usb?: boolean | null;
+  /** Paired by the owner: no browser and nobody who came by an invite. */
+  own_device?: boolean;
   /** Shared folder grants by folder id. Null clears them. */
   shared_folders?: Record<string, 'read' | 'write'> | null;
   do?: unknown;
@@ -343,6 +345,17 @@ export interface UsbAttachment {
   port: number | null;
   since_unix_ms: number;
   error: string | null;
+}
+/** Where this PC stands with USB devices (`usb.state` of the native API). */
+export type UsbHostState =
+  'ready' | 'needs_setup' | 'setting_up' | 'needs_restart' | 'needs_administrator' | 'off';
+export interface UsbList {
+  status: true;
+  /** Null on a PC that never takes any. */
+  state: UsbHostState | null;
+  /** Why the last set up failed. */
+  error: string | null;
+  devices: UsbAttachment[];
 }
 export type UsbipHealthStatus = 'healthy' | 'needs_repair' | 'not_installed' | 'restart_required';
 export type UsbipFindingSeverity = 'ok' | 'warning' | 'error';

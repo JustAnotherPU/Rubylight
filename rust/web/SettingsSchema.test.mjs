@@ -751,13 +751,13 @@ test('file transfer is off by default, its options show once it is on, and the d
   assert.deepEqual(computeChanges(settings, { file_transfer: null }, sent), { file_transfer: null });
 });
 
-test('USB forwarding is live, unlabelled and off, and takes 1 to 16 devices once it is on', () => {
+test('USB devices are live, unlabelled and off, and take 1 to 16 devices once they are on', () => {
   const forwarding = settings.get('usb_forwarding');
   assert.deepEqual([forwarding.category, forwarding.group, forwarding.default, forwarding.advanced], ['input', 'USB devices', false, false]);
   assert.doesNotMatch(forwarding.label, /Experimental/);
   assert.equal(pending.some(setting => setting.key.startsWith('usb_')), false);
   const devices = settings.get('usb_max_devices');
-  assert.deepEqual([devices.category, devices.group, devices.default], ['input', 'USB devices', 4]);
+  assert.deepEqual([devices.category, devices.group, devices.default], ['input', 'USB devices', 8]);
   assert.equal(devices.visibleWhen({}), false);
   assert.equal(devices.visibleWhen({ usb_forwarding: 'enabled' }), true);
   // core/src/config.rs: 1 to 16.
@@ -1362,7 +1362,7 @@ test('the generated web schema matches the declarative TOML catalog in rust/core
     restartKeys.sort(),
     'restart flags must match settings.toml',
   );
-  assert.equal(parts.length, 295);
+  assert.equal(parts.length, 296);
 });
 
 test('D3D12 for virtual displays has four choices, keeps what was saved and never calls direct conversion a custom value', () => {

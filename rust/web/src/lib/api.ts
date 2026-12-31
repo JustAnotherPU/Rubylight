@@ -26,6 +26,7 @@ import type {
   SteamStatus,
   TokenScope,
   UsbAttachment,
+  UsbList,
   UsbipDiagnosis,
   UsbipRepairOutcome,
   WebSession,
@@ -726,7 +727,9 @@ export const api = {
       post<PowerFixResult>('/api/power/wake/fix', { changes, fast_startup_off: fastStartupOff }, ACTION_TIMEOUT_MS),
   },
   usb: {
-    list: () => get<{ status: true; devices: UsbAttachment[] }>('/api/usb'),
+    list: () => get<UsbList>('/api/usb'),
+    /** Turns USB devices on. A PC without the driver installs it meanwhile, and must be idle for that. */
+    setUp: () => post<UsbList>('/api/usb/setup', {}, ACTION_TIMEOUT_MS),
     // The host runs usbip.exe for a device the driver kept, so this can take a while.
     detach: (id: number) => post<Ok>('/api/usb/detach', { id }, ACTION_TIMEOUT_MS),
     doctor: () => get<{ status: true; diagnosis: UsbipDiagnosis }>('/api/usb/doctor', ACTION_TIMEOUT_MS),
