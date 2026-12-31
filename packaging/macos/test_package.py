@@ -80,6 +80,13 @@ for busy in [0, 2, 4, 5] {
     }, pause: { pauses += 1 })
     precondition(calls == min(5, busy + 1) && pauses == min(3, busy))
 }
+try command("/usr/bin/true", [])
+for (tool, args) in [("/usr/bin/false", []), ("/bin/sleep", ["30"])] {
+    let began = Date()
+    var failed = false
+    do { try command(tool, args, limit: 1) } catch { failed = true }
+    precondition(failed && Date().timeIntervalSince(began) < 5)
+}
 let app = root.appendingPathComponent("Rubylight.app")
 let latest = root.appendingPathComponent(CommandLine.arguments[2])
 keepLatest(latest, for: app, identifier: "test.host")

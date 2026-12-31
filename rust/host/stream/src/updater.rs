@@ -115,8 +115,9 @@ pub fn status(h: &Shared) -> Value {
     state["last_install"] = last_install(&h.directory);
     // Null once Windows has restarted.
     state["restart"] = json!(restart_text());
-    // Nobody rewrites a failure when the package manager or install.sh brings that release after all.
-    #[cfg(target_os = "linux")]
+    // Nobody rewrites a failure when the package manager, install.sh or a new copy of the Mac app
+    // brings that release after all.
+    #[cfg(not(windows))]
     if state["last_install"]["phase"] == "failed"
         && state["last_install"]["version"]
             .as_str()
@@ -632,10 +633,63 @@ fn poll_with(h: &Shared, hashed: Option<Hashed>, hash: &dyn Fn(&std::path::Path)
                 let reason = format!("{error:#}");
                 failed(&mut state, error);
                 drop(state);
+                // Nobody took the download over.
+                tidy_soon();
                 report_failed_install(h, Some(reason));
             }
         }
     }
+}
+
+/// Waits beside the host, for at most `limit`, until `child` has installed `package`. Then the host
+/// restarts into the new version, which ends its streams, or says why it could not (`refusal`, from
+/// the exit code and what `child` wrote to its stderr).
+#[cfg(not(windows))]
+fn follow(
+    h: &Shared,
+    child: std::process::Child,
+    package: &Path,
+    version: &str,
+    limit: Duration,
+    refusal: fn(Option<i32>, &str) -> anyhow::Error,
+    installed: fn(),
+) {
+    let (h, version) = (h.clone(), version.to_owned());
+    let download = package.parent().map(Path::to_path_buf);
+    let record = |h: &Shared, outcome: Value| {
+        let file = h.directory.join("update-result.json");
+        if let Err(error) = butterpollo_session::state::write_json(&file, &outcome) {
+            tracing::warn!("the update's record could not be saved: {error:#}");
+        }
+    };
+    std::thread::spawn(move || {
+        let (sender, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || sender.send(child.wait_with_output()));
+        // If it hangs, the next attempt is still possible.
+        let result = result.recv_timeout(limit);
+        if let Some(download) = &download {
+            remove_download(download);
+        }
+        let error = match result {
+            Ok(Ok(done)) if done.status.success() => {
+                record(&h, json!({"version": version, "phase": "installed"}));
+                installed();
+                h.request_stop("update_installed", true);
+                return;
+            }
+            Ok(Ok(done)) => refusal(done.status.code(), &String::from_utf8_lossy(&done.stderr)),
+            Ok(Err(error)) => error.into(),
+            Err(_) => refusal(None, ""),
+        };
+        let reason = format!("{error:#}");
+        // Kept, so that no automatic update tries this release again after a restart.
+        record(
+            &h,
+            json!({"version": version, "phase": "failed", "error": reason}),
+        );
+        failed(&mut h.updates.lock().unwrap(), error);
+        report_failed_install(&h, Some(reason));
+    });
 }
 
 /// The update record a host writes when it starts setup. It names the

@@ -283,6 +283,54 @@ fn disabling_automatic_updates_cancels_an_automatic_queue_only() {
     assert_eq!(status(h)["update_check_interval"], 0);
     assert!(queue(h, false, false, None).is_err());
 }
+#[cfg(target_os = "linux")]
+#[test]
+fn an_installation_blocks_nobody_and_says_how_it_ended() {
+    fn refusal(code: Option<i32>, said: &str) -> anyhow::Error {
+        anyhow::anyhow!("{code:?} {}", said.trim())
+    }
+    for (script, limit, phase, error) in [
+        ("exec sleep 0.4", 0, "failed", Some("None ")),
+        ("sleep 0.3", 20, "installed", None),
+        (
+            "sleep 0.3; echo no >&2; exit 3",
+            20,
+            "failed",
+            Some("Some(3) no"),
+        ),
+    ] {
+        let f = Fixture::new();
+        let h = &f.host;
+        let package = h.directory.join(".staging/download-x/package");
+        std::fs::create_dir_all(package.parent().unwrap()).unwrap();
+        std::fs::write(&package, "x").unwrap();
+        let child = std::process::Command::new("sh")
+            .args(["-c", script])
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let limit = Duration::from_secs(limit);
+        h.updates.lock().unwrap()["phase"] = json!("installing");
+        follow(h, child, &package, "v900.0.0", limit, refusal, || {});
+        // The console, a device and a launch need these meanwhile.
+        assert!(h.updates.try_lock().is_ok() && h.launch_transition.try_lock().is_ok());
+        let began = Instant::now();
+        // The state follows the record.
+        while (last_install(&h.directory).is_null()
+            || error.is_some() && h.updates.lock().unwrap()["phase"] == "installing")
+            && began.elapsed() < Duration::from_secs(60)
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let record = last_install(&h.directory);
+        assert_eq!(record["phase"], phase, "{script}");
+        assert_eq!(record["version"], "v900.0.0");
+        assert_eq!(record["error"].as_str(), error);
+        let state = h.updates.lock().unwrap();
+        assert_eq!(state["phase"] == "failed", error.is_some());
+        assert!(!h.directory.join(".staging").exists());
+    }
+}
 /// What a release check leaves while a full release and a newer beta are out.
 fn found_a_beta(h: &Shared, phase: &str) {
     let release = |tag: &str| {
