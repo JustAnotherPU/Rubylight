@@ -8,7 +8,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     path::Path,
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 mod commands;
@@ -146,6 +146,10 @@ pub struct RunningApp {
     /// The app's menu commands that ran, undone when the app stops.
     menu_undo: butterpollo_input_policy::menu_commands::UndoLog,
     terminate_on_pause: bool,
+    /// How long after the last device leaves such an app is closed.
+    close_delay: Duration,
+    /// When that device left, until the app is told to close or one returns.
+    left: Option<Instant>,
     connected: bool,
     state_events: Option<StateCommands>,
     exit_timeout: Duration,
@@ -481,6 +485,8 @@ impl RunningApp {
             ),
             menu_undo: Default::default(),
             terminate_on_pause: app_bool(app, "terminate-on-pause", false),
+            close_delay: Duration::ZERO,
+            left: None,
             connected: false,
             state_events: None,
             deferred: None,

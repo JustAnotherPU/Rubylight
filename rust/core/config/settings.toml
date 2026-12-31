@@ -494,6 +494,7 @@ after_note = "Earlier releases kept these five options once for each launcher, u
 keys = [
   "remote_takeover_confirm",
   "terminate_on_pause",
+  "terminate_on_pause_delay_minutes",
   "exit_timeout",
   "game_exit_grace_secs",
   "quick_suspend",
@@ -4251,6 +4252,22 @@ description = "Closes the running game when the last device disconnects (unsaved
 details = "Each game can have its own setting. Takes effect on the next app launch."
 control = { kind = "toggle" }
 caution_when = { when = { on = "terminate_on_pause", default = false }, message = "Unsaved game progress may be lost when the last device disconnects." }
+
+[[setting]]
+key = "terminate_on_pause_delay_minutes"
+search = ["idle close", "close after disconnect", "quit after disconnect"]
+part = "library"
+type = "int"
+default = 0
+advanced = true
+category = "library"
+group = "App behavior"
+label = "Delay before quitting the game"
+description = "Minutes Quit game when everyone leaves waits after the last device disconnects, and a returning device cancels it. Set to 0 to close at once."
+details = "Range 0 to 1440 minutes. Takes effect on the next app launch. Applies to games that have Quit game when everyone leaves on, globally or per game."
+control = { kind = "number", min = 0, max = 1440, step = 1, unit = "min" }
+rust_accessor = { kind = "clamped_int", method = "terminate_on_pause_delay_minutes", ret = "u64", min = 0, max = 1440, doc = "Minutes an app that closes on pause waits for a device to return (clamped to 0..=1440, 0 by default)." }
+validate = { kind = "int_range", min = 0, max = 1440, error = "terminate_on_pause_delay_minutes must be between 0 and 1440" }
 
 [[setting]]
 key = "exit_timeout"

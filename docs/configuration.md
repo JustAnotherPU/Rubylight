@@ -836,6 +836,8 @@ A program that a preparation command, its undo or a PC command's undo starts and
 
 **Settings → Games → App behavior → Quit game when everyone leaves** (`terminate_on_pause`, default `false`) closes the running app after its last streaming device leaves. When off, the app stays running so a device can reconnect. Input-only connections do not keep the app running. The setting takes effect the next time an app starts, including apps started before Windows sign-in.
 
+**Delay before quitting the game** (`terminate_on_pause_delay_minutes`, default `0`, up to `1440`) waits that many minutes first, and a device that returns in time cancels it. It applies to every app that quits when everyone leaves, whether set globally or per app. With a delay, pause commands run when the device leaves, as they do for an app that stays running.
+
 Each app's **Stream settings → Behavior → Quit game when everyone leaves** offers **Use default**, **On** and **Off**. Existing explicit choices, including imported choices, still override the global setting; select **Use default** to make such an app follow it again. Apps without a saved choice follow the global default, including newly added and automatically synced games.
 
 Closing an app runs its normal shutdown and cleanup; unsaved progress may be lost. This setting controls what happens when a device disconnects. Ending the stream when a game exits remains governed by app process tracking, **Keep streaming after launcher exits** and **Wait for all app processes**.
@@ -1622,6 +1624,7 @@ Every setting in the console, with its key and the default an unset key uses, in
 | --- | --- | --- | --- |
 | App behavior: Confirm takeover from other devices | `remote_takeover_confirm` | `always` (Always (quit and replace)) | Require a second confirmation within 60 seconds before another paired device can quit or replace the running game. |
 | App behavior: Quit game when everyone leaves | `terminate_on_pause` | `false` | Closes the running game when the last device disconnects (unsaved progress may be lost). Keep off to resume later. |
+| App behavior: Delay before quitting the game | `terminate_on_pause_delay_minutes` | `0` min | Minutes Quit game when everyone leaves waits after the last device disconnects, and a returning device cancels it. Set to 0 to close at once. |
 | App behavior: App shutdown timeout | `exit_timeout` | `10` s | Seconds an app gets to exit cleanly when you quit it before Rubylight forces it closed. Set to 0 to force-close immediately. |
 | App behavior: Game exit grace delay | `game_exit_grace_secs` | `5` s | Seconds to wait after a tracked game exits on its own before ending the stream. Set to 0 to end immediately. |
 | App behavior: Pause games | `quick_suspend` | `off` (Off) | Allow devices to pause a running game's process and resume it later, even from another device. Disabled automatically when anti-cheat is detected. |
