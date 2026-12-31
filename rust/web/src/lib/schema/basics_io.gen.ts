@@ -121,8 +121,8 @@ export const settings: Setting[] = [
   {
     key: 'hold_sink_while_paused',
     label: 'Keep virtual speakers while paused',
-    description: 'Keep virtual speakers active when you disconnect mid-game so audio does not burst out of your PC speakers and games keep sound on reconnect.',
-    details: 'Your original playback device is restored when the game closes or the session ends. After a disconnect from Desktop it is restored within a few seconds, unless a program is playing sound.',
+    description: 'If you disconnect during a game, the virtual speakers stay and your PC is silent. Its own speakers come back as soon as someone uses its keyboard, mouse or touchscreen.',
+    details: 'They also come back when the game closes or the session ends. After a disconnect from Desktop they come back within a few seconds, unless a program is playing sound.',
     category: 'audio',
     group: 'Virtual speakers',
     control: { kind: 'toggle' },
@@ -133,7 +133,7 @@ export const settings: Setting[] = [
   {
     key: 'install_steam_audio_drivers',
     label: 'Auto-install Steam audio drivers',
-    description: 'Automatically install Steam Streaming Speakers and Microphone when Steam is present and a stream needs them.',
+    description: 'With Steam installed, Rubylight adds Steam Streaming Speakers when it starts, so your first stream has sound. Steam Streaming Microphone follows once a device sends its microphone.',
     details: 'Provides silent PC streaming with 5.1/7.1 surround and microphone forwarding without extra setup.',
     category: 'audio',
     group: 'Virtual speakers',

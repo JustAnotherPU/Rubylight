@@ -11,12 +11,14 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
+mod close;
 mod driver;
 mod follow;
 use butterpollo_session::state::recovery;
 pub(crate) mod rtss_processes;
 mod sign_in;
 
+pub use close::{follow_started_rtss, started_rtss};
 pub use driver::{
     Driver, driver_released, driver_usable, driver_wanted, held, report_driver, set_driver,
     settle_driver,
