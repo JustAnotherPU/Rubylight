@@ -123,7 +123,7 @@ Leave **Settings → Expert → Capture → Capture method** on **Automatic**. I
 
 ## Pair a device and start Desktop
 
-1. On the PC, choose **Devices → Pair a device**. Before your first device pairs you can also start on **Home**. Keep the PC and device on the same network.
+1. On the PC, choose **Devices → Pair a device**. Before your first device pairs you can also start on **Home**. Keep the PC and device on the same network. The same page says where to get Nightjar, with a QR code for the device's camera.
 2. If you have paired a device before, expand **Pairing access** to check what the next one may do. **Play games** suits most devices.
 3. Start pairing in Nightjar or Moonlight.
    - **Nightjar:** tap **Add PC**, then **Scan QR code**, and scan the code. Nightjar on Windows, Linux and macOS pastes the pairing link instead (**Copy pairing link** in the console), and a phone that shows the console can use **Open in Nightjar**.
