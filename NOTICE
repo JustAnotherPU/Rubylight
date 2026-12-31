@@ -1,3 +1,22 @@
+2026-12-31 — RamazanKara's Rubylight (https://github.com/RamazanKara/Rubylight, formerly
+Butterpollo) places the height channels of 7.1.4 through Apple's spatial mixer in Nightjar's
+client/protocol/desktop-media/src/stream/{coreaudio.rs,pipeline/audio.rs}, following Moonlight
+V+ PC (https://github.com/qiin2333/moonlight-qt, PR #351, commit 5e602f6e,
+app/streaming/audio/renderers/coreaudiospatial.cpp) by sirius128, qiin2333 and contributors,
+GPL-3.0.
+
+2026-12-31 — RamazanKara's Rubylight (https://github.com/RamazanKara/Rubylight, formerly
+Butterpollo) lets go of the sound output while a stream is muted in the background in Nightjar's
+client/protocol/desktop-media/src/stream/{input.rs,pipeline/audio.rs,pipeline/shared.rs},
+following Moonlight V+ PC (https://github.com/qiin2333/moonlight-qt, PR #384, commit f7e56b97)
+by Yundi339, qiin2333 and contributors, GPL-3.0.
+
+2026-12-31 — RamazanKara's Rubylight (https://github.com/RamazanKara/Rubylight, formerly
+Butterpollo) joins AV1 frames that arrive in two parts before Apple's decoder in Nightjar's
+client/protocol/desktop-media/src/av1_join.rs (called in stream/macos_vt.rs and
+media/decoder_io.rs), ported from Moonlight V+ PC (https://github.com/qiin2333/moonlight-qt,
+PR #168, commit 2a2b9a8d, app/streaming/video/av1obu.cpp) by qiin2333 and contributors, GPL-3.0.
+
 2026-12-30 — Nightjar checks for a temporary video surface before switching
 apps in GameBackground.java and binding/video/{BackgroundOutput,
 MediaCodecDecoderRenderer}.java
@@ -1110,6 +1129,64 @@ to 256 taps (rust/tools/hrir/generate.py). The license text is in rust/THIRD_PAR
 and rust/core/media-policy/src/audio_dsp/LICENSE-SADIE-II.txt.
 
 Moonlight V+
+
+2026-12-31 — Nightjar no longer asks Android for a controller's battery, after
+qiin2333's commit a15a1abd in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/1016,
+GPL-3.0): client/app/src/main/java/com/limelight/binding/input/ControllerContextLifecycle.java
+(Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
+
+2026-12-31 — Nightjar reads the battery line of the stream menu from the battery
+broadcast alone, after qiin2333's commit a90ddfa3 in Moonlight V+
+(https://github.com/qiin2333/moonlight-vplus/pull/768, GPL-3.0): GameOverlays.java,
+utils/UiHelper.java (Moonlight Android, Cameron Gutman and contributors, GPL-3.0) and
+ui/StreamMenuLinePage.java under client/app/src/main/java/com/limelight/.
+
+2026-12-31 — Nightjar keeps HDR10+ data on newer Snapdragon decoders by leaving out
+their output fence, after qiin2333's commit 83e7c81e in Moonlight V+
+(https://github.com/qiin2333/moonlight-vplus/pull/507, GPL-3.0). Under
+client/app/src/main/java/com/limelight/binding/video/: VendorLowLatencyKeys.java and
+{MediaCodecSession,MediaCodecCodecSelector,MediaCodecDecoderRenderer}.java
+(Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
+
+2026-12-31 — Nightjar picks a display mode among those that show HDR, after
+qiin2333's commit ff50acee in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/502,
+GPL-3.0). Under client/app/src/main/java/com/limelight/:
+binding/video/{DisplayModeChoice,HdrPolicy,MediaCodecDecoderRenderer}.java,
+GameVideoRefresh.java, GameStreamUiSetup.java, GameLifecycle.java and
+preferences/{HdrFormatChoice,HostStreamSettings,PreferenceConfiguration,PreferenceReader,
+SimpleProfile,StreamSettingsDisplayOptions}.java (Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
+
+2026-12-31 — Nightjar plays HDR10 through decoders that name only Main10, after the
+commit df405b64 by Yundi339 and qiin2333 in Moonlight V+
+(https://github.com/qiin2333/moonlight-vplus/pull/802, GPL-3.0):
+client/app/src/main/java/com/limelight/binding/video/MediaCodecCodecSelector.java
+(Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
+
+2026-12-31 — Nightjar captures the touchpad of a keyboard cover that also reports a
+touchscreen, after Yundi339's commit 10efaffc in Moonlight V+
+(https://github.com/qiin2333/moonlight-vplus/pull/1117, GPL-3.0):
+client/app/src/main/java/com/limelight/binding/input/capture/AndroidNativePointerCaptureProvider.java
+(Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
+
+2026-12-31 — Nightjar lowers the game under the assistant and navigation
+(binding/audio/SpokenSound.java), prompted by qiin2333's commit 2486f02e in Moonlight V+
+(https://github.com/qiin2333/moonlight-vplus/pull/1102, GPL-3.0), whose code it doesn't use.
+It is called from GameLifecycle.java, GameConnection.java and GameMenuActions.java (Moonlight
+Android, Cameron Gutman and contributors, GPL-3.0), under client/app/src/main/java/com/limelight/.
+
+2026-12-31 — Nightjar reads a Switch Pro Controller's stick calibration in parts where
+the long read stays unanswered, and takes zeros for none, after qiin2333's commit db92ba6c in
+Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/814, GPL-3.0):
+client/app/src/main/java/com/limelight/binding/input/driver/{SwitchProController,SwitchProReport}.java.
+
+2026-12-31 — Nightjar sends Dolby Digital as IEC 61937 for optical and older ARC
+receivers, after ghjkllasdf-fake's commit 0ff7da58 in Moonlight V+
+(https://github.com/qiin2333/moonlight-vplus/pull/617, GPL-3.0). Under
+client/app/src/main/java/com/limelight/: binding/audio/{Spdif,AudioPassthrough,
+AudioEncodedOutput}.java, and binding/audio/AndroidAudioRenderer.java, GameConnection.java,
+GameRecovery.java, nvstream/NvConnectionPreflight.java and preferences/{FoldedChoice,
+PreferenceConfiguration,PreferenceReader,StreamSettingsRowBindings}.java
+(Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
 
 2026-12-30 — Nightjar adapted the XRing HEVC options and fallback reported
 by KafuuChino657 in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/1062,

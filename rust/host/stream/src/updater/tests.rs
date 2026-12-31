@@ -283,6 +283,143 @@ fn disabling_automatic_updates_cancels_an_automatic_queue_only() {
     assert_eq!(status(h)["update_check_interval"], 0);
     assert!(queue(h, false, false, None).is_err());
 }
+#[cfg(target_os = "linux")]
+#[test]
+fn an_installation_blocks_nobody_and_says_how_it_ended() {
+    fn refusal(code: Option<i32>, said: &str) -> anyhow::Error {
+        anyhow::anyhow!("{code:?} {}", said.trim())
+    }
+    for (script, limit, phase, error) in [
+        ("exec sleep 0.4", 0, "failed", Some("None ")),
+        ("sleep 0.3", 20, "installed", None),
+        (
+            "sleep 0.3; echo no >&2; exit 3",
+            20,
+            "failed",
+            Some("Some(3) no"),
+        ),
+    ] {
+        let f = Fixture::new();
+        let h = &f.host;
+        let package = h.directory.join(".staging/download-x/package");
+        std::fs::create_dir_all(package.parent().unwrap()).unwrap();
+        std::fs::write(&package, "x").unwrap();
+        let child = std::process::Command::new("sh")
+            .args(["-c", script])
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let limit = Duration::from_secs(limit);
+        h.updates.lock().unwrap()["phase"] = json!("installing");
+        follow(h, child, &package, "v900.0.0", limit, refusal, || {});
+        // The console, a device and a launch need these meanwhile.
+        assert!(h.updates.try_lock().is_ok() && h.launch_transition.try_lock().is_ok());
+        let began = Instant::now();
+        // The state follows the record.
+        while (last_install(&h.directory).is_null()
+            || error.is_some() && h.updates.lock().unwrap()["phase"] == "installing")
+            && began.elapsed() < Duration::from_secs(60)
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let record = last_install(&h.directory);
+        assert_eq!(record["phase"], phase, "{script}");
+        assert_eq!(record["version"], "v900.0.0");
+        assert_eq!(record["error"].as_str(), error);
+        let state = h.updates.lock().unwrap();
+        assert_eq!(state["phase"] == "failed", error.is_some());
+        assert!(!h.directory.join(".staging").exists());
+    }
+}
+/// What a release check leaves while a full release and a newer beta are out.
+fn found_a_beta(h: &Shared, phase: &str) {
+    let release = |tag: &str| {
+        let version = tag.trim_start_matches('v');
+        json!({"tag_name":tag,"prerelease":tag.contains('-'),"assets":[
+            {"name":format!("rubylight-setup-{version}.exe")},
+            {"name":format!("rubylight-{version}-linux-x86_64.deb")}]})
+    };
+    *h.updates.lock().unwrap() = json!({"checking":false,"checked_at":now(),"phase":phase,
+        "queued_version":"v900.0.1-beta.2","download_id":"d","partial":"setup.exe",
+        "update_available":true,"latest_version":"v900.0.1-beta.2",
+        "releases":[release("v900.0.1-beta.2"), release("v900.0.0")]});
+}
+/// Saves Beta releases as the console does.
+fn switch_betas(h: &Shared, on: bool) {
+    let before = h.config.read().unwrap().clone();
+    h.config
+        .write()
+        .unwrap()
+        .values
+        .insert("notify_pre_releases".into(), on.to_string());
+    crate::maintenance::settings_saved(h, &before);
+}
+#[test]
+fn turning_beta_releases_off_takes_a_beta_back_everywhere() {
+    let f = Fixture::new();
+    let h = &f.host;
+    // A stream holds back the check that would follow, so nothing is asked here.
+    h.sessions
+        .lock()
+        .unwrap()
+        .queue(launch(butterpollo_session::session::Role::Stream))
+        .unwrap();
+    switch_betas(h, true);
+    for (phase, after) in [
+        ("waiting", "idle"),
+        ("downloading", "idle"),
+        ("ready", "idle"),
+        ("installing", "installing"),
+    ] {
+        found_a_beta(h, phase);
+        switch_betas(h, false);
+        let state = status(h);
+        assert_eq!(state["latest_version"], "v900.0.0", "{phase}");
+        assert_eq!(state["releases"].as_array().unwrap().len(), 1);
+        assert_eq!(state["update_available"], true);
+        assert_eq!(state["phase"], after);
+        assert_eq!(state["download_id"].is_null(), after == "idle");
+        switch_betas(h, true);
+    }
+    // Nothing else is out: nothing is offered.
+    found_a_beta(h, "idle");
+    h.updates.lock().unwrap()["releases"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    switch_betas(h, false);
+    assert_eq!(status(h)["update_available"], false);
+    assert!(status(h)["latest_version"].is_null());
+}
+#[test]
+fn switching_beta_releases_checks_at_once_or_after_the_stream() {
+    let f = Fixture::new();
+    let h = &f.host;
+    h.sessions
+        .lock()
+        .unwrap()
+        .queue(launch(butterpollo_session::session::Role::Stream))
+        .unwrap();
+    for time in ["", "04:00"] {
+        set_time(h, time);
+        for on in [true, false] {
+            found_a_beta(h, "idle");
+            assert_ne!(next_check(h), Some(0));
+            switch_betas(h, on);
+            assert_eq!(status(h)["deferred"], true, "{time:?} {on}");
+            assert_eq!(next_check(h), Some(0));
+            // Another setting is no reason.
+            found_a_beta(h, "idle");
+            let before = h.config.read().unwrap().clone();
+            crate::maintenance::settings_saved(h, &before);
+            assert_ne!(next_check(h), Some(0));
+        }
+    }
+    // Automatic checks are off: the player looks with Check now.
+    set_interval(h, "0");
+    switch_betas(h, true);
+    assert_eq!(next_check(h), None);
+}
 fn set_interval(h: &Shared, seconds: &str) {
     h.config
         .write()
@@ -526,7 +663,7 @@ fn the_daily_check_counts_the_last_check_before_a_restart() {
 #[ignore = "downloads the official public installer; never executes it"]
 async fn official_release_download_verifies_with_github_digest() -> Result<()> {
     let f = Fixture::new();
-    let releases = release_list(&client(Duration::from_secs(35))?).await?;
+    let releases = release_list(&client(Duration::from_secs(35))?, false).await?;
     let candidate = releases
         .iter()
         .find_map(|r| installer(r).ok())
