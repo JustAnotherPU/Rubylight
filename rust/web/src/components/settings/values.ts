@@ -316,7 +316,7 @@ export const automaticNumbers: ReadonlySet<string> = new Set(['fec_percentage', 
 // Explicit choices can pin a preset value, disable wired FEC or lost-connection
 // adjustments, or require a driver property even when the displayed value matches.
 export const explicitSettings: ReadonlySet<string> = new Set([
-  ...covered, ...automaticNumbers, 'amd_rc', 'amd_enforce_hrd',
+  ...covered, ...automaticNumbers, 'amd_rc',
 ]);
 
 /** The edited value, else the stored one, else the default. */
