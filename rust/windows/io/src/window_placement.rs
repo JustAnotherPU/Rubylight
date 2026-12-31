@@ -462,8 +462,10 @@ impl Displaced {
             if unsafe { GetWindowRect(window, &mut now) }.is_err() {
                 continue;
             }
-            let current = rect_of(now);
-            if !minimized && placement(current, monitor, target).is_none() {
+            // Windows can be first and put the window back itself, but at the size
+            // it had on the PC's own monitor, which has another scale.
+            let to = destination(rect, monitor, target);
+            if !minimized && as_before(rect_of(now), to) {
                 continue;
             }
             // An exclusive game may have minimised on output loss. Restore
@@ -476,7 +478,6 @@ impl Displaced {
                 monitor,
                 maximized: minimized,
             };
-            let to = destination(rect, monitor, target);
             if move_window(&candidate, to) {
                 tracing::info!("returned a game window to the resumed virtual display");
                 returned.windows.push(ReturnedWindow {
@@ -629,6 +630,19 @@ impl Returned {
     }
 }
 
+/// Whether a window is where it belongs. The frame of a maximised one reaches a few
+/// pixels past its monitor.
+fn as_before(now: Rect, to: Rect) -> bool {
+    [
+        now.x - to.x,
+        now.y - to.y,
+        now.width - to.width,
+        now.height - to.height,
+    ]
+    .iter()
+    .all(|off| off.abs() <= 16)
+}
+
 fn destination(rect: Rect, source: Rect, target: Rect) -> Rect {
     if rect.width >= source.width - 16 && rect.height >= source.height - 16 {
         return target;
@@ -671,6 +685,39 @@ fn resume_preserves_window_offsets_and_fullscreen_across_monitor_changes() {
         destination(Rect { x: 1500, ..window }, source, target).x,
         -800
     );
+}
+
+#[test]
+fn a_window_that_windows_returned_at_another_size_is_not_as_before() {
+    let screen = Rect {
+        x: 0,
+        y: 0,
+        width: 2560,
+        height: 1440,
+    };
+    let window = Rect {
+        x: 300,
+        y: 200,
+        width: 916,
+        height: 639,
+    };
+    // Seen after a reconnect with the PC's own monitor at 125 %.
+    let grown = Rect {
+        x: 375,
+        y: 250,
+        width: 1145,
+        height: 799,
+    };
+    let maximised = Rect {
+        x: -8,
+        y: -8,
+        width: 2576,
+        height: 1456,
+    };
+    assert!(!as_before(grown, destination(window, screen, screen)));
+    assert!(as_before(window, destination(window, screen, screen)));
+    assert!(as_before(maximised, destination(maximised, screen, screen)));
+    assert!(as_before(screen, destination(screen, screen, screen)));
 }
 
 #[cfg(test)]
