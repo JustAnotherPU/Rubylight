@@ -246,6 +246,28 @@ fn the_vbv_is_one_picture_and_what_the_setting_adds() {
     assert_eq!(vbv(12_000, 60_000, 50), 300);
 }
 
+/// Only a constant rate makes AMD's HEVC encoder keep to the buffer (#511).
+#[test]
+fn amd_holds_hevc_to_one_picture_and_everything_else_stays() {
+    assert_eq!(rate_control("amf", 1), Some("rc_mode=CBR"));
+    assert_eq!(rate_control("amf", 0), Some("rc_mode=VBR"));
+    assert_eq!(rate_control("amf", 2), Some("rc_mode=VBR"));
+    for backend in ["qsv", "nvenc", "software", "pyrowave"] {
+        for codec in 0..4 {
+            assert_eq!(rate_control(backend, codec), None, "{backend}");
+        }
+    }
+    // The report's stream, 4K at 120 Hz, and a slow link: always one picture's share.
+    let increase = vbv_increase(&Config::default(), false, 1);
+    for (kbps, rate, kbits) in [
+        (79_738, 60_000, 1328),
+        (200_000, 120_000, 1666),
+        (5_000, 60_000, 83),
+    ] {
+        assert_eq!(vbv(kbps, rate, increase), kbits);
+    }
+}
+
 #[test]
 fn software_hevc_allows_two_frames_unless_the_preset_or_user_sets_a_buffer() {
     let config = software_settings();

@@ -395,9 +395,7 @@ fn open(
             nvenc_preset
         },
         nvenc,
-        // A constant rate pads still pictures to the full bitrate on AMD, and in AV1 the
-        // padding hangs VCN 4. The peak stays the bitrate, so pictures keep their size.
-        options: (backend == "amf").then(|| "rc_mode=VBR".to_owned()),
+        options: rate_control(backend, stream.codec).map(str::to_owned),
     };
     let started = Instant::now();
     let on_gpu = !in_software && image.is_some_and(takes_buffer);
@@ -477,6 +475,7 @@ fn open(
         threads = if in_software { settings.threads } else { 0 },
         preset = settings.preset().unwrap_or("default"),
         vbv_kbits = settings.vbv_kbits,
+        options = settings.options.as_deref().unwrap_or("default"),
         multipass = settings.nvenc.multipass,
         split = settings.nvenc.split,
         spatial_aq = settings.nvenc.spatial_aq,
@@ -581,6 +580,21 @@ fn vbv_increase(config: &Config, in_software: bool, codec: u8) -> u32 {
     } else {
         increase
     }
+}
+
+/// See [`rate_control`].
+const CONSTANT_RATE: &str = "rc_mode=CBR";
+
+/// AMD's HEVC encoder keeps to a buffer of one picture only at a constant rate. At a variable one,
+/// the first picture that moves after a still scene took twelve times its share (#511), though the
+/// peak is the bitrate. What a constant rate pads still pictures with, [`worker`] leaves out.
+/// In AV1 that padding hangs VCN 4, so the other codecs stay at a variable rate.
+fn rate_control(backend: &str, codec: u8) -> Option<&'static str> {
+    (backend == "amf").then_some(if codec == 1 {
+        CONSTANT_RATE
+    } else {
+        "rc_mode=VBR"
+    })
 }
 
 /// The bits one picture may take beyond the steady rate: its own share, and what the setting
