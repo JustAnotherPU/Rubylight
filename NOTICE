@@ -1106,6 +1106,11 @@ and rust/core/media-policy/src/audio_dsp/LICENSE-SADIE-II.txt.
 
 Moonlight V+
 
+2026-12-31 — Nightjar no longer asks Android for a controller's battery, after
+qiin2333's commit a15a1abd in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/1016,
+GPL-3.0): client/app/src/main/java/com/limelight/binding/input/ControllerContextLifecycle.java
+(Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
+
 2026-12-30 — Nightjar adapted the XRing HEVC options and fallback reported
 by KafuuChino657 in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/1062,
 qiin2333 and contributors, GPL-3.0). Under client/app/src/main/java/com/limelight/
