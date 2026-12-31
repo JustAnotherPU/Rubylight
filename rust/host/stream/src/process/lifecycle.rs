@@ -225,7 +225,7 @@ impl RunningApp {
         }
         self.playnite_fullscreen = false;
         if self.steam_big_picture.is_active() {
-            let steam_running = butterpollo_win_io::steam::is_running();
+            let steam_running = steam_runs();
             match self.steam_big_picture.on_terminal_teardown(steam_running) {
                 butterpollo_session::steam_big_picture::Action::Close => {
                     tracing::info!(app = %self.name, "closing stream-scoped Steam Big Picture");
@@ -290,7 +290,7 @@ impl RunningApp {
                 }
             }
         }
-        for prep in self.undos(butterpollo_win_io::steam::is_running) {
+        for prep in self.undos(steam_runs) {
             if !prep.undo.is_empty() {
                 match Process::shell_leaving_children(
                     &prep.undo,
@@ -548,6 +548,11 @@ impl RunningApp {
         }
         false
     }
+}
+
+/// Whether Steam runs. No test may command the one of the PC it runs on.
+pub(crate) fn steam_runs() -> bool {
+    !cfg!(test) && butterpollo_win_io::steam::is_running()
 }
 
 impl Drop for RunningApp {

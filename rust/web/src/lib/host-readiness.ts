@@ -296,6 +296,8 @@ const WARNING_TITLES: Record<string, string> = {
   windows_restart: 'Restart Windows to finish setup',
   gamepad_driver_broken: 'Controllers don’t work in games',
   gamepad_driver_waits: 'Controllers don’t work in games',
+  gamepad_xbox_unseen: 'Games can’t see the controller type',
+  gamepad_xbox_unseen_setup: 'Games can’t see the controller type',
   service_restart_limit: 'Rubylight had stopped',
   host_crashed: 'Rubylight had crashed',
   guest_port: 'Guest links don’t work',
@@ -361,6 +363,9 @@ function warned(metadata: Metadata, dismissed: string[] = []): Check[] {
         ? { fix: { kind: 'retry', label: 'Try again', code: warning.code } satisfies Fix }
         : { warning: warning.code }),
       ...(warning.code === 'gamepad_driver_broken' ? { fix: { kind: 'driver', label: 'Set up again' } satisfies Fix } : {}),
+      ...(warning.code === 'gamepad_xbox_unseen'
+        ? { fix: setting('Use Xbox 360 (works without focus)', { gamepad: 'xinput_x360' }, 'Controllers play as Xbox 360 (works without focus).') }
+        : {}),
       ...WARNING_LINKS[warning.code],
       ...(warning.code === 'firewall_rules' ? { fix: { kind: 'firewall', label: 'Allow Rubylight' } satisfies Fix } : {}),
       ...(UNREACHABLE.has(warning.code) ? { blocking: true } : {}),

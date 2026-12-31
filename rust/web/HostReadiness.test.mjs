@@ -219,6 +219,19 @@ test('a gamepad driver that is gone is set up again by a click, one that waits f
   assert.equal(waits.fix, undefined);
 });
 
+test('a controller type this Windows can’t show to games is replaced by a click', () => {
+  const unseen = { code: 'gamepad_xbox_unseen', message: 'This Windows has no driver for them.' };
+  const [found] = problems({ ...ready, warnings: [unseen] });
+  assert.equal(found.headline, 'Games can’t see the controller type');
+  assert.equal(found.fix.kind, 'settings');
+  assert.deepEqual(found.fix.values, { gamepad: 'xinput_x360' });
+  assert.match(html({ ...ready, warnings: [unseen] }), /Use Xbox 360 \(works without focus\)/);
+  // An older gamepad driver doesn't have that type: setup first, and no click that breaks every stream.
+  const [older] = problems({ ...ready, warnings: [{ code: 'gamepad_xbox_unseen_setup', message: 'Run Rubylight setup again.' }] });
+  assert.equal(older.headline, found.headline);
+  assert.equal(older.fix, undefined);
+});
+
 test('a driver that stayed behind after an update has its own title, and Updates claims no plain success', async () => {
   const { hostWarnings } = await server.ssrLoadModule('/src/lib/host-readiness.ts');
   const warnings = ['display_driver_not_updated', 'gamepad_driver_not_updated'].map((code) => ({ code, message: 'Run setup again.' }));

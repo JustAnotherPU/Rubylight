@@ -182,6 +182,8 @@ impl Gamepads {
         let profile = self.profiles.remove(&id);
         self.log_and_reset_slot_feedback(id, global, profile);
         self.active.remove(&id);
+        #[cfg(windows)]
+        self.sight.gone(id, &self.warnings);
         self.ps_reports.remove(&id);
         self.stick_touch.remove(&id);
         self.last_submitted_state.remove(&id);
@@ -198,6 +200,8 @@ impl Gamepads {
         let profile = self.profiles.remove(&id);
         self.log_and_reset_slot_feedback(id, global, profile);
         self.active.remove(&id);
+        #[cfg(windows)]
+        self.sight.gone(id, &self.warnings);
         self.ps_reports.remove(&id);
         self.xinput_players.remove(&id);
         if self.past_xinput.remove(&id) {
@@ -265,6 +269,8 @@ impl Gamepads {
             self.send_steam_attributes(id);
         }
         self.restore_battery(id);
+        #[cfg(windows)]
+        self.sight.replugged(id, (global, profile), &self.warnings);
         let started = self.backend.started(u32::from(global));
         tracing::info!(
             controller = id,
@@ -356,6 +362,11 @@ impl Gamepads {
             .get(&id)
             .map(|global| u32::from(*global))
             .ok_or_else(|| anyhow::anyhow!("controller {id} is not plugged in"))
+    }
+    /// Whether games can see the pads ([`crate::input::unseen_pads`]).
+    #[cfg(windows)]
+    pub(in crate::input) fn look_at_pads(&mut self) {
+        self.sight.poll(Instant::now(), &self.warnings);
     }
     pub(in crate::input) fn refresh(&mut self) -> Result<()> {
         let attached = self.finish_attaches();

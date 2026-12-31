@@ -62,7 +62,8 @@ Every guide is there as plain Markdown, too: take its address and put `.md` in p
 - [Install and first stream](https://rubylight.de/docs/getting-started/): requirements, setup, pairing, coming from another program, install commands and updates
 - [Games, devices and sharing](https://rubylight.de/docs/everyday-use/): the settings page, the game list, what each device may do, sleep and wake
 - [Problems and fixes](https://rubylight.de/docs/troubleshooting/): symptoms with their cause and fix
-- [All settings](https://rubylight.de/docs/configuration/): every setting with its default
+- [Settings by topic](https://rubylight.de/docs/configuration/): what each part of the settings does and when to change it
+- [All settings](https://rubylight.de/docs/settings/): every setting with its default
 - [Ways in from outside](https://rubylight.de/docs/play-anywhere/): VPN, port forwarding, Play over the internet, waking the PC from away
 - [Play together](https://rubylight.de/docs/play-together/): friends on their own devices or in a browser
 - [Codec, HDR and displays](https://rubylight.de/docs/picture-and-smoothness/): what makes the picture better and steadier
