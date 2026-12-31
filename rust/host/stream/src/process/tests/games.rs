@@ -419,6 +419,20 @@ fn the_big_picture_entry_ends_with_big_picture_and_leaves_steam_alone() {
     assert_eq!(undo, ["", "exit 0"]);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_private_big_picture_is_never_looked_for_on_the_desktop() {
+    let mut app = App::desktop();
+    app.cmd = butterpollo_session::steam_big_picture::OPEN_URI.into();
+    app.extra.insert("gamescope".into(), true.into());
+    let mut running = RunningApp::base(&app, BTreeMap::new());
+    assert!(running.big_picture.is_some());
+    // Its Gamescope isn't there yet, or not any more.
+    let later = std::time::Instant::now() + Duration::from_secs(5);
+    assert!(running.big_picture_due(later).is_none());
+    assert!(running.big_picture.is_some());
+}
+
 #[test]
 fn a_steam_the_player_quit_is_not_started_to_close_big_picture() {
     // The stream may end before the host notices, or by hand.

@@ -14,6 +14,9 @@ const EVERY: Duration = Duration::from_secs(1);
 
 /// Taken out of the app for a look, which reads Steam's log and asks for its windows.
 pub(crate) struct BigPicture {
+    /// Steam runs in the app's own Gamescope display, and only that one counts.
+    #[cfg(target_os = "linux")]
+    private: bool,
     steam: Interface,
     watch: Watch,
     next: Instant,
@@ -26,6 +29,8 @@ impl BigPicture {
     pub(super) fn of(app: &App) -> Option<Self> {
         let private = app_bool(app, "gamescope", false) && app.cmd == OPEN_URI;
         (only_opens(app) || private).then(|| Self {
+            #[cfg(target_os = "linux")]
+            private,
             steam: Interface::default(),
             watch: Watch::default(),
             next: Instant::now(),
@@ -75,7 +80,19 @@ impl BigPictureLook {
 
 impl RunningApp {
     pub(crate) fn big_picture_due(&mut self, now: Instant) -> Option<BigPictureLook> {
-        let state = self.big_picture.take_if(|state| now >= state.next)?;
+        #[cfg(target_os = "linux")]
+        let group = self
+            .child
+            .as_ref()
+            .filter(|child| child.is_gamescope())
+            .map(super::Process::group);
+        let state = self.big_picture.take_if(|state| {
+            #[cfg(target_os = "linux")]
+            if state.private && group.is_none() {
+                return false;
+            }
+            now >= state.next
+        })?;
         Some(BigPictureLook {
             generation: self.generation.clone(),
             state,
@@ -85,11 +102,7 @@ impl RunningApp {
                 .map(|(&pid, &started)| (pid, started))
                 .collect(),
             #[cfg(target_os = "linux")]
-            group: self
-                .child
-                .as_ref()
-                .filter(|child| child.is_gamescope())
-                .map(super::Process::group),
+            group,
         })
     }
     pub(crate) fn big_picture_looked(&mut self, look: BigPictureLook) {
