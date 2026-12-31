@@ -2,19 +2,22 @@
 import AppKit
 import Carbon
 
-final class Facts {
+final class Facts: NSObject {
     var send: (String) -> Void = { _ in }
     private var last: [String] = []
 
-    init() {
+    override init() {
+        super.init()
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.tell() }
+        // Otherwise macOS keeps it back from an app that is not in front.
         DistributedNotificationCenter.default().addObserver(
-            forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
-            object: nil, queue: .main
-        ) { [weak self] _ in self?.tell() }
+            self, selector: #selector(changed),
+            name: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+            object: nil, suspensionBehavior: .deliverImmediately)
     }
+    @objc private func changed() { tell() }
     /// Sends what changed. A host that just started knows nothing yet.
     func tell(all: Bool = false) {
         let now = [displays(), keys()]
