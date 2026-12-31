@@ -91,6 +91,7 @@ fn parse(config: &Value) -> Result<Vec<Head>> {
                 },
                 primary: output["enabled"] == true && output["priority"].as_u64() == lowest,
                 hdr: output["hdr"].as_bool(),
+                native_sdr: false,
             }
         })
         .collect())

@@ -146,7 +146,7 @@ This table has the areas whose files are named differently, and what their heade
 | Change | Start here |
 | --- | --- |
 | Firewall warnings | `rust/linux/io/src/firewall.rs` checks streaming ports per network zone. `rust/linux/io/src/firewall/tests.rs` uses saved rule formats. |
-| Compositor restart | `rust/linux/desktop/src/sockets.rs`, `rust/linux/graphics/src/kwin.rs` and `rust/linux/io/src/input/reconnect.rs`. |
+| Compositor restart | `rust/linux/desktop/src/sockets.rs`, `rust/linux/graphics/src/kwin.rs`, `rust/linux/io/src/input/reconnect.rs` and `rust/linux/io/src/process/addresses.rs` for the programs the host starts. |
 | Source or window ownership | `rust/linux/graphics/src/capture/source.rs`, `rust/linux/desktop/src/windows.rs`, `rust/linux/graphics/src/capture/window.rs` and `rust/linux/graphics/src/capture/x11.rs`. |
 | Before sign-in | `packaging/linux/rubylight-boot.target`, `rust/linux/io/src/process/boot.rs` and `wait_for_desktop` in `rust/host/src/server.rs`. Controllers there: `rust/linux/io/src/process/early_controllers.rs` with `packaging/linux/*early*.rules`; the switch: `rust/host/web/src/web/before_sign_in.rs`. A separate Steam home uses `rust/linux/io/src/process/spawn/steam_profile.rs`. |
 | Private game session | `rust/host/stream/src/gamescope.rs` reserves the launch. `rust/linux/desktop/src/gamescope.rs` tracks its display. `rust/linux/screencast/src/lib.rs` opens the matching PipeWire node. |

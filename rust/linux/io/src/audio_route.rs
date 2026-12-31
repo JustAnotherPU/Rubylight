@@ -99,6 +99,17 @@ fn session_manager(connection: &Connection) -> Result<()> {
     );
     Ok(())
 }
+/// The device to go back to after a stream that starts now. What an interrupted stream saved is
+/// still the user's choice, unless they have chosen another one since.
+fn chosen_before(pending: Option<&Journal>, now: Option<String>) -> Option<String> {
+    match pending {
+        // A session manager that has just started may not have named one yet.
+        Some(before) if now.as_ref().is_none_or(|now| *now == before.applied) => {
+            before.configured.clone()
+        }
+        _ => now,
+    }
+}
 /// Puts the default device back unless the user has chosen another one since.
 fn restore(directory: &Path, file: &str, source: bool) -> Result<()> {
     let Some(journal) = read(directory, file) else {
@@ -383,12 +394,11 @@ impl Route {
                 )
             }
         };
-        // What an interrupted stream saved is still the user's choice.
         let journal = Journal {
-            configured: match &pending {
-                Some(before) => before.configured.clone(),
-                None => connection.default(pw::Default::ConfiguredSink),
-            },
+            configured: chosen_before(
+                pending.as_ref(),
+                connection.default(pw::Default::ConfiguredSink),
+            ),
             current: pending
                 .and_then(|before| before.current)
                 .or_else(|| pre_display.and_then(|before| before.playback[0].clone()))
@@ -508,7 +518,8 @@ impl Drop for Route {
         if managed {
             // The default moves first, so programs go straight to it and not to a third device.
             if let Err(error) = restore(&self.directory, JOURNAL, false) {
-                tracing::warn!(error = %format!("{error:#}"), "the audio device was not restored; trying again when PipeWire changes");
+                tracing::warn!(error = %format!("{error:#}"), "the audio device was not restored; trying again when PipeWire is back");
+                restore_later();
             } else if let Err(error) = hooks::mark_audio(false) {
                 tracing::warn!(%error, "the audio recovery mark was not cleared");
             }
@@ -556,7 +567,23 @@ pub fn warm_steam_speakers(_config: &Config, _directory: &Path) {
     }
 }
 
-/// Retries restores that failed, whenever PipeWire's devices change.
+/// How soon a restore that failed is tried again while nothing says that PipeWire is back: a
+/// connection that ended with the server hears of no device. Doubles up to the longest.
+const RETRY: Duration = Duration::from_secs(1);
+const RETRY_LONGEST: Duration = Duration::from_secs(8);
+
+/// Wakes the watch below, if there is one.
+static RESTORE_LATER: Mutex<Option<std::sync::mpsc::Sender<bool>>> = Mutex::new(None);
+/// A stream ended and could not put a device back: only now may the watch do it, and PipeWire may
+/// have gone long before, with nobody left to hear of its return.
+fn restore_later() {
+    let watch = RESTORE_LATER.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(watch) = &*watch {
+        let _ = watch.send(false);
+    }
+}
+
+/// Retries restores that failed, whenever PipeWire's devices change and until PipeWire is back.
 pub struct PendingRestoreWatch {
     stop: std::sync::mpsc::Sender<bool>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -565,25 +592,43 @@ impl PendingRestoreWatch {
     pub fn start(directory: PathBuf) -> Self {
         let (stop, wake) = std::sync::mpsc::channel();
         let changed = stop.clone();
+        *RESTORE_LATER.lock().unwrap_or_else(PoisonError::into_inner) = Some(stop.clone());
         let thread = std::thread::Builder::new()
             .name("audio-restore".into())
             .spawn(move || {
                 let _watch = pw::watch(Arc::new(move || {
                     let _ = changed.send(false);
                 }));
-                while let Ok(false) = wake.recv() {
+                // One an earlier host left may be waiting for PipeWire already.
+                let left = [JOURNAL, microphone::JOURNAL];
+                let mut retry = left
+                    .iter()
+                    .any(|file| directory.join(file).exists())
+                    .then_some(RETRY);
+                loop {
+                    use std::sync::mpsc::RecvTimeoutError::Timeout;
+                    let woken = match retry {
+                        Some(wait) => wake.recv_timeout(wait),
+                        None => wake.recv().map_err(Into::into),
+                    };
+                    if !matches!(woken, Ok(false) | Err(Timeout)) {
+                        return;
+                    }
                     // A burst of changes is one look.
                     while let Ok(stopping) = wake.recv_timeout(Duration::from_millis(200)) {
                         if stopping {
                             return;
                         }
                     }
+                    let mut failed = false;
                     if directory.join(JOURNAL).exists() {
-                        let _ = recover(&directory);
+                        failed |= recover(&directory).is_err();
                     }
                     if !microphone::in_use() && directory.join(microphone::JOURNAL).exists() {
-                        let _ = recover_microphone(&directory);
+                        failed |= recover_microphone(&directory).is_err();
                     }
+                    retry =
+                        failed.then(|| retry.map_or(RETRY, |wait| (wait * 2).min(RETRY_LONGEST)));
                 }
             })
             .ok();

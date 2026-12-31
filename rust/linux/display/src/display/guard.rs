@@ -84,6 +84,7 @@ impl Changed {
             transform: transform.then_some(before.transform),
             scale: scale.then_some(before.scale),
             hdr: before.hdr.filter(|_| hdr),
+            native_sdr: hdr && before.native_sdr,
             ..Change::of(&before.name)
         }
     }
@@ -289,7 +290,10 @@ impl Guard {
             }
             if let Some(hdr) = hdr.filter(|hdr| *hdr != monitor.hdr_enabled) {
                 if monitor.hdr_supported {
-                    guard.change(|change, _| change.hdr = Some(hdr))?;
+                    // Its picture then goes out in SDR, and the device is told.
+                    if let Err(error) = guard.change(|change, _| change.hdr = Some(hdr)) {
+                        tracing::warn!(output = %guard.output, hdr, error = %format!("{error:#}"), "the display keeps its HDR state");
+                    }
                 } else {
                     tracing::warn!(output = %guard.output, "this desktop offers no HDR for the display");
                 }
@@ -310,6 +314,7 @@ impl Guard {
         crate::display_recovery::display_changing(&self.identity, &entry.before)?;
         let mut change = Change::of(&self.output);
         edit(&mut change, &monitor);
+        change.native_sdr = change.hdr == Some(false) && entry.before.native_sdr;
         entry.change(change, |change| {
             desktop::apply_checked(std::slice::from_ref(change), |now| {
                 original.check(&self.output, now)
