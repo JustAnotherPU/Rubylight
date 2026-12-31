@@ -219,7 +219,7 @@ class Handoff(unittest.TestCase):
         self.assertEqual(self.stages()["signing_queue"]["status"], "unverified")
         self.assertEqual(self.stages()["host_signing"]["status"], "blocked")
         runs = [dict(id=4, status="in_progress")]
-        get = lambda repo, path: dict(workflow_runs=runs if "rc.yml" in path else [])
+        get = lambda repo, path: dict(workflow_runs=runs if "release-build.yml" in path else [])
         busy = self.stages(get)
         self.assertEqual(busy["signing_queue"]["status"], "pending")
         self.assertEqual(busy["host_signing"]["status"], "blocked")

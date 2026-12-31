@@ -333,6 +333,7 @@ impl Media {
             matches!(capture_mode, "system" | "game" | "display"),
             "unknown Audio source; choose System audio, Game only or Display app in Settings, Sound & controls"
         );
+        let routes = private_game || super::config::routes_pc_sound(&config, &s.launch);
         let muted = !super::config::audio_stream_enabled(&config)
             || (s.launch.role == Role::RemoteMonitor
                 && super::config::remote_monitor_audio_muted(&config));
@@ -536,7 +537,7 @@ impl Media {
             // further out than the 50 ms silence threshold, so a stop is still
             // seen promptly.
             let now = Instant::now();
-            let check = (!muted && !game_audio).then_some(audio_check);
+            let check = (!muted && routes).then_some(audio_check);
             match capture
                 .as_ref()
                 .filter(|capturing| capturing.event_driven())
@@ -572,7 +573,7 @@ impl Media {
                 // The upkeep moved to another sink (an endpoint event): switch now, not at the next check.
                 audio_check = Instant::now();
             }
-            if !muted && !game_audio && Instant::now() >= audio_check {
+            if !muted && routes && Instant::now() >= audio_check {
                 let host_audio = super::plays_host_audio(&config, &s.launch);
                 audio_check = Instant::now() + Duration::from_secs(1);
                 if route.is_none() {
@@ -642,7 +643,8 @@ impl Media {
                             )?)
                             .sink(),
                     };
-                    if selected != sink {
+                    // `game_capture` has the game's own sound; only the PC's is kept quiet here.
+                    if !game_audio && selected != sink {
                         if !sink.is_empty() && !selected.is_empty() {
                             s.launch.warnings.event("audio_device_changed", "The default playback device changed. Sound may pause briefly while capture restarts. Select an audio output device in settings to keep using a specific device.", butterpollo_session::session::EVENT_PERIOD);
                         }
@@ -664,7 +666,7 @@ impl Media {
                     // Pinning the sink only disables following the Windows
                     // default. Even a fixed endpoint must reopen after a
                     // driver reset, format change or temporary disconnect.
-                    if capture.is_none() && (!private_game || !sink.is_empty()) {
+                    if !game_audio && capture.is_none() && (!private_game || !sink.is_empty()) {
                         let formatted = route.set_channels(capture_channels);
                         #[cfg(any(target_os = "linux", target_os = "macos"))]
                         let opened =

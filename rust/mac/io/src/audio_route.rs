@@ -245,6 +245,7 @@ static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
 /// What [`ACTIVE`] says, for the threads that send sound: starting the helper and putting a
 /// device back can hold the lock for a second and more.
 static HEARD: AtomicBool = AtomicBool::new(false);
+static QUIET: AtomicBool = AtomicBool::new(false);
 static ROUTES: AtomicUsize = AtomicUsize::new(0);
 static NEXT_ROUTE: AtomicU64 = AtomicU64::new(1);
 fn active() -> std::sync::MutexGuard<'static, Option<Active>> {
@@ -253,8 +254,15 @@ fn active() -> std::sync::MutexGuard<'static, Option<Active>> {
 fn publish(active: Option<&Active>) {
     let heard = active.is_some_and(|active| active.heard == Heard::Yes);
     HEARD.store(heard, Ordering::Release);
+    let quiet = active.is_some_and(|a| a.heard == Heard::No && !a.routes.is_empty());
+    QUIET.store(quiet, Ordering::Release);
     let routes = active.map_or(0, |active| active.routes.len());
     ROUTES.store(routes, Ordering::Release);
+}
+
+/// Whether a stream keeps the Mac's own sound off right now.
+pub fn keeps_quiet() -> bool {
+    QUIET.load(Ordering::Acquire)
 }
 
 /// macOS captures all devices together: there is one source, and it never changes.
