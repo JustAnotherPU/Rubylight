@@ -295,7 +295,39 @@ fn the_guide_hotkey_and_release_reach_the_pad() {
     b.pads.set_guide_override(false).unwrap();
     assert_eq!(last(), state(0, 1, 0x1000));
     b.pads.release_all().unwrap();
-    assert_eq!(last(), neutral(0, 0));
+    assert!(seen.events.lock().unwrap().contains(&neutral(0, 0)));
+}
+
+/// The pad repeats its last turn and its fingers in every report until it hears otherwise.
+#[test]
+fn letting_go_of_everything_stops_the_turn_and_lifts_the_fingers() {
+    let mut b = bench();
+    b.pads.apply(&arrival(0, 0x32)).unwrap();
+    b.asked.recv_timeout(WAIT).unwrap();
+    let seen = Arc::new(Seen::default());
+    b.finish(Ok(seen.clone()));
+    let turn = |xyz| Event::Motion {
+        id: 0,
+        kind: 2,
+        xyz,
+    };
+    let finger = |event, x| Event::ControllerTouch {
+        id: 0,
+        event,
+        touchpad: 0,
+        pointer: 0,
+        x,
+        y: 0.0,
+        pressure: 0.0,
+    };
+    b.pads.apply(&turn([0.0, 90.0, 0.0])).unwrap();
+    b.pads.apply(&finger(1, 0.5)).unwrap();
+    seen.events.lock().unwrap().clear();
+    b.pads.release_all().unwrap();
+    assert_eq!(
+        *seen.events.lock().unwrap(),
+        [neutral(0, 0), turn([0.0; 3]), finger(7, 0.0)]
+    );
 }
 
 #[test]

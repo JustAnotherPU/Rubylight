@@ -630,11 +630,27 @@ impl Pads for Gamepads {
     }
     fn release_all(&mut self) -> Result<()> {
         self.guide_override = None;
-        let ids: Vec<u16> = self.states.keys().copied().collect();
-        for id in ids {
-            self.states
-                .insert(id, (neutral(id, 0), BackButton::default()));
-            self.submit(id);
+        for (id, state) in &mut self.states {
+            *state = (neutral(*id, 0), BackButton::default());
+        }
+        for (id, Attached { pad, .. }) in &self.pads {
+            pad.apply(&neutral(*id, 0));
+            // The pad repeats its last turn and its fingers in every report.
+            let id = *id as u8;
+            pad.apply(&Event::Motion {
+                id,
+                kind: 2,
+                xyz: [0.0; 3],
+            });
+            pad.apply(&Event::ControllerTouch {
+                id,
+                event: 7,
+                touchpad: 0,
+                pointer: 0,
+                x: 0.0,
+                y: 0.0,
+                pressure: 0.0,
+            });
         }
         Ok(())
     }
