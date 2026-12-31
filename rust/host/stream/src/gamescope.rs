@@ -220,9 +220,10 @@ pub(crate) fn requested(
             !resume && launch.guest().is_none(),
             "The game's display has closed"
         );
-        validate_app(app.ok_or_else(|| anyhow::anyhow!("Gamescope needs a game command"))?)?;
+        let app = app.ok_or_else(|| anyhow::anyhow!("Gamescope needs a game command"))?;
+        validate_app(app)?;
         ensure!(
-            butterpollo_win_io::process::find_program("gamescope").is_some(),
+            butterpollo_win_io::process::gamescope_available(app),
             "Install Gamescope to start this game"
         );
         ensure!(

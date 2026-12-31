@@ -98,7 +98,7 @@ ends. Disconnecting while the game stays open leaves its layout in place for res
 
 ## Gamescope
 
-Install Gamescope, libei and XWayland. In **Settings → Games**, choose **Run games in a private
+Install Gamescope or the Rubylight Gamescope package below, libei and XWayland. In **Settings → Games**, choose **Run games in a private
 Gamescope display** to include future imports, or set it for one device. Choose **Always** or
 **Never** under a game's **Display** settings to override that default. Desktop still streams the
 desktop. For a custom entry, use

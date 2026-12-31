@@ -28,7 +28,7 @@ pub use rubylight_linux_desktop::gamescope;
 pub use seat::*;
 pub use security::*;
 pub use session::*;
-pub use spawn::{PipedChild, Process, user_environment};
+pub use spawn::{PipedChild, Process, gamescope_available, user_environment};
 
 use std::path::Path;
 

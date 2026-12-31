@@ -2,6 +2,8 @@
 mod headless;
 mod steam_profile;
 
+pub use headless::gamescope_available;
+
 use super::{
     Target,
     inspect::{find_program, pidfd, wait_fd},
