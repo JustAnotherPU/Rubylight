@@ -1071,35 +1071,83 @@ fn ending_an_extended_stream_keeps_the_second_screens_exact_timing() {
         path.sourceInfo.Anonymous.modeInfoIdx = i as u32 * 2;
         path.targetInfo.Anonymous.modeInfoIdx = i as u32 * 2 + 1;
         desktop.paths.push(path);
-        desktop
-            .modes
-            .extend([DISPLAYCONFIG_MODE_INFO::default(); 2]);
+        desktop.modes.extend([
+            DISPLAYCONFIG_MODE_INFO {
+                infoType: DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE,
+                ..Default::default()
+            },
+            DISPLAYCONFIG_MODE_INFO::default(),
+        ]);
     }
+    let at = |x, y| butterpollo_media_policy::topology::Position { x, y };
+    let places = [
+        ("main".to_owned(), at(0, 0)),
+        ("tv".to_owned(), at(440, -1080)),
+    ]
+    .into();
+    let place = |mode: &mut DISPLAYCONFIG_MODE_INFO, x, y| {
+        mode.Anonymous.sourceMode.position = POINTL { x, y };
+    };
+    // The stream is the main display, so both screens stand to its left.
+    place(&mut desktop.modes[0], -5120, 0);
+    place(&mut desktop.modes[2], -4680, -1080);
     let mut submitted = false;
-    assert!(desktop.keep_desktop(
-        &screens,
-        &ids,
-        &sources,
-        Some("main"),
-        |paths, modes, flags| {
+    assert!(
+        desktop.keep_desktop(&screens, &ids, &sources, &places, |paths, modes, flags| {
             submitted = true;
             assert_eq!(flags, SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG);
             assert_eq!(paths.len(), 2);
             assert_eq!(modes.len(), 4);
             assert_eq!(paths[1].targetInfo.refreshRate.Numerator, 120);
+            // One commit: the screens are back at their places as the stream's display goes.
+            // SAFETY: Both are the source modes written above.
+            let placed = [0, 2].map(|i| unsafe { modes[i].Anonymous.sourceMode.position });
+            assert_eq!(placed.map(|p| (p.x, p.y)), [(0, 0), (440, -1080)]);
             0
-        }
-    ));
+        })
+    );
     assert!(submitted);
-    assert!(!desktop.keep_desktop(&screens, &ids, &sources, Some("main"), |_, _, _| 87));
+    assert!(!desktop.keep_desktop(&screens, &ids, &sources, &places, |_, _, _| 87));
     desktop.paths.pop();
-    assert!(desktop.keep_desktop(
-        &screens[..2],
-        &ids,
-        &sources,
-        Some("main"),
-        |_, _, _| panic!("already back")
-    ));
+    place(&mut desktop.modes[0], 0, 0);
+    place(&mut desktop.modes[2], 440, -1080);
+    assert!(
+        desktop.keep_desktop(&screens[..2], &ids, &sources, &places, |_, _, _| panic!(
+            "already back"
+        ))
+    );
+}
+
+/// A TV at 1080p120 fell to 60 Hz when a stream's display was put beside it.
+#[test]
+fn moving_displays_asks_for_their_running_timings_first() -> Result<()> {
+    let mut path = DISPLAYCONFIG_PATH_INFO::default();
+    path.targetInfo.Anonymous.modeInfoIdx = 1;
+    let desktop = Topology {
+        paths: vec![path],
+        modes: vec![
+            DISPLAYCONFIG_MODE_INFO {
+                infoType: DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE,
+                ..Default::default()
+            },
+            DISPLAYCONFIG_MODE_INFO::default(),
+        ],
+    };
+    let exactly = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG;
+    let commit = |answers: &[i32]| {
+        let mut asked = Vec::new();
+        let result = desktop.commit_positions(|_, _, flags| {
+            asked.push(flags);
+            answers[asked.len() - 1]
+        });
+        (result.is_ok(), asked)
+    };
+    assert_eq!(commit(&[0]), (true, vec![exactly]));
+    // Windows may refuse that, and then places them as it can.
+    let both = vec![exactly, exactly | SDC_ALLOW_CHANGES];
+    assert_eq!(commit(&[87, 0]), (true, both.clone()));
+    assert_eq!(commit(&[87, 87]), (false, both));
+    Ok(())
 }
 
 fn test_path(
