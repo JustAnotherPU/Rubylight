@@ -312,13 +312,14 @@ fn key(code: u16, up: bool) -> INPUT {
     }
 }
 fn send(inputs: &[INPUT]) -> bool {
-    // Nobody at the PC pressed these: a game's window must still find its way back to the stream.
-    crate::wake::own_input(
-        // SAFETY: `inputs` outlives the call, its length is passed by the slice, and the size is
-        // INPUT's.
-        || unsafe { SendInput(inputs, size_of::<INPUT>() as i32) as usize == inputs.len() },
-        |sent| *sent,
-    )
+    // SAFETY: `inputs` outlives the call, its length is passed by the slice, and the size is
+    // INPUT's.
+    let sent = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) as usize == inputs.len() };
+    if sent {
+        // Not somebody at the PC: the player's first tap still brings the pointer to the stream.
+        butterpollo_input_policy::local_use::sent();
+    }
+    sent
 }
 /// Press `modifiers` and `code`, then release them in reverse.
 pub fn press(modifiers: &[u16], code: u16) -> bool {
@@ -332,6 +333,13 @@ pub fn press(modifiers: &[u16], code: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A test must not type, so this only reads that the keys are noted as the host's.
+    #[test]
+    fn the_keys_for_a_window_are_not_somebody_at_the_pc() {
+        let source = include_str!("lossless.rs");
+        let send = source.split("\nfn send(").nth(1).unwrap();
+        assert!(send[..send.find("\n}").unwrap()].contains("local_use::sent()"));
+    }
     #[test]
     fn a_window_minimised_before_a_display_left_stays_down() {
         let before = [1, 2].into_iter().collect();

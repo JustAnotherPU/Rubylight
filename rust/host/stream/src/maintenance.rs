@@ -106,13 +106,13 @@ pub fn trigger_update(h: &Shared) {
     drop(state);
     let h = h.clone();
     tokio::spawn(async move {
+        let betas = h
+            .config
+            .read()
+            .unwrap()
+            .boolean("notify_pre_releases", false);
         let result = async {
             let client = crate::updater::client(Duration::from_secs(35))?;
-            let betas = h
-                .config
-                .read()
-                .unwrap()
-                .boolean("notify_pre_releases", false);
             crate::updater::release_list(&client, betas).await
         }
         .await;
@@ -123,21 +123,10 @@ pub fn trigger_update(h: &Shared) {
                 Ok(releases) => {
                     let latest = offer(&mut state, releases, &h.config.read().unwrap());
                     drop(state);
-                    crate::updater::remember_check(&h);
+                    crate::updater::remember_check(&h, betas);
                     tracing::info!(current = env!("CARGO_PKG_VERSION"), latest = ?latest, "release check succeeded");
-                    butterpollo_win_io::tray::show_update(
-                        latest.as_deref().map(|tag| tag.trim_start_matches('v')),
-                    );
-                    if let Some(latest) = latest {
-                        announce(&h, &latest);
-                        let automatic = h.config.read().unwrap().updates()
-                            == butterpollo_config::config::UpdatesMode::Install;
-                        if automatic
-                            && let Err(error) = crate::updater::queue(&h, true, false, None)
-                        {
-                            tracing::warn!(error = %format!("{error:#}"), "automatic update could not be queued");
-                        }
-                    }
+                    name_update(&h, latest.as_deref());
+                    install_update(&h, latest.as_deref());
                 }
                 Err(error) => {
                     tracing::warn!(error = %format!("{error:#}"), "release check failed");
@@ -146,6 +135,43 @@ pub fn trigger_update(h: &Shared) {
         })
         .await;
     });
+}
+/// At start: what the last check found counts until the next one is due, so a restart doesn't ask
+/// GitHub again. Without such a result, as after an update from a version that didn't keep it, the
+/// host checks at once.
+pub fn resume_check(h: &Shared) {
+    let Some((checked_at, releases)) = crate::updater::remembered_result(h) else {
+        return;
+    };
+    let mut state = h.updates.lock().unwrap();
+    state["checked_at"] = json!(checked_at);
+    let latest = offer(&mut state, releases, &h.config.read().unwrap());
+    drop(state);
+    tracing::info!(checked_at, latest = ?latest, "the last release check still counts");
+    name_update(h, latest.as_deref());
+    // With a time of day an automatic installation follows the check at that time: a PC switched on
+    // in the evening doesn't install then.
+    if h.config.read().unwrap().update_check_time().is_none() {
+        install_update(h, latest.as_deref());
+    }
+}
+/// Name the newer release in the tray's menu, or none.
+fn name_update(h: &Shared, latest: Option<&str>) {
+    butterpollo_win_io::tray::show_update(latest.map(|tag| tag.trim_start_matches('v')));
+    if let Some(latest) = latest {
+        announce(h, latest);
+    }
+}
+/// Queue the newer release, when there is one and updates install themselves.
+fn install_update(h: &Shared, latest: Option<&str>) {
+    let automatic =
+        h.config.read().unwrap().updates() == butterpollo_config::config::UpdatesMode::Install;
+    if latest.is_some()
+        && automatic
+        && let Err(error) = crate::updater::queue(h, true, false, None)
+    {
+        tracing::warn!(error = %format!("{error:#}"), "automatic update could not be queued");
+    }
 }
 /// Offer the newest of `releases` that this host may install by its settings of now: they may have
 /// changed since the check began.

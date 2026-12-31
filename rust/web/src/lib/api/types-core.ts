@@ -354,6 +354,8 @@ export interface UsbList {
   status: true;
   /** Null on a PC that never takes any. */
   state: UsbHostState | null;
+  /** It is ready, and a restart is the first thing to try if a device does not appear. */
+  restart_may_help?: boolean;
   /** Why the last set up failed. */
   error: string | null;
   devices: UsbAttachment[];

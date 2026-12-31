@@ -40,9 +40,10 @@ pub use release::{Installer, client, installer, release_list};
 #[cfg(any(windows, all(test, not(target_os = "macos"))))]
 use warnings::setup_failure;
 #[cfg(all(test, not(target_os = "macos")))]
-use warnings::{AUTOMATIC_ATTEMPT, FAILED_VERSION, LAST_CHECK, restart_warning};
+use warnings::{AUTOMATIC_ATTEMPT, FAILED_VERSION, LAST_FOUND, restart_warning};
 pub use warnings::{
     DISPLAY_DRIVER, GAMEPAD_DRIVER, RESTART_WINDOWS, UPDATE_FAILED, remember_check,
+    remembered_result,
 };
 use warnings::{
     NEXT_REPORT, driver_warnings, raise_failed_install, remember_attempt, remembered_check,
@@ -164,15 +165,18 @@ pub fn next_check_at(interval: i64, checked_at: u64, failures: u64, now: u64) ->
     Some(checked_at + wait)
 }
 
+/// The automatic check schedule by the settings of now.
+fn automatic_checks(h: &Shared) -> schedule::Schedule {
+    let config = h.config.read().unwrap();
+    schedule::Schedule {
+        interval: config.update_check_interval(),
+        time: config.update_check_time(),
+    }
+}
+
 fn next_check(h: &Shared) -> Option<u64> {
-    let schedule = {
-        let config = h.config.read().unwrap();
-        schedule::Schedule {
-            interval: config.update_check_interval(),
-            time: config.update_check_time(),
-        }
-    };
-    let (mut checked_at, failures, recheck) = {
+    let schedule = automatic_checks(h);
+    let (checked_at, failures, recheck) = {
         let state = h.updates.lock().unwrap();
         (
             state["checked_at"].as_u64().unwrap_or(0),
@@ -183,12 +187,6 @@ fn next_check(h: &Shared) -> Option<u64> {
     // Beta releases was switched since the last check.
     if recheck && schedule.interval > 0 {
         return Some(0);
-    }
-    // With an interval the host checks whenever it starts. With a time of day
-    // it must not, or a PC switched on in the evening would check and install
-    // then: the last check from before the restart counts.
-    if checked_at == 0 && schedule.time.is_some() {
-        checked_at = remembered_check(h);
     }
     schedule::next_at(schedule, checked_at, failures, now(), &local_clock)
 }

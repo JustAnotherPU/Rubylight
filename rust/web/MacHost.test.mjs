@@ -178,7 +178,6 @@ test('Mac settings expose supported stream and session controls with their depen
     'couch_menu_corner_hold_ms', 'couch_menu_keyboard_chord', 'couch_menu_text_scale',
     'terminate_on_pause', 'remote_takeover_confirm', 'guest_join', 'guest_permission',
     'server_cmd', 'global_state_cmd',
-    'library_limit_total', 'library_limit_steam', 'library_limit_epic', 'library_limit_gog', 'library_limit_local', 'library_limit_rom',
   ]) assert.ok(settings.has(key), key);
   says(await page('/src/pages/Webhooks.svelte'), 'Webhooks');
   const presets = settings.get('stream_preset').control.options.map(({ value }) => value);

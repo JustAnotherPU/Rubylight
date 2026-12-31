@@ -51,6 +51,15 @@ pub(crate) fn driver() -> Driver {
     diagnose(&probe).driver()
 }
 
+/// Whether a restart of this PC is the first thing to try when the driver fails
+/// (`usbip_doctor::restart_may_help`).
+pub(crate) fn restart_may_help() -> bool {
+    #[cfg(windows)]
+    return butterpollo_win_io::usbip_doctor::restart_may_help();
+    #[cfg(not(windows))]
+    false
+}
+
 /// As the host starts, before any stream: the installed service's host limits a driver Rubylight
 /// installed. The log says how that went and which devices the driver attaches by itself.
 #[cfg(windows)]

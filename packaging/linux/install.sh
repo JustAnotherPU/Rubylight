@@ -105,7 +105,7 @@ main() {
 		printf '\nRubylight %s is installed. Opening the console in your browser.\n' "${tag#v}"
 		$start
 		if $new; then
-			printf 'On this PC, open https://localhost:47990 and set a password. Choose Devices → Pair a device, then open Desktop on your client.\n'
+			printf 'The browser warns once, because the page comes from your own PC: choose Advanced, then continue.\nSet a password there. The page then shows how to connect your TV, phone or handheld.\n'
 		fi
 	else
 		printf '\nRubylight %s is installed. Open it from the applications menu.\n' "${tag#v}"

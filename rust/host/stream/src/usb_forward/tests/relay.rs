@@ -460,6 +460,42 @@ async fn a_failed_attach_after_the_import_stops_the_driver() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_attach_names_the_restart_first_until_windows_restarted() {
+    for (restart_may_help, reason) in [(true, UsbReason::Restart), (false, UsbReason::Driver)] {
+        let script = Script {
+            attach_fails: true,
+            ..Script::default()
+        };
+        let (vhci, _connections) = FakeVhci::scripted(true, script);
+        vhci.restart_may_help
+            .store(restart_may_help, Ordering::Relaxed);
+        let forwarding = forwarding(vhci);
+        let token = asked(&forwarding, 6);
+        let opened = forwarding
+            .claim(&token, "cert-phone", Instant::now())
+            .unwrap();
+        let (tunnel, mut client) = tokio::io::duplex(1 << 16);
+        let served = tokio::spawn({
+            let forwarding = forwarding.clone();
+            async move { forwarding.serve(opened, tunnel, |_| ()).await }
+        });
+        serve_flash_drive(&mut client).await;
+        tokio::time::timeout(Duration::from_secs(5), served)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            forwarding.take(SESSION, Instant::now()),
+            [UsbMessage::Status {
+                request_id: 6,
+                state: UsbState::Failed,
+                reason
+            }]
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_device_the_driver_keeps_stays_listed_until_the_console_detaches_it() {
     let Relay {
         forwarding,

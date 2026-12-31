@@ -30,6 +30,7 @@ const PLACES = [
   '../client/protocol/native-api/src/mcp_ipc/assist/proposals.rs',
   '../client/protocol/traverse/src/overlay/messages.rs',
   'windows/io/src/audio_route/microphone/check.rs', 'windows/io/src/audio_route/microphone/usb.rs',
+  'windows/io/src/firewall.rs', 'linux/io/src/firewall.rs', 'mac/io/src/firewall.rs',
   'windows/io/src/nucleus/session.rs', 'windows/io/src/nucleus/session/launch.rs',
   'windows/io/src/split_games.rs', 'windows/io/src/split_games/helper.rs',
   'host/stream/src/process/split_games.rs',
