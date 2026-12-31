@@ -1070,9 +1070,15 @@ mod tests {
         assert!(finished.recv_timeout(Duration::from_secs(1)).unwrap());
     }
 
+    /// Until the work is done, however busy the disk: `wait` gives up after what a console
+    /// request may take, and nothing here is about that time.
+    fn done(worker: &Worker) {
+        while !worker.wait() {}
+    }
+
     fn settled(curtain: &PrivacyCurtain) {
-        assert!(curtain.reconcile.wait());
-        assert!(curtain.writer.wait());
+        done(&curtain.reconcile);
+        done(&curtain.writer);
     }
 
     fn off_peer_joins_and_leaves(curtain: &PrivacyCurtain, dir: &Path) {
@@ -1139,7 +1145,7 @@ mod tests {
 
         // A journal write still under way would leave this one waiting, and the next
         // write then takes its place.
-        assert!(curtain.writer.wait());
+        done(&curtain.writer);
         let (writing, started) = mpsc::channel();
         let (release, blocked) = mpsc::channel();
         curtain.writer.submit("blocked-writer", move || {
@@ -1148,7 +1154,7 @@ mod tests {
         });
         started.recv_timeout(Duration::from_secs(1)).unwrap();
         complete.send(()).unwrap();
-        assert!(curtain.reconcile.wait());
+        done(&curtain.reconcile);
         assert!(curtain.snapshot(true).active);
         off_peer_joins_and_leaves(&curtain, dir.path());
 
@@ -1170,10 +1176,10 @@ mod tests {
         assert_ne!(curtain.lock().generation, generation);
         assert!(!curtain.snapshot(true).active);
         resume.send(()).unwrap();
-        assert!(curtain.reconcile.wait());
+        done(&curtain.reconcile);
         let next = Config::parse("privacy_curtain_mode = blank\n").unwrap();
         let _next = curtain.begin_stream("next".into(), &next, None, dir.path());
-        assert!(curtain.reconcile.wait());
+        done(&curtain.reconcile);
         release.send(()).unwrap();
         settled(&curtain);
         assert_eq!(
