@@ -183,3 +183,183 @@ fn a_co_op_launch_stopped_before_its_wait_does_not_wait() {
     let player = &h.nucleus.player_launches()[0];
     assert!(!player.held && player.id == id);
 }
+
+/// Another player's stream waits already, so nothing but the new launch's own window is missing.
+fn second_player(f: &Fixture, coop: &CoopApp) -> (Client, Client, JoinHandle<Result<Launch>>) {
+    let tv = f.client(u32::MAX);
+    let mut phone = tv.clone();
+    phone.uuid = "phone".into();
+    let (id, waits) = start(f, &tv, coop);
+    until("the first launch does not wait", || waiting(f, &id));
+    (tv, phone, waits)
+}
+
+fn waiting(f: &Fixture, id: &str) -> bool {
+    let queued = f.host.sessions.lock().unwrap().pending.contains_key(id);
+    queued && f.host.launch_transition.try_lock().is_ok()
+}
+
+/// Sizing the window and looking up the display still belong to the turn: beside another launch the
+/// display may be on its way out, and the device's next launch may ask for another size.
+#[test]
+fn a_co_op_launch_keeps_its_turn_until_it_only_waits() {
+    let f = Fixture::new();
+    let h = &f.host;
+    let (pc, coop) = coop(&f);
+    let (tv, phone, first_launch) = second_player(&f, &coop);
+    let session = pc.last();
+    let (id, launch) = {
+        let _sizing = session.sizes.lock().unwrap();
+        let (id, launch) = start(&f, &phone, &coop);
+        until("the launch is not queued", || {
+            h.sessions.lock().unwrap().pending.contains_key(&id)
+        });
+        for _ in 0..30 {
+            assert!(h.launch_transition.try_lock().is_err());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        (id, launch)
+    };
+    until("the launch keeps its turn", || waiting(&f, &id));
+    assert!(quit_nucleus_stream(h, &phone.uuid, false).unwrap());
+    assert!(quit_nucleus_stream(h, &tv.uuid, false).unwrap());
+    assert!(launch.join().unwrap().is_err() && first_launch.join().unwrap().is_err());
+}
+
+/// The device presses Continue here while its co-op launch still waits, and that launch then
+/// fails: the press is not that launch's to end. One without a stream ends by itself.
+#[test]
+fn a_co_op_launch_that_fails_leaves_a_newer_continue_here_alone() {
+    for webrtc in [false, true] {
+        let f = Fixture::new();
+        let h = &f.host;
+        let (_pc, coop) = coop(&f);
+        let tv = f.client(u32::MAX);
+        {
+            let app = h.apps.read().unwrap()[0].clone();
+            let mut running =
+                crate::process::RunningApp::with_environment(&app, Default::default()).unwrap();
+            running.owner = "desktop-player".into();
+            *h.current_app.lock().unwrap() = Some(running);
+        }
+        h.apps.write().unwrap().push(coop.app.clone());
+        let apps = h.apps.read().unwrap().clone();
+        let app_id = h.nucleus.entries(&apps, "")[0].id();
+        let owner = || {
+            h.current_app
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .owner
+                .clone()
+        };
+
+        let (host, connection, client) = (h.clone(), f.connection(true), tv.clone());
+        let launch = std::thread::spawn(move || {
+            if webrtc {
+                let request = WebRtcLaunch {
+                    client,
+                    continue_from: None,
+                    pause_and_play: None,
+                    peer: std::net::Ipv4Addr::LOCALHOST.into(),
+                    this_pc: false,
+                    app_id,
+                    width: 1280,
+                    height: 720,
+                    fps: 60,
+                    hdr: false,
+                    audio_channels: 2,
+                    guest_room: false,
+                    output: None,
+                };
+                return launch_webrtc(&host, request).map(drop).unwrap_err();
+            }
+            let args = Args::from(
+                [
+                    ("appid", app_id.to_string().as_str()),
+                    ("mode", "1280x720x60"),
+                    ("rikey", "00112233445566778899aabbccddeeff"),
+                    ("rikeyid", "1"),
+                ]
+                .map(|(name, value)| (name.to_owned(), value.to_owned())),
+            );
+            let response = super::start(host, connection, args, false);
+            WebRtcLaunchError::Failed(response.status().to_string())
+        });
+        until("the launch does not wait", || {
+            let id = h.sessions.lock().unwrap().pending.keys().next().cloned();
+            id.is_some_and(|id| waiting(&f, &id))
+        });
+
+        h.continue_here(&tv).unwrap();
+        assert!(quit_nucleus_stream(h, &tv.uuid, false).unwrap());
+        launch.join().unwrap();
+        assert!(h.sessions.lock().unwrap().pending.is_empty());
+        assert!(h.claimed_by(&tv.uuid), "webrtc: {webrtc}");
+        assert_eq!(owner(), tv.uuid);
+
+        h.moves.expire_claim();
+        h.settle_move();
+        assert!(!h.claim_live());
+        assert_eq!(owner(), "desktop-player");
+    }
+}
+
+/// The host stops once the game has its window: the launch is not told by its turn any more.
+#[test]
+fn a_co_op_launch_ends_with_the_host_after_its_wait() {
+    let f = Fixture::new();
+    let h = &f.host;
+    let (pc, coop) = coop(&f);
+    let (id, launch) = start(&f, &f.client(u32::MAX), &coop);
+    until("the launch does not wait", || waiting(&f, &id));
+    let preparation = {
+        let sessions = h.sessions.lock().unwrap();
+        sessions.pending[&id].preparation.clone()
+    };
+    {
+        // The launch stands still right after its wait.
+        let _held = preparation.lock().unwrap();
+        let session = pc.last();
+        session.session.lock().unwrap().show(&[Some(100), None]);
+        std::thread::sleep(Duration::from_millis(500));
+        h.stop.store(true, std::sync::atomic::Ordering::Release);
+    }
+    assert!(launch.join().unwrap().is_err());
+    assert!(h.sessions.lock().unwrap().pending.is_empty());
+}
+
+/// A co-op launch that was replaced at its very end leaves the Radeon profile of the device's
+/// next launch alone.
+#[test]
+fn a_replaced_co_op_launch_leaves_the_next_ones_radeon_profile_alone() {
+    let f = Fixture::new();
+    let h = &f.host;
+    let (pc, coop) = coop(&f);
+    let tv = f.client(u32::MAX);
+    let (id, launch) = start(&f, &tv, &coop);
+    until("the launch does not wait", || waiting(&f, &id));
+    let created = || h.sessions.lock().unwrap().pending[&id].created;
+    let queued = created();
+    let next = {
+        // The launch stands still once it has passed its last check.
+        let _held = h.config.write().unwrap();
+        let session = pc.last();
+        session.session.lock().unwrap().show(&[Some(100), None]);
+        until("the launch does not pass its last check", || {
+            created() != queued
+        });
+        let canceled = h.sessions.lock().unwrap().request_stop(Some(&id));
+        assert_eq!(canceled.len(), 1);
+        let status = rubylight_native_api::session::RadeonProfile {
+            profile: "next".into(),
+            state: rubylight_native_api::session::ProfileState::Applying,
+            message: None,
+            settings: Vec::new(),
+        };
+        h.notes.begin_profile(&tv.uuid, status, Vec::new())
+    };
+    let _ = launch.join().unwrap();
+    assert!(h.notes.is_current(&tv.uuid, next));
+}

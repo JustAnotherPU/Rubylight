@@ -539,9 +539,12 @@ fn start_received(
         }
         Ok(response)
     })();
-    if result.is_ok() {
+    // Without its turn, a failed launch leaves a press of Continue here alone: it may be newer, and
+    // one whose stream never comes ends by itself.
+    if result.is_ok() || turn.is_none() {
         attempt.succeeded();
-    } else {
+    }
+    if result.is_err() {
         own_gpu.failed(turn.is_some());
     }
     timing.0.mark("reply");
@@ -853,17 +856,21 @@ fn launch_back_half(
     }
     // This launch's own, also once its turn is over: `Host::launch_stopped` is the next one's then.
     let cancellation = h.launch_cancellation();
+    // A host that stops tells only the launch whose turn it is.
     let stopped = || {
-        cancellation
-            .as_ref()
-            .is_some_and(|cancel| cancel.requested())
+        h.stop.load(std::sync::atomic::Ordering::Acquire)
+            || cancellation
+                .as_ref()
+                .is_some_and(|cancel| cancel.requested())
     };
-    // A co-op stream takes nothing of the PC's display, sound or app from here on; it waits for its
-    // player's game, for minutes if that starts slowly. Others launch, quit and end meanwhile, and
-    // what is meant for this launch removes it from the pending ones.
-    if launch.nucleus.is_some() && switch.is_none() {
-        drop(turn.take());
-    }
+    // A co-op stream takes nothing of the PC's display, sound or app once it waits for its player's
+    // game, for minutes if that starts slowly. Others launch, quit and end meanwhile, and what is
+    // meant for this launch removes it from the pending ones.
+    let mut turn_over = || {
+        if switch.is_none() {
+            drop(turn.take());
+        }
+    };
     if role != Role::InputOnly {
         #[cfg(any(test, feature = "test-support"))]
         if let Some(fixture) = h.reconnect_fixture()
@@ -876,7 +883,14 @@ fn launch_back_half(
         }
         if !after_commands && launch.preparation.lock().unwrap().is_none() {
             let prepared = timed("display preparation", || {
-                prepare_launch_display(h, args, &launch, &pre_display_audio, &stopped)
+                prepare_launch_display(
+                    h,
+                    args,
+                    &launch,
+                    &pre_display_audio,
+                    &stopped,
+                    &mut turn_over,
+                )
             });
             match prepared {
                 Ok(prepared) => *launch.preparation.lock().unwrap() = Some(Box::new(prepared)),
@@ -1083,7 +1097,9 @@ fn launch_back_half(
     if let Some(session) = &mut session {
         session.succeed();
     }
-    if role == Role::Stream && launch.guest().is_none() {
+    // Without a turn the device's next launch, or an End, may have come since: the profile is theirs.
+    let wanted = !stopped() && h.sessions.lock().unwrap().pending.contains_key(&id);
+    if wanted && role == Role::Stream && launch.guest().is_none() {
         // Off the launch path: the profile's settings are written on a thread of their own.
         crate::radeon_profile::launched(
             h,
@@ -1334,9 +1350,11 @@ pub fn launch_webrtc(
             h, &args, launch, app, coop, continuing, owner, None, &mut turn,
         )
     })();
-    if outcome.is_ok() {
+    // See [`start_received`].
+    if outcome.is_ok() || turn.is_none() {
         attempt.succeeded();
-    } else {
+    }
+    if outcome.is_err() {
         own_gpu.failed(turn.is_some());
     }
     outcome.map_err(|error| match error.downcast_ref::<LaunchFailure>() {

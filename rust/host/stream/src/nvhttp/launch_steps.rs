@@ -741,6 +741,7 @@ pub(super) fn prepare_launch_display(
     launch: &Launch,
     defaults: &std::sync::OnceLock<Option<butterpollo_win_io::audio_route::PreDisplayDefaults>>,
     stopped: &crate::display_session::Stop,
+    turn_over: &mut dyn FnMut(),
 ) -> Result<crate::display_session::StreamPreparation> {
     // First: a watched display still reads as live to what follows, and a kept
     // display's resume or a co-op player's window prepares no stream of its own.
@@ -807,19 +808,16 @@ pub(super) fn prepare_launch_display(
             });
         }
     };
-    // A co-op player streams its game window: no display is prepared.
+    // A co-op player streams its game window: no display is prepared. While it waits for that, a
+    // stream that ends gets the user's displays back at once, and the others have their turn.
     if launch.nucleus.is_some() {
+        let mut wake_watch = Some(wake_watch);
         // The request may have waited its turn behind another player's.
         let left = crate::nucleus::START_WAIT.saturating_sub(launch.timeline.elapsed());
-        return crate::nucleus::prepare(
-            h,
-            launch,
-            &stream,
-            &config,
-            left,
-            stopped,
-            Some(wake_watch),
-        );
+        return crate::nucleus::prepare(h, launch, &stream, &config, left, stopped, &mut || {
+            drop(wake_watch.take());
+            turn_over();
+        });
     }
     if launch.role == Role::Stream {
         // Reuse only this client's own retained display; another
@@ -1090,9 +1088,14 @@ pub(super) fn prepare_launch_app(
                         launch.warnings.set("display_layout", message);
                     } else {
                         let prepared = timed("display preparation", || {
-                            prepare_launch_display(h, args, launch, &Default::default(), &|| {
-                                h.launch_stopped()
-                            })
+                            prepare_launch_display(
+                                h,
+                                args,
+                                launch,
+                                &Default::default(),
+                                &|| h.launch_stopped(),
+                                &mut || {},
+                            )
                         })?;
                         *launch.preparation.lock().unwrap() = Some(Box::new(prepared));
                     }

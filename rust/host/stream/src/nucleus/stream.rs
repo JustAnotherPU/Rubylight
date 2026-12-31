@@ -237,10 +237,11 @@ impl Drop for Watch {
 /// size, once Nucleus Co-op shows it: within `start_wait` while it starts the
 /// games, within [`WINDOW_WAIT`] once the session runs, but never longer than
 /// `start_wait`: the client gives up then. `stopped` says that the launch was
-/// told to stop. `wake_watch` ends with the look at the displays: a stream that
-/// ends during the wait gets the user's displays back at once. No display is prepared, changed or kept. The capture follows a window Nucleus replaces; a window
-/// that is gone is said loudly and never shown as another window or a
-/// display.
+/// told to stop. `waiting` is called once the window is sized and the display
+/// looked up: from there on the launch only waits, and holds up nobody. No
+/// display is prepared, changed or kept. The capture follows a window Nucleus
+/// replaces; a window that is gone is said loudly and never shown as another
+/// window or a display.
 pub fn prepare(
     h: &Shared,
     launch: &Launch,
@@ -248,7 +249,7 @@ pub fn prepare(
     config: &Config,
     start_wait: Duration,
     stopped: &crate::display_session::Stop,
-    wake_watch: Option<butterpollo_win_display::display_arrangement::WakeWatchOff>,
+    waiting: &mut dyn FnMut(),
 ) -> Result<crate::display_session::StreamPreparation> {
     let seat = launch.nucleus.context("the launch has no co-op slot")?;
     let instance = h
@@ -294,7 +295,7 @@ pub fn prepare(
     #[cfg(any(test, feature = "test-support"))]
     let display = display.or_else(|| h.reconnect_fixture().map(|_| "DISPLAY1".to_owned()));
     let display = display.context("no display is on the desktop to capture the game window on")?;
-    drop(wake_watch);
+    waiting();
     let waits = Waits {
         start: start_wait,
         running: WINDOW_WAIT.min(start_wait),
@@ -712,7 +713,7 @@ mod tests {
         let stream = butterpollo_media_policy::rtsp::Negotiated::default();
         let began = Instant::now();
         let left = Duration::from_millis(200);
-        let error = prepare(h, &launch, &stream, &config, left, &|| false, None)
+        let error = prepare(h, &launch, &stream, &config, left, &|| false, &mut || {})
             .err()
             .expect("there is no window");
         assert!(began.elapsed() < Duration::from_secs(20));
