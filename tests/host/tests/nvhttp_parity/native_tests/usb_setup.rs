@@ -1,6 +1,6 @@
 //! `/usb/setup`: who may press Set up on this PC, when, and what each refusal says.
 use super::*;
-use butterpollo_stream::usb_forward::test_support::{FakeVhci, installed};
+use butterpollo_stream::usb_forward::test_support::{FakeVhci, broken_driver, installed};
 use rubylight_native_api::{
     capabilities::Capabilities,
     usb::{UsbHostState, UsbSetup},
@@ -84,8 +84,11 @@ async fn an_installation_goes_on_after_the_answer() {
     let reply = s.post(PATH).await;
     assert_eq!(reply.status, StatusCode::ACCEPTED, "{}", reply.text());
     assert_eq!(state(&s).await, UsbHostState::SettingUp);
-    ends.send(Err(anyhow::anyhow!("the package is damaged")))
-        .unwrap();
+    ends.send((
+        broken_driver(),
+        Err(anyhow::anyhow!("the package is damaged")),
+    ))
+    .unwrap();
     let mut last = read(&s).await;
     for _ in 0..500 {
         if last.state != UsbHostState::SettingUp {

@@ -1,5 +1,6 @@
 //! `GET /usb/tunnel`: the setting, the device's permission and the token decide who opens it.
 use super::*;
+use butterpollo_session::usbip_doctor::Driver;
 use butterpollo_stream::usb_forward::Vhci;
 use rubylight_protocol::usb::{UsbMessage, UsbReason, UsbState};
 use std::time::{Duration, Instant};
@@ -14,14 +15,14 @@ impl Vhci for Installed {
     fn installable(&self) -> bool {
         false
     }
-    fn install(&self, _: &butterpollo_stream::state::Shared) -> anyhow::Result<bool> {
+    fn install(&self, _: &butterpollo_stream::state::Shared) -> anyhow::Result<()> {
         anyhow::bail!("the router tests install nothing")
     }
     fn locked(&self) -> bool {
         false
     }
-    fn ready(&self) -> bool {
-        true
+    fn driver(&self) -> Driver {
+        Driver::Works
     }
     fn is_driver(
         &self,

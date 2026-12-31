@@ -75,3 +75,35 @@ async fn the_console_lists_forwarded_usb_devices_and_detaches_them() {
     .await;
     assert_eq!(listed["devices"], json!([]));
 }
+
+#[tokio::test]
+async fn restart_and_quit_wait_for_the_usb_driver() {
+    use butterpollo_stream::usb_forward::test_support::{FakeVhci, working_driver};
+    use std::sync::atomic::Ordering;
+    let f = Fixture::new();
+    let (pc, _) = FakeVhci::new(false);
+    let (ends, installs) = std::sync::mpsc::channel();
+    *pc.installs.lock().unwrap() = Some(installs);
+    f.host.usb.set_vhci(pc);
+    let started = request(&f, "POST", "/api/usb/setup", Value::Null).await;
+    assert_eq!(value(started, StatusCode::OK).await["state"], "setting_up");
+    for path in ["/api/restart", "/api/quit"] {
+        let refused = request(&f, "POST", path, Value::Null).await;
+        let said = value(refused, StatusCode::BAD_REQUEST).await;
+        assert_eq!(said["error"], butterpollo_stream::usb_setup::RUNNING);
+        assert!(!f.host.stop.load(Ordering::Acquire), "{path}");
+    }
+    ends.send((working_driver(), Ok(()))).unwrap();
+    for _ in 0..500 {
+        if !f.host.usb_setup.running() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    value(
+        request(&f, "POST", "/api/restart", Value::Null).await,
+        StatusCode::OK,
+    )
+    .await;
+    assert!(f.host.stop.load(Ordering::Acquire));
+}

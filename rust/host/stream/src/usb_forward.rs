@@ -12,10 +12,10 @@
 //! it, when either end of the relay closes, and with its stream.
 
 use anyhow::{Context, Result};
-use butterpollo_session::state::Client;
+use butterpollo_session::{state::Client, usbip_doctor::Driver};
 use rubylight_native_api::usb::TOKEN_TTL_SECS;
 use rubylight_protocol::{
-    usb::{TOKEN_BYTES, UsbMessage, UsbReason, UsbState},
+    usb::{TOKEN_BYTES, USB_WAITING_VERSION, UsbMessage, UsbReason, UsbState},
     usbip as wire,
 };
 use std::{
@@ -34,8 +34,8 @@ mod relay;
 mod screen;
 pub use relay::Attached;
 
-/// How long a driver install check holds: it reads the registry and the disk, and the control
-/// thread asks on every attach request.
+/// How long a look at the driver holds: it reads the registry, the services and the devices, and
+/// the control thread asks on every attach request.
 const READY_FOR: Duration = Duration::from_secs(10);
 /// How long the control loop waits to hear whether the PC is locked; it usually takes under a
 /// millisecond. After that the request waits as on a locked PC and the next pass looks again.
@@ -64,10 +64,11 @@ pub trait Vhci: Send + Sync {
     fn locked(&self) -> bool;
     /// Whether Rubylight ships a driver it can install here.
     fn installable(&self) -> bool;
-    /// Installs the driver Rubylight ships; whether the PC has to restart before it works.
-    fn install(&self, h: &crate::state::Shared) -> Result<bool>;
-    /// Whether the driver is installed.
-    fn ready(&self) -> bool;
+    /// Installs or repairs the driver Rubylight ships; an error unless it works then, if only once
+    /// the PC restarted.
+    fn install(&self, h: &crate::state::Shared) -> Result<()>;
+    /// What the doctor finds the driver good for.
+    fn driver(&self) -> Driver;
     /// Whether the connection from `peer` to the relay listening at `relay` is the driver's:
     /// any process on the PC can reach a loopback port.
     fn is_driver(&self, peer: SocketAddr, relay: SocketAddr) -> Result<bool>;
@@ -86,7 +87,7 @@ impl Vhci for Usbip {
     fn installable(&self) -> bool {
         cfg!(windows)
     }
-    fn install(&self, h: &crate::state::Shared) -> Result<bool> {
+    fn install(&self, h: &crate::state::Shared) -> Result<()> {
         crate::usb_doctor::install(h)
     }
     fn locked(&self) -> bool {
@@ -97,10 +98,8 @@ impl Vhci for Usbip {
             cfg!(not(target_os = "linux"))
         })
     }
-    fn ready(&self) -> bool {
-        // A Mac attaches Rubylight's own controllers through the helper app. A client's devices
-        // are not forwarded there yet: nothing has tried one.
-        cfg!(not(target_os = "macos")) && butterpollo_win_io::input::UsbipDriver::find().is_some()
+    fn driver(&self) -> Driver {
+        crate::usb_doctor::driver()
     }
     fn is_driver(&self, peer: SocketAddr, relay: SocketAddr) -> Result<bool> {
         butterpollo_win_io::input::UsbipDriver::connected(peer, relay)
@@ -141,8 +140,8 @@ fn usbip() -> Result<butterpollo_win_io::input::UsbipDriver> {
 /// The devices clients forward to this host.
 pub struct UsbForwarding {
     vhci: Mutex<Arc<dyn Vhci>>,
-    /// The last driver install check: when it ran and what it found.
-    checked: Mutex<Option<(Instant, bool)>>,
+    /// The last look at the driver: when it was and what it found.
+    checked: Mutex<Option<(Instant, Driver)>>,
     registry: Mutex<Registry>,
     screen: Arc<screen::Screen>,
     /// Whether a message may wait for some session's client, read without the
@@ -168,8 +167,8 @@ impl Default for UsbForwarding {
 }
 
 impl UsbForwarding {
-    /// Drop the cached USB/IP driver readiness check so a freshly repaired or installed
-    /// `usbip-win2` driver is seen immediately without restarting the host.
+    /// Forgets the last look at the driver, so that a freshly repaired or installed one counts at
+    /// once.
     pub fn invalidate_driver_cache(&self) {
         *self.checked.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
@@ -428,23 +427,28 @@ impl UsbForwarding {
         self.vhci().installable()
     }
 
-    /// Installs the driver; whether the PC has to restart before it works.
-    pub(crate) fn install(&self, h: &crate::state::Shared) -> Result<bool> {
+    /// Installs the driver, which works then, if only once the PC restarted.
+    pub(crate) fn install(&self, h: &crate::state::Shared) -> Result<()> {
         let installed = self.vhci().install(h);
         self.invalidate_driver_cache();
         installed
     }
 
-    /// Whether the USB/IP driver is installed, checked at most every [`READY_FOR`].
+    /// Whether the USB/IP driver takes devices.
     pub fn ready(&self) -> bool {
+        self.driver() == Driver::Works
+    }
+
+    /// What the USB/IP driver is good for, looked at every [`READY_FOR`] at most.
+    pub(crate) fn driver(&self) -> Driver {
         let mut checked = self.checked.lock().unwrap_or_else(PoisonError::into_inner);
         let now = Instant::now();
         match *checked {
-            Some((at, ready)) if now.duration_since(at) < READY_FOR => ready,
+            Some((at, driver)) if now.duration_since(at) < READY_FOR => driver,
             _ => {
-                let ready = self.vhci().ready();
-                *checked = Some((now, ready));
-                ready
+                let driver = self.vhci().driver();
+                *checked = Some((now, driver));
+                driver
             }
         }
     }
@@ -491,6 +495,9 @@ impl UsbForwarding {
                     return;
                 }
                 let refusal = refusal
+                    // An app from before the waiting would hold on to the device meanwhile, and a
+                    // keyboard it holds is dead for the stream: it hears at once that it is not taken.
+                    .or((locked && version < USB_WAITING_VERSION).then_some(UsbReason::Locked))
                     .or_else(|| {
                         let allowed = registry.attempt(&client.cert, Instant::now());
                         (!allowed).then_some(UsbReason::TooMany)
@@ -979,11 +986,11 @@ mod drain_tests {
             fn installable(&self) -> bool {
                 false
             }
-            fn install(&self, _: &crate::state::Shared) -> Result<bool> {
+            fn install(&self, _: &crate::state::Shared) -> Result<()> {
                 bail!("not part of this test")
             }
-            fn ready(&self) -> bool {
-                self.inner.ready()
+            fn driver(&self) -> Driver {
+                self.inner.driver()
             }
             fn is_driver(&self, peer: SocketAddr, relay: SocketAddr) -> Result<bool> {
                 self.inner.is_driver(peer, relay)

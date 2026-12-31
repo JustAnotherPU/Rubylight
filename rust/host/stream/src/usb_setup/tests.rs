@@ -2,9 +2,11 @@
 use super::*;
 use crate::{
     state::test_support::Fixture,
-    usb_forward::test_support::{FakeVhci, installed},
+    usb_forward::test_support::{
+        FakeVhci, Installation, broken_driver, installed, no_driver, working_driver,
+    },
 };
-use butterpollo_session::session::Role;
+use butterpollo_session::{session::Role, usbip_doctor::UsbipProbe};
 use std::sync::{Arc, atomic::Ordering, mpsc};
 
 fn turn_on(h: &Shared) -> anyhow::Result<()> {
@@ -22,13 +24,25 @@ fn is_on(h: &Shared) -> bool {
     h.config.read().unwrap().usb_forwarding()
 }
 
-/// A PC without the driver, and what ends its installation.
-fn without_driver(f: &Fixture) -> (Arc<FakeVhci>, mpsc::Sender<anyhow::Result<bool>>) {
-    let (pc, _) = FakeVhci::new(false);
+/// Lets `pc` run one installation; what ends it.
+fn one_installation(pc: &FakeVhci) -> mpsc::Sender<Installation> {
     let (ends, installs) = mpsc::channel();
     *pc.installs.lock().unwrap() = Some(installs);
+    ends
+}
+/// A PC without the driver, and what ends its installation.
+fn without_driver(f: &Fixture) -> (Arc<FakeVhci>, mpsc::Sender<Installation>) {
+    let (pc, _) = FakeVhci::new(false);
+    let ends = one_installation(&pc);
     f.host.usb.set_vhci(pc.clone());
     (pc, ends)
+}
+/// A driver that works once Windows restarted.
+fn until_restart() -> UsbipProbe {
+    UsbipProbe {
+        restart_pending: true,
+        ..working_driver()
+    }
 }
 fn settled(h: &Shared) -> UsbHostState {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -63,12 +77,12 @@ fn a_missing_driver_is_installed_once_and_then_turned_on() {
         // A second press joins the first.
         start(&f.host, false, |_| panic!("one installation at a time")).unwrap();
         assert!(!is_on(&f.host), "not before the driver is there");
-        ends.send(Ok(restart)).unwrap();
-        let expected = if restart {
-            UsbHostState::NeedsRestart
+        let (found, expected) = if restart {
+            (until_restart(), UsbHostState::NeedsRestart)
         } else {
-            UsbHostState::Ready
+            (working_driver(), UsbHostState::Ready)
         };
+        ends.send((found, Ok(()))).unwrap();
         assert_eq!(settled(&f.host), expected);
         assert!(is_on(&f.host));
         assert_eq!(f.host.usb_setup.error(), None);
@@ -77,23 +91,81 @@ fn a_missing_driver_is_installed_once_and_then_turned_on() {
 
 #[test]
 fn a_failed_installation_says_why_and_can_be_tried_again() {
+    // The installer gave up at once, or halfway: then its program is on the PC, the driver is not.
+    for left in [no_driver(), broken_driver()] {
+        let f = Fixture::new();
+        let (pc, ends) = without_driver(&f);
+        start(&f.host, false, turn_on).unwrap();
+        ends.send((left, Err(anyhow::anyhow!("the package is damaged"))))
+            .unwrap();
+        assert_eq!(settled(&f.host), UsbHostState::NeedsSetup);
+        assert!(!is_on(&f.host));
+        assert_eq!(
+            f.host.usb_setup.error().as_deref(),
+            Some("the package is damaged")
+        );
+        // The next press installs again instead of taking what is there for a driver.
+        let ends = one_installation(&pc);
+        start(&f.host, false, turn_on).unwrap();
+        assert_eq!(state(&f.host), UsbHostState::SettingUp);
+        assert_eq!(f.host.usb_setup.error(), None);
+        ends.send((working_driver(), Ok(()))).unwrap();
+        assert_eq!(settled(&f.host), UsbHostState::Ready);
+    }
+}
+
+#[test]
+fn an_installer_that_reports_success_beside_a_broken_driver_failed() {
     let f = Fixture::new();
-    let (pc, ends) = without_driver(&f);
-    start(&f.host, false, turn_on).unwrap();
-    ends.send(Err(anyhow::anyhow!("the package is damaged")))
-        .unwrap();
+    let (_pc, ends) = without_driver(&f);
+    start(&f.host, true, turn_on).unwrap();
+    ends.send((broken_driver(), Ok(()))).unwrap();
     assert_eq!(settled(&f.host), UsbHostState::NeedsSetup);
     assert!(!is_on(&f.host));
-    assert_eq!(
-        f.host.usb_setup.error().as_deref(),
-        Some("the package is damaged")
-    );
-    let (ends, installs) = mpsc::channel();
-    *pc.installs.lock().unwrap() = Some(installs);
-    start(&f.host, false, turn_on).unwrap();
-    assert_eq!(f.host.usb_setup.error(), None);
-    ends.send(Ok(false)).unwrap();
+    let why = f.host.usb_setup.error().unwrap();
+    assert!(why.contains("driver service is missing"), "{why}");
+}
+
+#[test]
+fn a_driver_that_broke_since_is_repaired_by_the_same_press() {
+    let f = Fixture::new();
+    let (pc, ends) = without_driver(&f);
+    *pc.found.lock().unwrap() = broken_driver();
+    set(&f.host, "enabled");
+    assert_eq!(state(&f.host), UsbHostState::NeedsSetup);
+    start(&f.host, true, turn_on).unwrap();
+    ends.send((working_driver(), Ok(()))).unwrap();
     assert_eq!(settled(&f.host), UsbHostState::Ready);
+}
+
+#[test]
+fn a_restart_of_windows_that_is_due_is_still_due_after_the_host_restarted() {
+    // Nothing was set up in this run of the host.
+    let f = Fixture::new();
+    let (pc, _) = FakeVhci::new(true);
+    *pc.found.lock().unwrap() = until_restart();
+    f.host.usb.set_vhci(pc);
+    assert_eq!(state(&f.host), UsbHostState::NeedsSetup);
+    start(&f.host, true, turn_on).unwrap();
+    assert_eq!(state(&f.host), UsbHostState::NeedsRestart);
+    assert!(!f.host.usb.ready(), "no device is taken before");
+}
+
+#[test]
+fn the_host_stays_while_the_driver_is_installed() {
+    let f = Fixture::new();
+    let (_pc, ends) = without_driver(&f);
+    assert!(!f.host.usb_setup.running());
+    start(&f.host, false, turn_on).unwrap();
+    assert!(f.host.usb_setup.running());
+    ends.send((working_driver(), Ok(()))).unwrap();
+    settled(&f.host);
+    assert!(!f.host.usb_setup.running());
+    // The repair page of the console installs it too.
+    let installing = f.host.usb_setup.installing();
+    assert!(f.host.usb_setup.running());
+    drop(installing);
+    assert!(!f.host.usb_setup.running());
 }
 
 #[test]

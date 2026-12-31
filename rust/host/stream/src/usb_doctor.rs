@@ -7,11 +7,17 @@ use crate::state::Shared;
 use anyhow::{Result, bail};
 #[cfg(windows)]
 use butterpollo_session::usbip_doctor::diagnose;
-use butterpollo_session::usbip_doctor::{Diagnosis, HealthStatus, RepairOutcome, Severity};
+use butterpollo_session::usbip_doctor::{Diagnosis, Driver, HealthStatus, RepairOutcome};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use butterpollo_win_io::usbip_doctor::diagnose;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+/// How long Windows may take to start the driver's device once it is installed.
+const DEVICE_STARTS_WITHIN: Duration = Duration::from_secs(15);
 
 fn install_dir(h: &Shared) -> PathBuf {
     std::env::current_exe()
@@ -39,6 +45,12 @@ pub fn status(h: &Shared) -> Diagnosis {
     diagnose(&probe)
 }
 
+/// What the driver is good for now. Cheaper than [`status`]: it says nothing of a repair.
+pub(crate) fn driver() -> Driver {
+    let probe = butterpollo_win_io::usbip_doctor::inspect(Path::new(""), true, 0, 0);
+    diagnose(&probe).driver()
+}
+
 /// As the host starts, before any stream: the installed service's host limits a driver Rubylight
 /// installed. The log says how that went and which devices the driver attaches by itself.
 #[cfg(windows)]
@@ -58,18 +70,27 @@ pub fn status_json(h: &Shared) -> Result<Value> {
 }
 
 /// Installs or repairs the driver for Set up (`usb_setup`), under the same rules as [`repair`].
-/// Whether the PC has to restart before it works.
-pub fn install(h: &Shared) -> Result<bool> {
-    let restart = repair(h)?["outcome"]["restart_required"] == true;
-    let after = status(h);
-    if after.status == HealthStatus::RestartRequired {
-        return Ok(true);
+/// Only what the doctor finds afterwards says whether that worked.
+pub(crate) fn install(h: &Shared) -> Result<()> {
+    repair(h)?;
+    let deadline = Instant::now() + DEVICE_STARTS_WITHIN;
+    loop {
+        let after = status(h);
+        match verdict(&after) {
+            Err(_) if after.status == HealthStatus::NeedsRepair && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            verdict => return verdict,
+        }
     }
-    if !restart && !h.usb.ready() {
-        let why = after.findings.iter().find(|f| f.severity != Severity::Ok);
-        bail!(why.map_or(after.summary.clone(), |finding| finding.detail.clone()));
+}
+
+/// Whether an installation that ended like this worked, if only once Windows restarted.
+pub(crate) fn verdict(after: &Diagnosis) -> Result<()> {
+    match after.driver() {
+        Driver::Works | Driver::NeedsRestart => Ok(()),
+        Driver::Missing => bail!(after.trouble()),
     }
-    Ok(restart)
 }
 
 /// Run the safe one-click USB/IP repair flow (`POST /api/usb/doctor/repair`).
@@ -80,6 +101,7 @@ pub fn repair(h: &Shared) -> Result<Value> {
     if !h.usb.list().is_empty() {
         bail!("Detach forwarded USB devices before repairing the USB/IP driver.");
     }
+    let _installing = h.usb_setup.installing();
     let dir = install_dir(h);
     let before = status(h);
     if let Some(reason) = before.repair_blocked_reason.as_deref() {

@@ -1056,17 +1056,17 @@ Feature `usb` is listed while USB devices are on at the host (`usb_forwarding`, 
 
 | `state` | Meaning |
 |---|---|
-| `ready` | Attach away |
+| `ready` | The driver runs and USB devices are on: attach away |
 | `needs_setup` | One `POST /usb/setup`, or **Set up** in the console, away |
 | `setting_up` | The driver is being installed |
-| `needs_restart` | Installed; works after Windows restarted once |
+| `needs_restart` | Installed; works after Windows restarted once. A restart of the host changes nothing about it |
 | `needs_administrator` | The PC's administrator installs the driver (Linux) |
 | `off` | The owner turned USB devices off; only the console turns them on again |
 | `not_allowed` | This device may not use them. Guests get this for every state but `ready` |
 
 Take an unknown `state` as if it were missing and go by the feature and the permission.
 
-**Setting it up.** `POST /usb/setup` starts one fixed thing: it installs the USB/IP driver the host ships, where that is missing, and turns `usb_forwarding` on. It takes no parameters. Both methods answer `{"state": "…", "error": null}`; `error` is why the last installation failed. The PC's USB hubs restart meanwhile, so a read may fail when its network adapter is on one: keep asking `GET /usb/setup` until the state is no longer `setting_up`. A second press while one runs, or on a PC that is ready, is no error. It is refused:
+**Setting it up.** `POST /usb/setup` starts one fixed thing: it installs the USB/IP driver the host ships, where that is missing, and turns `usb_forwarding` on. It takes no parameters. Both methods answer `{"state": "…", "error": null}`; `error` is why the last installation failed; the state is `needs_setup` again then, USB devices stay off, and another press tries again. The PC's USB hubs restart meanwhile, so a read may fail when its network adapter is on one: keep asking `GET /usb/setup` until the state is no longer `setting_up`. A second press while one runs, or on a PC that is ready, is no error. It is refused:
 
 | HTTP | `code` | When |
 |---|---|---|

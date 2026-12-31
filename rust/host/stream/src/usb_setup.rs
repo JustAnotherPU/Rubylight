@@ -3,10 +3,13 @@
 //! already, and turns `usb_forwarding` on.
 
 use crate::{power_action::idle_or_busy, state::Shared};
-use butterpollo_session::{power_action::Busy, state::Client};
+use butterpollo_session::{power_action::Busy, state::Client, usbip_doctor::Driver};
 pub use rubylight_native_api::usb::UsbHostState;
 use std::{
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -14,25 +17,47 @@ use std::{
 const STARTS: usize = 3;
 const STARTS_WITHIN: Duration = Duration::from_secs(600);
 
-/// What the running or the last installation came to; forgotten when the host restarts.
+/// Why the host does not stop, restart or update now.
+pub const RUNNING: &str = "USB setup is still running. Try again when it is done.";
+
+/// How the running or the last installation goes. What the driver is good for afterwards, the
+/// doctor says (`usb_doctor`), also once the host restarted.
 #[derive(Default)]
-pub struct UsbSetup(Mutex<Progress>);
+pub struct UsbSetup {
+    progress: Mutex<Progress>,
+    /// The driver is being installed or repaired, for Set up or from the console's repair page.
+    installing: AtomicBool,
+}
 #[derive(Default)]
 struct Progress {
     running: bool,
-    /// The driver works after Windows restarts.
-    restart: bool,
     error: Option<String>,
     /// When paired devices started it lately.
     starts: Vec<Instant>,
 }
 impl UsbSetup {
     fn progress(&self) -> MutexGuard<'_, Progress> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.progress.lock().unwrap_or_else(PoisonError::into_inner)
     }
     /// Why the last installation failed.
     pub fn error(&self) -> Option<String> {
         self.progress().error.clone()
+    }
+    /// Whether the host has to stay: an installation cut off halfway can leave the PC's own USB
+    /// devices dead.
+    pub fn running(&self) -> bool {
+        self.progress().running || self.installing.load(Ordering::Acquire)
+    }
+    /// While this lives, the driver's installer runs. One at a time: the caller holds the idle gate.
+    pub(crate) fn installing(&self) -> impl Drop + '_ {
+        struct Installing<'a>(&'a AtomicBool);
+        impl Drop for Installing<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::Release);
+            }
+        }
+        self.installing.store(true, Ordering::Release);
+        Installing(&self.installing)
     }
 }
 
@@ -60,16 +85,14 @@ pub fn state(h: &Shared) -> UsbHostState {
         let on = config.usb_forwarding();
         (on, !on && config.values.contains_key("usb_forwarding"))
     };
-    let (running, restart) = {
-        let progress = h.usb_setup.progress();
-        (progress.running, progress.restart)
-    };
-    match h.usb.ready() {
-        _ if running => UsbHostState::SettingUp,
+    if h.usb_setup.progress().running {
+        return UsbHostState::SettingUp;
+    }
+    match h.usb.driver() {
         _ if turned_off => UsbHostState::Off,
-        _ if on && restart => UsbHostState::NeedsRestart,
-        true if on => UsbHostState::Ready,
-        false if !h.usb.installable() => UsbHostState::NeedsAdministrator,
+        Driver::NeedsRestart if on => UsbHostState::NeedsRestart,
+        Driver::Works if on => UsbHostState::Ready,
+        Driver::Missing if !h.usb.installable() => UsbHostState::NeedsAdministrator,
         _ => UsbHostState::NeedsSetup,
     }
 }
@@ -100,7 +123,7 @@ pub fn start(
         UsbHostState::NeedsAdministrator => return Err(Refusal::Administrator),
         _ => {}
     }
-    let installed = h.usb.ready();
+    let installed = h.usb.driver() != Driver::Missing;
     if !installed && !h.usb.installable() {
         return Err(Refusal::Administrator);
     }
@@ -136,11 +159,7 @@ pub fn start(
         .spawn(move || {
             let running = Running(&host);
             tracing::info!("USB setup: installing the USB/IP driver");
-            let result = host.usb.install(&host).and_then(|restart| {
-                turn_on(&host)?;
-                Ok(restart)
-            });
-            running.finish(result);
+            running.finish(host.usb.install(&host).and_then(|()| turn_on(&host)));
         });
     if let Err(error) = spawned {
         h.usb_setup.progress().running = false;
@@ -152,14 +171,11 @@ pub fn start(
 /// An installation under way: it ends as failed unless it says how it went.
 struct Running<'a>(&'a Shared);
 impl Running<'_> {
-    fn finish(self, result: anyhow::Result<bool>) {
+    fn finish(self, result: anyhow::Result<()>) {
         let mut progress = self.0.usb_setup.progress();
         progress.running = false;
         match result {
-            Ok(restart) => {
-                tracing::info!(restart, "USB setup: done");
-                progress.restart = restart;
-            }
+            Ok(()) => tracing::info!("USB setup: done"),
             Err(error) => {
                 let error = format!("{error:#}");
                 tracing::error!(%error, "USB setup failed");
