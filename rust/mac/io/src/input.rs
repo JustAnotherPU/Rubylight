@@ -150,7 +150,13 @@ impl Injector {
         }
         let high_res_scroll = policy.high_resolution_scrolling;
         let sink = make_sink()?;
-        let backend = Backend::new(sink, high_res_scroll, double_click_interval, now);
+        let backend = Backend::new(
+            sink,
+            high_res_scroll,
+            double_click_interval,
+            now,
+            crate::audio_route::keeps_quiet,
+        );
         let mut injector = Self {
             input: State::new(
                 policy,

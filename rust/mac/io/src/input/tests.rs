@@ -1960,3 +1960,36 @@ fn transport_keys_release_on_disconnect() {
         );
     }
 }
+
+#[test]
+fn volume_keys_reach_the_mac_unless_a_stream_keeps_it_quiet() {
+    use butterpollo_session::input_dispatch::Record;
+    let press = |code, extended, down| Record::Key {
+        code,
+        extended,
+        down,
+    };
+    let media = |key, down| PostedEvent::Media { key, down };
+    for (vk, scan, key) in [(0xaf, 0x30, 0), (0xae, 0x2e, 1), (0xad, 0x20, 7)] {
+        for (code, extended) in [(Key::Virtual(vk), false), (Key::Scan(scan), true)] {
+            let held = [true, true, false].map(|down| press(code, extended, down));
+            let posted = |quiet| {
+                let sink = MockSink::new((0.0, 0.0));
+                let backend = super::backend::Backend::new(
+                    Box::new(sink.clone()),
+                    true,
+                    Duration::from_millis(500),
+                    Instant::now,
+                    quiet,
+                );
+                assert!(backend.inject(&held).1.is_ok());
+                sink.take_events()
+            };
+            // Held, the volume goes on, and mute switches once.
+            let mut heard = vec![media(key, true); if key == 7 { 1 } else { 2 }];
+            heard.push(media(key, false));
+            assert_eq!(posted(|| false), heard, "{code:?}");
+            assert_eq!(posted(|| true), [media(key, false)], "{code:?}");
+        }
+    }
+}

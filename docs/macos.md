@@ -142,7 +142,8 @@ a password manager are skipped. Unmarked passwords look like ordinary text.
 
 Windows keys act as Command, Alt as Option and Ctrl as Control. The Mac types with its own keyboard
 layout: select the input source that matches your device's keyboard. The host also passes relative mouse movement, horizontal
-and vertical scrolling, volume, play/pause and track changes. Two fingers on a trackpad scroll smoothly and run
+and vertical scrolling, play/pause and track changes. The volume keys set the Mac’s own speakers, so they do
+nothing while a stream keeps those quiet. Two fingers on a trackpad scroll smoothly and run
 on after a flick. macOS takes no pinch, rotate or three-finger gestures from another program. Touch and pen act as a pointer.
 Mac apps expecting native multitouch contacts or a tablet with pressure need a local device.
 

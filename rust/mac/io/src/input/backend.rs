@@ -19,6 +19,9 @@ const DOUBLE_CLICK_SLOP: f64 = 5.0;
 const CURSOR_LAG_WINDOW: Duration = Duration::from_millis(20);
 /// Continuous smooth-scroll pixels per full mouse wheel notch (120 units = 3 lines * 10 px).
 pub const PIXELS_PER_NOTCH: i32 = 30;
+const VOLUME_UP: u16 = 0;
+const VOLUME_DOWN: u16 = 1;
+const MUTE: u16 = 7;
 /// Discrete lines per full mouse wheel notch when `high_resolution_scrolling` is disabled.
 const LINES_PER_NOTCH: i32 = 3;
 
@@ -49,6 +52,9 @@ struct BackendState {
     modifiers: ModifierState,
     /// Non-modifier macOS keycodes currently held down, to mark repeated `KeyDown`s as autorepeat.
     held_keys: BTreeSet<u16>,
+    held_media: BTreeSet<u16>,
+    /// Whether a stream keeps the Mac's own sound off ([`crate::audio_route::keeps_quiet`]).
+    quiet: fn() -> bool,
     /// Held Moonlight mouse buttons (1..=5) with their click state and event number.
     held_buttons: BTreeMap<u8, HeldButton>,
     last_click_button: Option<u8>,
@@ -74,6 +80,7 @@ impl Backend {
         high_res_scroll: bool,
         double_click_interval: Duration,
         now: fn() -> Instant,
+        quiet: fn() -> bool,
     ) -> Self {
         let caps_lock = sink.initial_caps_lock();
         Self {
@@ -89,6 +96,8 @@ impl Backend {
                 last_move_at: None,
                 modifiers: ModifierState::with_caps_lock(caps_lock),
                 held_keys: BTreeSet::new(),
+                held_media: BTreeSet::new(),
+                quiet,
                 held_buttons: BTreeMap::new(),
                 last_click_button: None,
                 last_click_at: None,
@@ -362,14 +371,32 @@ impl BackendState {
     }
 
     fn deliver_key(&mut self, code: Key, extended: bool, down: bool) -> Result<()> {
-        let transport = match (code, extended) {
+        // The NX_KEYTYPE numbers of IOKit's ev_keymap.h.
+        let media = match (code, extended) {
+            (Key::Virtual(0xaf), _) | (Key::Scan(0x30), true) => Some(VOLUME_UP),
+            (Key::Virtual(0xae), _) | (Key::Scan(0x2e), true) => Some(VOLUME_DOWN),
+            (Key::Virtual(0xad), _) | (Key::Scan(0x20), true) => Some(MUTE),
             (Key::Virtual(0xb3), _) | (Key::Scan(0x22), true) => Some(16),
             (Key::Virtual(0xb0), _) | (Key::Scan(0x19), true) => Some(17),
             (Key::Virtual(0xb1), _) | (Key::Scan(0x10), true) => Some(18),
             _ => None,
         };
-        if let Some(key) = transport {
-            return self.sink.post(&PostedEvent::Media { key, down });
+        if let Some(key) = media {
+            let volume = matches!(key, VOLUME_UP | VOLUME_DOWN | MUTE);
+            if down && volume && (self.quiet)() {
+                return Ok(()); // It would turn the sound on that the stream keeps off here.
+            }
+            // Held, the volume goes on; the others switch once.
+            if down && !matches!(key, VOLUME_UP | VOLUME_DOWN) && self.held_media.contains(&key) {
+                return Ok(());
+            }
+            self.sink.post(&PostedEvent::Media { key, down })?;
+            if down {
+                self.held_media.insert(key);
+            } else {
+                self.held_media.remove(&key);
+            }
+            return Ok(());
         }
         let keycode = mac_keycode(code, extended).with_context(|| {
             format!("client key ({code:?}, extended={extended}) has no macOS mapping")
