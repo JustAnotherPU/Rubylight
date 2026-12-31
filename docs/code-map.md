@@ -161,7 +161,7 @@ This table has the areas whose files are named differently, and what their heade
 
 | Change | Start here |
 | --- | --- |
-| App, signing and login | [Package the app](../packaging/macos/README.md), `packaging/macos/{main,Menu,Permissions}.swift`, `rust/mac/io/src/{tray,permission}.rs`. Run `python3 -m unittest discover -s packaging/macos` and the Mac IO tests. |
+| App, signing and login | [Package the app](../packaging/macos/README.md), `packaging/macos/{main,Facts,Menu,Permissions,Restart}.swift`, `rust/mac/io/src/{tray,permission}.rs`. Run `python3 -m unittest discover -s packaging/macos` and the Mac IO tests. |
 | Update and rollback | `rust/host/stream/src/updater/macos.rs`, `packaging/macos/Update.swift`, `.github/workflows/macos-host.yml`. Run the stream crate’s `updater::platform` tests on Mac. |
 | Check, build, sign and verify a Mac host release | `packaging/macos/release.py`, on GitHub and on a local Mac. Run `python3 -m unittest discover -s packaging/macos`. |
 | Publish the Mac host cask | [Signing and publication](../packaging/macos/README.md), `rust/release/publish_homebrew.py` and `rust/release/packages.py`. Run `python3 -m unittest discover -s rust/release -p 'test_p*.py'`. |
