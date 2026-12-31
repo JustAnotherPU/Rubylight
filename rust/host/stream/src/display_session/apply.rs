@@ -496,7 +496,10 @@ impl Prepared {
         let alone = retained.is_none() && !joined_any && !keeps_physical;
         let follow = plan_follow(config.dd_rotation_option(), alone, virtual_mode, || {
             // A foldable's two screens have a path of their own.
-            !shares && screens.is_none() && free_size(launch, app.as_ref(), config, (width, height))
+            height > width
+                && !shares
+                && screens.is_none()
+                && free_size(launch, app.as_ref(), config, (width, height))
         });
         let turn = if physical && !keeps_physical {
             plan_physical_turn(

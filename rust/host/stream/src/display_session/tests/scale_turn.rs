@@ -428,33 +428,27 @@ fn a_virtual_display_changes_shape_when_its_stream_turns() -> Result<()> {
 }
 
 #[test]
-fn a_virtual_display_leaves_portrait_with_its_stream_and_stays_in_landscape() -> Result<()> {
+fn a_virtual_display_that_started_upright_follows_every_turn() -> Result<()> {
     let unread = || -> Result<(u16, (u32, u32))> { panic!("a virtual display is not read") };
-    let display = |size| FakeLease {
-        size,
+    let follow = Follow::VirtualFromUpright;
+    let mut lease = FakeLease {
+        size: Some((1600, 2560)),
         ..Default::default()
     };
-    // Connected upright, then turned to landscape: the display takes that shape.
-    let mut lease = display(Some((1600, 2560)));
-    assert_eq!(
-        follow_turn(&mut lease, Follow::VirtualToLandscape, (2560, 1600), unread)?,
-        Some((2560, 1600))
-    );
-    assert_eq!(lease.reshaped.get(), Some((2560, 1600)));
+    for to in [(2560, 1600), (1600, 2560), (2560, 1600), (1600, 2560)] {
+        assert_eq!(follow_turn(&mut lease, follow, to, unread)?, Some(to));
+        assert_eq!(lease.reshaped.take(), Some(to));
+        lease.size = Some(to);
+    }
     assert!(lease.calls.is_empty(), "a virtual display is never turned");
     for (size, to, why) in [
-        (Some((2560, 1600)), (1600, 2560), "turned upright"),
-        (Some((2560, 1600)), (2560, 1600), "back in landscape"),
         (Some((1600, 2560)), (1200, 1920), "smaller, still upright"),
+        (Some((2560, 1600)), (1920, 1200), "smaller, still wide"),
         (Some((1600, 2560)), (1600, 1600), "square"),
         (None, (2560, 1600), "shared by now, or at another size"),
     ] {
-        let mut lease = display(size);
-        assert_eq!(
-            follow_turn(&mut lease, Follow::VirtualToLandscape, to, unread)?,
-            None,
-            "{why}"
-        );
+        lease.size = size;
+        assert_eq!(follow_turn(&mut lease, follow, to, unread)?, None, "{why}");
         assert_eq!(lease.reshaped.get(), None, "{why}");
     }
     let mut lease = FakeLease {
@@ -462,21 +456,21 @@ fn a_virtual_display_leaves_portrait_with_its_stream_and_stays_in_landscape() ->
         refuse_shape: true,
         ..Default::default()
     };
-    assert!(follow_turn(&mut lease, Follow::VirtualToLandscape, (2560, 1600), unread).is_err());
+    assert!(follow_turn(&mut lease, follow, (2560, 1600), unread).is_err());
     Ok(())
 }
 
 #[test]
-fn only_a_virtual_display_of_the_devices_own_size_follows_without_the_option() {
+fn only_an_upright_display_of_the_devices_own_size_follows_without_the_option() {
     let plan = |option, virtual_mode, free: bool| {
         let config = rotation_config(option, "90");
         plan_follow(config.dd_rotation_option(), true, virtual_mode, || free)
     };
     assert_eq!(
         plan("disabled", true, true),
-        Some(Follow::VirtualToLandscape)
+        Some(Follow::VirtualFromUpright)
     );
-    // A fixed size, a shared display and a monitor stay as they are.
+    // A display that started wide, a fixed size, a shared display and a monitor stay as they are.
     assert_eq!(plan("disabled", true, false), None);
     assert_eq!(plan("disabled", false, true), None);
     for free in [true, false] {
