@@ -195,8 +195,8 @@ impl Session {
     fn expect_a_picture(&mut self) {
         self.startup = self.opened;
         self.reshapes = 0;
-        // Windows can stop presenting a static desktop. Ask it to compose a
-        // fresh picture even if the driver has no retained RGB image to seed.
-        crate::capture::window::redraw_all();
+        // Windows can stop presenting a static desktop, and the driver may have
+        // no retained RGB image to seed.
+        self.live.expect(self.opened);
     }
 }

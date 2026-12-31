@@ -92,6 +92,7 @@ pub struct Session {
     reshapes: u32,
     opened: Instant,
     startup: Instant,
+    live: LivePicture,
     next_check: Instant,
     counted: (Instant, Counters),
     copy_times: copy_times::Sampler,
@@ -254,6 +255,7 @@ impl Session {
             reshapes: 0,
             opened: now,
             startup,
+            live: LivePicture::default(),
             next_check: now,
             counted: (now, Counters::default()),
             copy_times,
@@ -413,6 +415,9 @@ impl Session {
             }
             return Ok(Some(image));
         }
+        if self.live.overdue(now) {
+            super::window::redraw_all();
+        }
 
         // Static desktop: re-publish the cached desktop when hardware cursor visibility,
         // position, shape, or active state changes (skipping hidden-to-hidden mouse-look).
@@ -476,12 +481,12 @@ impl Session {
             if direct.is_some() {
                 self.conversion = State::Active;
             }
-            if restored(meta) {
-                tracing::debug!(
-                    "the display's kept picture opens the stream; asking Windows for a new one"
-                );
-                super::window::redraw_all();
-            }
+        }
+        if !restored(meta) {
+            self.live = LivePicture::default();
+        } else if !self.started {
+            tracing::debug!("the display's kept picture opens the stream");
+            self.live.expect(Instant::now());
         }
         self.started = true;
         let frequency = qpc_frequency();
@@ -571,6 +576,26 @@ impl Session {
         image.drawn = drawn;
         image.copied_from = Some(self.monitor.registration);
         Ok(Some((self.finish(&meta, taken), image)))
+    }
+}
+
+/// The picture Windows has yet to make after a stream or a ring started. A running game brings one by
+/// itself. On a still desktop every window has to draw again for it, which costs a game its pace
+/// (issue #500), so that happens once, and only when none came for a while.
+#[derive(Default)]
+struct LivePicture(Option<Instant>);
+impl LivePicture {
+    /// Two pictures of a 60 fps game, as for Windows Graphics Capture (`bridge::worker`).
+    const WAIT: Duration = Duration::from_millis(33);
+
+    /// One that is awaited already stays due when it was.
+    fn expect(&mut self, now: Instant) {
+        self.0.get_or_insert(now + Self::WAIT);
+    }
+
+    /// True once, when it is time to have the windows draw.
+    fn overdue(&mut self, now: Instant) -> bool {
+        self.0.take_if(|due| now >= *due).is_some()
     }
 }
 

@@ -608,6 +608,23 @@ fn a_kept_picture_is_told_from_one_windows_just_made() {
 }
 
 #[test]
+fn windows_draw_again_once_and_only_on_a_still_desktop() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut live = LivePicture::default();
+    assert!(!live.overdue(at(1_000)), "nobody waits for one");
+    // A new ring, and the kept picture that fills it: one wait, not two.
+    live.expect(at(0));
+    live.expect(at(20));
+    assert!(
+        !live.overdue(at(32)),
+        "a running game would bring one by then"
+    );
+    assert!(live.overdue(at(33)));
+    assert!(!live.overdue(at(34)) && !live.overdue(at(5_000)), "once");
+}
+
+#[test]
 fn period_to_millihz_converts_stream_periods_and_clamps_bounds() {
     use butterpollo_media_policy::framegen::Rate;
 
