@@ -333,6 +333,11 @@ above ran without a kernel fault. A still 1080p60 desktop at 40 Mbps now takes 0
 in H.264 or HEVC instead of 40. Moving pictures kept their quality, at about
 32.0 dB PSNR either way.
 
+Since December 31, 2026, HEVC runs at a constant rate again and the host cuts
+the padding off. At a variable rate the encoder does not keep to its buffer of
+one picture: the first moving picture after a still scene took 12 times its
+share (#511). H.264 and AV1 stay at a variable rate.
+
 ## December 22, each game frame once, as it arrives
 
 Two things held back the frames of a game that runs at or below the
