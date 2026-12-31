@@ -2,6 +2,7 @@
 
 mod geometry;
 mod guard;
+pub mod headroom;
 mod modes;
 mod monitor;
 mod resize;
@@ -21,8 +22,7 @@ pub use guard::{
 pub use modes::find as find_monitor;
 pub use modes::{
     DisplayMode, dpi_scale, highest_refresh, largest_scale, mode, offered_scale, output_scale,
-    scale_percent,
-    sdr_white_nits, set_mode, timing_matches, timing_matches_exact, virtual_scale,
+    scale_percent, sdr_white_nits, set_mode, timing_matches, timing_matches_exact, virtual_scale,
 };
 pub use monitor::Monitor;
 pub use resize::{ScaleRule, SizeChange};

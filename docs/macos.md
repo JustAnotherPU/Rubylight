@@ -98,8 +98,8 @@ use **Go → Go to Folder** in Finder to open `~/Library/Application Support` an
 
 For HDR10, use an HDR-capable physical display on an Apple silicon Mac with macOS 15 or
 later. Choose that display on the host and enable HDR on your device. The Mac captures
-HDR for that stream and leaves the desktop settings alone. A virtual display has no HDR
-on a Mac: a device that asks for HDR gets 10-bit SDR over HEVC and a notice. H.264 has no
+HDR for that stream and leaves the desktop settings alone. A virtual display and a monitor without HDR
+can't send it: a device that asks for HDR gets 10-bit SDR over HEVC and a notice. H.264 has no
 HDR, so it always carries 8-bit SDR.
 
 For sharp coloured text, choose HEVC with native 4:4:4 if both devices support it.

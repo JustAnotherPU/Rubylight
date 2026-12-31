@@ -336,7 +336,7 @@ impl Capture {
             config.get("adapter_pnp_id", ""),
         )?;
         // Where HDR can't be captured the pictures say SDR, and the stream falls back with a notice.
-        let hdr = hdr && !gpu.virtual_display && hdr_capture_available();
+        let hdr = hdr && gpu.shows_hdr() && hdr_capture_available();
         gpu.hdr = hdr;
         let mode = device::Mode::current(&gpu)?;
         let cursor = config.boolean("wgc_cursor_capture", true);

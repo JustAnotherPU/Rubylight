@@ -48,12 +48,14 @@ final class Supervisor: NSObject, NSApplicationDelegate {
     var crashes = CrashHistory()
     var stopping = false
     let menu = Menu()
+    let facts = Facts()
     var buffer = Data()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         menu.send = { [weak self] action in
             try? self?.channel?.write(contentsOf: Data((action + "\n").utf8))
         }
+        facts.send = menu.send
         start()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -112,6 +114,7 @@ final class Supervisor: NSObject, NSApplicationDelegate {
             return
         }
         try? input.close()
+        facts.tell(all: true)
     }
     func finished(_ process: Process) {
         channel?.readabilityHandler = nil
