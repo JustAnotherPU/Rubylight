@@ -20,6 +20,13 @@ pub(crate) fn test_temp_dir() -> std::path::PathBuf {
     dir
 }
 
+/// Windows Firewall asks about each new test program that listens beyond this PC, over the dimmed
+/// screen. At a person's PC such a test stays away; on CI nobody is asked.
+#[cfg(test)]
+pub(crate) fn may_listen_everywhere() -> bool {
+    !cfg!(windows) || std::env::var_os("CI").is_some()
+}
+
 /// Scratch storage for tests that do not need a full host.
 #[cfg(test)]
 pub(crate) struct TestFolder(pub(crate) std::path::PathBuf);
