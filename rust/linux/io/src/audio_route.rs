@@ -556,7 +556,12 @@ pub fn warm_steam_speakers(_config: &Config, _directory: &Path) {
     }
 }
 
-/// Retries restores that failed, whenever PipeWire's devices change.
+/// How soon a restore that failed is tried again while nothing says that PipeWire is back: a
+/// connection that ended with the server hears of no device. Doubles up to the longest.
+const RETRY: Duration = Duration::from_secs(1);
+const RETRY_LONGEST: Duration = Duration::from_secs(8);
+
+/// Retries restores that failed, whenever PipeWire's devices change and until PipeWire is back.
 pub struct PendingRestoreWatch {
     stop: std::sync::mpsc::Sender<bool>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -571,19 +576,36 @@ impl PendingRestoreWatch {
                 let _watch = pw::watch(Arc::new(move || {
                     let _ = changed.send(false);
                 }));
-                while let Ok(false) = wake.recv() {
+                // One an earlier host left may be waiting for PipeWire already.
+                let left = [JOURNAL, microphone::JOURNAL];
+                let mut retry = left
+                    .iter()
+                    .any(|file| directory.join(file).exists())
+                    .then_some(RETRY);
+                loop {
+                    use std::sync::mpsc::RecvTimeoutError::Timeout;
+                    let woken = match retry {
+                        Some(wait) => wake.recv_timeout(wait),
+                        None => wake.recv().map_err(Into::into),
+                    };
+                    if !matches!(woken, Ok(false) | Err(Timeout)) {
+                        return;
+                    }
                     // A burst of changes is one look.
                     while let Ok(stopping) = wake.recv_timeout(Duration::from_millis(200)) {
                         if stopping {
                             return;
                         }
                     }
+                    let mut failed = false;
                     if directory.join(JOURNAL).exists() {
-                        let _ = recover(&directory);
+                        failed |= recover(&directory).is_err();
                     }
                     if !microphone::in_use() && directory.join(microphone::JOURNAL).exists() {
-                        let _ = recover_microphone(&directory);
+                        failed |= recover_microphone(&directory).is_err();
                     }
+                    retry =
+                        failed.then(|| retry.map_or(RETRY, |wait| (wait * 2).min(RETRY_LONGEST)));
                 }
             })
             .ok();

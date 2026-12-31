@@ -232,13 +232,33 @@ fn the_choice_survives_the_session_manager(directory: &Path, server: &mut pipewi
     let _listening = Route::acquire(&listens, directory, false, 2).unwrap();
     assert_eq!(saved(), [true, true]);
 
-    let _watch = PendingRestoreWatch::start(directory.into());
+    let watch = PendingRestoreWatch::start(directory.into());
     server.start("wireplumber");
     wait_for("the restored devices", || {
         (saved() == [false, false]).then_some(())
     });
     assert!(chosen(DESK));
     wait_for("the user's default", || is_default(DESK));
+
+    // PipeWire itself goes at the end of a stream, and takes its time to come back.
+    drop(_listening);
+    let route = Route::acquire(&config, directory, false, 2).unwrap();
+    wait_for("the stream's default", || is_default(&route.sink));
+    server.stop("wireplumber");
+    server.stop("pipewire");
+    drop(route);
+    assert!(saved()[0]);
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert!(saved()[0]);
+    server.start("pipewire");
+    std::thread::sleep(Duration::from_millis(500));
+    server.start("wireplumber");
+    // Nothing here asks PipeWire for anything: the host is idle.
+    wait_for("the devices restored without a stream", || {
+        (!saved()[0]).then_some(())
+    });
+    assert!(chosen(DESK));
+    drop(watch);
 }
 
 fn shared_desktop_sound(directory: &Path) {
