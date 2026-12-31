@@ -222,4 +222,7 @@ fn a_late_device_goes_back_when_its_stream_ends_at_that_moment() {
         forwarding.list().is_empty(),
         "nobody is left to give it back"
     );
+    // The next stream finds nothing of it to look for.
+    assert!(forwarding.take("next", now).is_empty());
+    assert!(!forwarding.queued(), "nobody is left to hear about it");
 }
