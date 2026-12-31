@@ -38,19 +38,30 @@ pub(super) fn hevc_start(bytes: &[u8], stream: &Negotiated) {
             _ => {}
         }
     }
+    let first_packet = first_packet_bytes(stream);
     tracing::info!(
         vps,
         pps,
         ?slice,
+        slice_packet = slice_packet(slice_offset, first_packet),
         ?slice_offset,
         ?first_segment,
         nal_type_offsets = ?&prefix[..count],
         payload_bytes = bytes.len(),
-        first_packet_bytes = first_packet_bytes(stream),
+        first_packet_bytes = first_packet,
         gf16 = stream.fec_gf16,
         ?sps,
         "Intel Quick Sync first HEVC picture"
     );
+}
+
+/// Which packet the first slice begins in. Moonlight only looks for it in the first one.
+fn slice_packet(slice_offset: Option<usize>, first_packet: usize) -> &'static str {
+    match slice_offset {
+        Some(offset) if offset < first_packet => "first",
+        Some(_) => "later",
+        None => "none",
+    }
 }
 
 /// Access-unit bytes that fit before the first packet boundary, excluding the frame header.
@@ -225,6 +236,19 @@ mod tests {
         assert_eq!(first_packet_bytes(&coded), 1360);
         coded.fec_gf16 = true;
         assert_eq!(first_packet_bytes(&coded), 1352);
+    }
+
+    #[test]
+    fn hevc_start_names_the_packet_the_slice_begins_in() {
+        for (offset, packet) in [
+            (Some(85), "first"),
+            (Some(1359), "first"),
+            (Some(1360), "later"),
+            (Some(1480), "later"),
+            (None, "none"),
+        ] {
+            assert_eq!(slice_packet(offset, 1360), packet, "{offset:?}");
+        }
     }
 
     fn written(real: usize, all: usize) -> Vec<u8> {
