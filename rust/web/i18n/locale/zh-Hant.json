@@ -129,7 +129,7 @@
 "A background stream runs it without administrator rights.": "背景串流會在沒有系統管理員權限的情況下執行它。",
 "A browser with the current Work invitation is asking to take control of your private applications. Allow only if you just requested this.": "持有目前工作邀請的瀏覽器要求控制你的私人應用程式。只有在你剛提出此要求時才允許。",
 "A call into AMD's video encoder took more than two seconds. The encoder hung inside the AMD driver, and Windows may reset the GPU after it.": "對 AMD 視訊編碼器的呼叫耗時超過兩秒。編碼器在 AMD 驅動程式內停止回應，Windows 之後可能會重設 GPU。",
-"A change counts from the next game start. If Rubylight’s own Gamescope can’t start, the system’s takes over.": "變更從下次啟動遊戲起生效。如果 Rubylight 自帶的 Gamescope 無法啟動，則改用系統的版本。",
+"A change counts from the next game start. If Rubylight’s own Gamescope can’t start, the system’s takes over. The system’s shows no mouse pointer in the stream.": "變更從下次啟動遊戲起生效。如果 Rubylight 自帶的 Gamescope 無法啟動，則改用系統的版本。系統的 Gamescope 不會在串流中顯示滑鼠游標。",
 "A changed setting has a cost or a risk": "有一項變更過的設定有代價或風險",
 "A child session is already in use. Rubylight will leave it running.": "已有子工作階段正在使用中。Rubylight 會讓它繼續執行。",
 "A client can still request local PC audio even when this is off. Background streams never play audio on the PC.": "即使此設定關閉，用戶端仍可要求在電腦上播放音訊。背景串流絕不會在電腦上播放音訊。",

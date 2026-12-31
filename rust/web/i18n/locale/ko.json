@@ -129,7 +129,7 @@
 "A background stream runs it without administrator rights.": "백그라운드 스트림은 이 앱을 관리자 권한 없이 실행합니다.",
 "A browser with the current Work invitation is asking to take control of your private applications. Allow only if you just requested this.": "현재 업무 초대가 있는 브라우저가 비공개 앱을 제어하려고 합니다. 방금 직접 요청한 경우에만 허용하세요.",
 "A call into AMD's video encoder took more than two seconds. The encoder hung inside the AMD driver, and Windows may reset the GPU after it.": "AMD 비디오 인코더 호출에 2초 넘게 걸렸습니다. 인코더가 AMD 드라이버 안에서 멈췄으며, 이후 Windows가 GPU를 재설정할 수 있습니다.",
-"A change counts from the next game start. If Rubylight’s own Gamescope can’t start, the system’s takes over.": "변경 사항은 다음에 게임을 시작할 때부터 적용됩니다. Rubylight 전용 Gamescope를 시작할 수 없으면 시스템의 Gamescope를 대신 사용합니다.",
+"A change counts from the next game start. If Rubylight’s own Gamescope can’t start, the system’s takes over. The system’s shows no mouse pointer in the stream.": "변경 사항은 다음에 게임을 시작할 때부터 적용됩니다. Rubylight 전용 Gamescope를 시작할 수 없으면 시스템의 Gamescope를 대신 사용합니다. 시스템의 Gamescope는 스트림에 마우스 포인터를 표시하지 않습니다.",
 "A changed setting has a cost or a risk": "변경한 설정에 단점이나 위험이 있습니다",
 "A child session is already in use. Rubylight will leave it running.": "하위 세션이 이미 사용 중입니다. Rubylight는 이 세션을 계속 실행 상태로 둡니다.",
 "A client can still request local PC audio even when this is off. Background streams never play audio on the PC.": "이 설정이 꺼져 있어도 클라이언트가 PC 오디오 재생을 요청할 수 있습니다. 백그라운드 스트림은 PC에서 오디오를 재생하지 않습니다.",

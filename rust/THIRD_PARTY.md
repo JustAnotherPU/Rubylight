@@ -710,6 +710,7 @@ On 2026-12-27 [RamazanKara's Rubylight](https://github.com/RamazanKara/Rubylight
 (formerly Butterpollo, GPL-3.0-only) adapted [Punktfunk](https://github.com/punktfunk/punktfunk)
 b8dac8a8, packaging/gamescope/patches. The [numbered patches](../packaging/gamescope/README.md)
 credit Enrico Bühler (unom), luxus (0009) and Maxime Imperatori (0068).
+On 2026-12-31 the patches in `window/` (0002, Enrico Bühler, and 0064, unom) followed from c3b4addc.
 The single-stream adaptations use the [MIT licence](../third-party/licenses/punktfunk-LICENSE-MIT.txt),
 Copyright (c) 2026 unom - Enrico Bühler.
 

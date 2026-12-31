@@ -1657,7 +1657,8 @@ under MIT. The matching numbers in packaging/gamescope/patches/ credit Enrico
 Bühler (unom, 0001, 0003, 0011, 0012, 0014, 0016, 0018, 0019, 0041, 0059,
 0061), and in its session/ directory Enrico Bühler (0007, 0021), luxus (0009)
 and Maxime Imperatori (0068). Changes adapt pacing, HDR and reconnect to one
-packed-RGB stream. The separate package builds ValveSoftware/gamescope 3.17.3
+packed-RGB stream. On 2026-12-31 its window/ directory added 0002 (Enrico Bühler)
+and 0064 (unom) from c3b4addc, adapted so that the pointer never delays a game's picture. The separate package builds ValveSoftware/gamescope 3.17.3
 (Valve Corporation and NVIDIA Corporation, BSD-2-Clause). It ships Gamescope's
 licence and Punktfunk's MIT notice. See rust/THIRD_PARTY.md.
 

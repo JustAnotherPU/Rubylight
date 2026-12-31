@@ -129,7 +129,7 @@
 "A background stream runs it without administrator rights.": "バックグラウンドのストリームでは、管理者権限なしで実行されます。",
 "A browser with the current Work invitation is asking to take control of your private applications. Allow only if you just requested this.": "現在の仕事の招待を持つブラウザーが、プライベートなアプリの操作権を求めています。自分が今要求した場合だけ許可してください。",
 "A call into AMD's video encoder took more than two seconds. The encoder hung inside the AMD driver, and Windows may reset the GPU after it.": "AMD のビデオエンコーダーの呼び出しに 2 秒以上かかりました。エンコーダーが AMD ドライバー内で応答しなくなり、その後 Windows が GPU をリセットすることがあります。",
-"A change counts from the next game start. If Rubylight’s own Gamescope can’t start, the system’s takes over.": "変更は次にゲームを起動したときから有効です。Rubylight 専用の Gamescope を起動できない場合は、システムのものに切り替わります。",
+"A change counts from the next game start. If Rubylight’s own Gamescope can’t start, the system’s takes over. The system’s shows no mouse pointer in the stream.": "変更は次にゲームを起動したときから有効です。Rubylight 専用の Gamescope を起動できない場合は、システムのものに切り替わります。システムの Gamescope では、ストリームにマウスポインターが表示されません。",
 "A changed setting has a cost or a risk": "変更した設定に、注意が必要なものがあります",
 "A child session is already in use. Rubylight will leave it running.": "子セッションはすでに使用中です。Rubylight はそのまま実行を続けます。",
 "A client can still request local PC audio even when this is off. Background streams never play audio on the PC.": "オフでも、クライアントが PC 側の音声再生を要求することはできます。バックグラウンドのストリームは PC で音声を再生しません。",

@@ -4367,7 +4367,7 @@ category = "library"
 group = "App behavior"
 label = "Gamescope to use"
 description = "Automatic uses Rubylight’s own Gamescope when it is installed, for HDR and even frame timing. Choose the system’s if a game has trouble with it."
-details = "A change counts from the next game start. If Rubylight’s own Gamescope can’t start, the system’s takes over."
+details = "A change counts from the next game start. If Rubylight’s own Gamescope can’t start, the system’s takes over. The system’s shows no mouse pointer in the stream."
 validate = { kind = "select" }
 control = { kind = "select", options = [{ value = "auto", label = "Automatic" }, { value = "system", label = "The system’s Gamescope" }] }
 
