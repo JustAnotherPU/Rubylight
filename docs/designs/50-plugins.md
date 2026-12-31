@@ -39,6 +39,21 @@ A choice the player made in the View menu beats the plugin. High contrast switch
 - The added faces cover English, German, Spanish, French, Italian and Portuguese. Every other language keeps the system face for the whole screen, as today.
 - Quit game stays on the game page in every stage.
 
+## One layout rule for every screen
+
+31 December 2026. The first version asked for the kind of device: `phone`, `tablet`, `desktop` or `tv`. An opened foldable was a large phone to it, a half open one a broken tablet. Now `place()` in `nightjar-policy` gives every part its place from the room the page really has: width, height, size of the letters and whether the stage has a half of a folded screen to itself. Android and the shared interface both ask it. The rules an author can count on are in [client/plugins/README.md](../../client/plugins/README.md#what-nightjar-does-for-every-screen).
+
+| Room | Stage | Games |
+| --- | --- | --- |
+| Under 560 wide | Picture beside the words, Play over the whole width. Large art stands over the words. A `line` stands right above the destinations | Under it, 2 to 4 columns |
+| Wider | Picture and words next to each other | Under it, a cover keeps its size |
+| Under 440 high | Smaller picture and title, so that a row still shows | One whole row |
+| Half open like a book | On the left page, in its middle | On the right page |
+| Half open on a table | Upper half | Lower half, near the hands |
+| TV | Fixed sizes for ten feet | Fixed sizes |
+
+The device fields in `plugin.json` stay for what is a matter of taste, like Showcase's hidden bar on a TV.
+
 ## The file
 
 ```json
