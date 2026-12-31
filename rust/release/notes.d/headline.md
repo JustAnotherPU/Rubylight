@@ -3,7 +3,7 @@
 - **Playing in minutes.** Install with one click, add your first device in two steps, and let it through Windows Firewall with one button.
 - **No more stutter from 120 to 60 Hz.** Fullscreen games on Windows now keep the virtual display at its full refresh rate.
 - **KDE Plasma at full speed.** In our measurements, a 60 fps game now streams with 60 pictures a second while the mouse moves, instead of about 30.
-- **USB from your sofa.** Press **Set up** once, and drives, wheels, webcams and drawing tablets at your device work on the PC.
+- **USB from your sofa.** Press **Set up** once, and the PC is ready for drives, wheels and drawing tablets plugged in at your device.
 - **No monitor, no dummy plug.** Debian and Ubuntu get virtual displays as an ordinary package, and NixOS gets Rubylight.
 - **Tailscale without a detour.** Streams now start over the Tailscale built into Rubylight, from the ordinary app on your phone.
 - **Your game comes back to you.** After a lost connection it returns to your stream every time, at the size it had.

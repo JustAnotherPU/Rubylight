@@ -15,6 +15,13 @@ On Windows, the button installs the usbip-win2 driver that comes with Rubylight 
 
 On Linux, the PC's administrator installs the system's USB/IP support first; **Show how** opens the steps under **Troubleshoot**.
 
+The device you play on may need a step of its own for each USB device; [What can be forwarded](#what-can-be-forwarded) has the details:
+
+- **Android** asks whether Nightjar may use the device.
+- **Windows** needs usbipd-win, or the WinUSB driver for that device.
+- **Linux** needs access to the device, or your distribution's `usbip` tools and an administrator password.
+- **Mac** asks for an administrator password once for a device that one of its own drivers uses, such as a joystick or a disk.
+
 To turn USB devices off for everybody, use the switch in the same place, or **USB devices** (`usb_forwarding`) under **Settings → Sound & controls → USB devices**. Once turned off, only the console turns them on again.
 
 ## Who may use it
