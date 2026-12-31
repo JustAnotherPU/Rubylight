@@ -156,12 +156,12 @@ Android needs no scan-line check: SurfaceFlinger never flips mid-scan.
 | --- | --- | --- | --- | --- |
 | Stereo, 5.1, 7.1 and loss concealment | Yes | Yes | Yes | |
 | 7.1.4 (12 channels) | Yes | Yes | No | Offered when the output has 12 channels and the PC reports 7.1.4. Windows plays it through WASAPI; SDL, used on Linux, opens at most 8 channels. |
-| Audio passthrough | Yes | Partial | Partial | Android offers Automatic, Dolby Digital only or Dolby Digital Plus only. Automatic also supports PCM. Desktop supports PCM. |
+| Audio passthrough | Yes | Partial | Partial | Android offers Automatic, Dolby Digital only, Dolby Digital Plus only, or Dolby Digital for optical and older ARC receivers where the output takes it. Automatic also supports PCM. Desktop supports PCM. |
 | Couch Party Audio (`0x554C`) | Yes | Yes | Yes | Game/voice balance, voice ducking (Off, Subtle -6 dB, Clear -12 dB), per-guest volume/mute/stereo pan, and PC speaker mirroring for the session owner in the Control Center's **Audio** section (Rubylight 7.0+). |
 | Per-game "Play audio on the PC too" | Yes | Yes | Yes | Per-PC, per-profile and per-game audio routing override without changing the global setting. |
 | Microphone | Yes | Yes | Yes | |
 | Echo cancellation | Yes | Yes | Yes | **Automatic**, **On** or **Off**. Automatic turns it off with headphones. Windows uses its Voice Capture DSP, but a chosen microphone device bypasses it (with a notice); Linux needs the PipeWire or PulseAudio echo-cancel module; macOS records the default microphone without echo cancellation (with a notice). |
-| Pause sound and microphone during a call | Yes | N/A | N/A | A phone call always pauses both. **During calls** keeps them on for calls in other apps, and **Keep playing** does so for one call. Desktop systems have no call state. |
+| Pause sound and microphone during a call | Yes | N/A | N/A | A phone call always pauses both. **During calls** keeps them on for calls in other apps, and **Keep playing** does so for one call. The game also gets quieter while the assistant or a navigation app speaks. Desktop systems have no call state. |
 | Microphone gain | Yes | Yes | Yes | |
 | Noise suppression, automatic gain, microphone button | Yes | No | No | |
 | Spatial sound | Yes | Yes | Yes | Off by default. Rendered by Android's spatial audio (12L or newer), Windows' spatial sound (up to 7.1.4) or Apple's spatial mixer (7.1, headphones); otherwise by the PC's headphone surround, always on Linux. Head tracking on Android only. |
