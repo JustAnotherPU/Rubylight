@@ -7,7 +7,7 @@ use crate::state::Shared;
 use anyhow::{Result, bail};
 #[cfg(windows)]
 use butterpollo_session::usbip_doctor::diagnose;
-use butterpollo_session::usbip_doctor::{Diagnosis, RepairOutcome};
+use butterpollo_session::usbip_doctor::{Diagnosis, HealthStatus, RepairOutcome, Severity};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use butterpollo_win_io::usbip_doctor::diagnose;
 use serde_json::{Value, json};
@@ -55,6 +55,21 @@ pub fn status_json(h: &Shared) -> Result<Value> {
         "status": true,
         "diagnosis": diag,
     }))
+}
+
+/// Installs or repairs the driver for Set up (`usb_setup`), under the same rules as [`repair`].
+/// Whether the PC has to restart before it works.
+pub fn install(h: &Shared) -> Result<bool> {
+    let restart = repair(h)?["outcome"]["restart_required"] == true;
+    let after = status(h);
+    if after.status == HealthStatus::RestartRequired {
+        return Ok(true);
+    }
+    if !restart && !h.usb.ready() {
+        let why = after.findings.iter().find(|f| f.severity != Severity::Ok);
+        bail!(why.map_or(after.summary.clone(), |finding| finding.detail.clone()));
+    }
+    Ok(restart)
 }
 
 /// Run the safe one-click USB/IP repair flow (`POST /api/usb/doctor/repair`).

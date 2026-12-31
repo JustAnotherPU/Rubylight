@@ -12,8 +12,8 @@ async fn the_console_lists_forwarded_usb_devices_and_detaches_them() {
     f.host.usb.on_message(
         "usb-session",
         &client,
-        true,
-        4,
+        2,
+        butterpollo_stream::usb_forward::test_support::rules(4),
         UsbMessage::AttachRequest {
             request_id: 3,
             vid: 0x045e,

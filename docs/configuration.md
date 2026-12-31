@@ -126,11 +126,12 @@ Each default below is what a fresh install uses, checked against the host code. 
 | Internet encryption — `wan_encryption_mode` | `1` (Optional (when supported)) | Streams leaving your network are encrypted whenever the device can; a device that cannot encrypt still streams, with a warning in the console. A system Tailscale VPN counts as local. [In-app private networks](internet-play.md#private-networks) use the internet setting inside an encrypted tunnel. |
 | Web console access — `origin_web_ui_allowed` | `lan` | The console and its API answer only on your local network. |
 | **Permissions and sharing** | | |
-| USB forwarding — `usb_forwarding` | `false` | A USB device on the PC is a real device; you choose to allow it, and each device needs its own permission. See [Clipboard, files and USB](#clipboard-files-and-usb). |
+| USB devices — `usb_forwarding` | `false` | A USB device on the PC is a real device, so nothing happens until you press **Set up** once. After that, your own devices with **Keyboard** and **Mouse** may use it. See [Clipboard, files and USB](#clipboard-files-and-usb). |
 | File transfer — `file_transfer` | `false` | Off until you turn it on; each device also needs its own permission. |
 | Shared folders — `shared_folders` | none | Nothing is shared until you add a folder and give it to a device. |
 | Clipboard images — `clipboard_image` | `true` | Devices you allow to use the clipboard get images as well as text. |
-| Host control, Sleep PC, USB devices, files and clipboard, per device | off | Granted per device under **Devices**; pairing never grants them. |
+| Host control, Sleep PC, files and clipboard, per device | off | Granted per device under **Devices**; pairing never grants them. |
+| USB devices, per device | follows **Keyboard** and **Mouse** | A device of yours that types and clicks on this PC already controls it. Your yes or no for a device wins; guests, invited devices and browsers need your yes. |
 | Approve new devices, per device | first paired device only, if it uses a certificate and has more than **Watch only** | Allows this device to approve pairing requests. If a browser paired first, grant this permission separately under **Devices**. Existing devices keep their permissions. |
 | Can join co-op games, per device — `coop_join` | follows **Launch apps** | Joining a co-op game launches it, so a device that may launch apps may join until you take it away. |
 | WebRTC server — `webrtc_server` | `false` | Only TVs and browsers that speak the Moonlight WebRTC protocol need it. |
@@ -1276,11 +1277,11 @@ On a host that streams with an NVIDIA graphics card, the same panel and the same
 
 ## Clipboard, files and USB
 
-Each of these needs a permission you give a device on **Devices**; pairing never grants them, and **Everything** leaves the file, folder and USB ones as they are.
+The clipboard, files and folders need a permission you give a device on **Devices**; pairing never grants them, and **Everything** leaves the file and folder ones as they are. USB devices need **Set up** once on this PC. After that, your own paired devices with **Keyboard** and **Mouse** may use them, unless you say no on a device's page. Guests, devices that came by an invite and browsers need your yes.
 
 - **Clipboard.** A device with the clipboard permissions copies text to and from this PC, and images too while **Clipboard images** (`clipboard_image`, default `true`) is on, up to **Max clipboard image size** (`clipboard_image_max_mb`, `16` MiB as PNG) in each direction. Background streams have no clipboard.
 - **Files and shared folders.** See [File transfer](#file-transfer) and [Shared folders](#shared-folders) below.
-- **USB devices.** **USB forwarding** (`usb_forwarding`, default `false`, under **Settings → Sound & controls → USB devices**) lets devices with **USB devices** attach the USB devices plugged into them to this PC during a stream, up to **Max USB devices** (`usb_max_devices`, default `4`). It needs usbip-win2 on the host; [USB forwarding](usb-forwarding.md) has the setup.
+- **USB devices.** **USB devices** (`usb_forwarding`, default `false`, under **Settings → Sound & controls → USB devices**) lets your devices use a wheel, a stick or a drive plugged into them on this PC during a stream, up to **Max USB devices** (`usb_max_devices`, default `8`). **Set up** under **Devices** turns it on and installs the driver where that is missing. **Allow USB network adapters** (`usb_network_adapters`, default `false`) also takes network adapters, which can redirect this PC's internet traffic. See [USB devices](usb-forwarding.md).
 
 [Privacy](privacy.md#your-own-devices) describes what each permission lets a device read or change.
 
@@ -1609,8 +1610,9 @@ Every setting in the console, with its key and the default an unset key uses, in
 | Steam Deck and back grips: Back grip R4 | `back_grip_r4` | `none` (Nothing) | Button mapped to the upper-right back paddle on Steam Deck, Xbox Elite, or DualSense Edge controllers. |
 | Steam Deck and back grips: Back grip L5 | `back_grip_l5` | `none` (Nothing) | Button mapped to the lower-left back paddle on Steam Deck, Xbox Elite, or DualSense Edge controllers. |
 | Steam Deck and back grips: Back grip R5 | `back_grip_r5` | `none` (Nothing) | Button mapped to the lower-right back paddle on Steam Deck, Xbox Elite, or DualSense Edge controllers. |
-| USB devices: USB forwarding | `usb_forwarding` | `false` | Let permitted devices attach their USB peripherals to this PC during a stream. Requires the usbip-win2 driver. |
-| USB devices: Max USB devices | `usb_max_devices` | `4` | Maximum number of forwarded USB devices connected to this PC at the same time. |
+| USB devices: USB devices | `usb_forwarding` | `false` | Your devices can use a wheel, stick or drive plugged into them on this PC while they stream. Set it up once under Devices. |
+| USB devices: Max USB devices | `usb_max_devices` | `8` | Maximum number of forwarded USB devices connected to this PC at the same time. |
+| USB devices: Allow USB network adapters | `usb_network_adapters` | `false` | A network adapter from another device can redirect this PC's whole internet traffic. Leave it off unless you need one here. |
 | Virtual speakers: Keep virtual speakers default | `keep_sink_default` | `true` | Switch back to virtual speakers if Windows or another app changes the default audio device mid-stream. |
 | Virtual speakers: Keep virtual speakers while paused | `hold_sink_while_paused` | `true` | Keep virtual speakers active when you disconnect mid-game so audio does not burst out of your PC speakers and games keep sound on reconnect. |
 | Virtual speakers: Auto-install Steam audio drivers | `install_steam_audio_drivers` | `true` | Automatically install Steam Streaming Speakers and Microphone when Steam is present and a stream needs them. |

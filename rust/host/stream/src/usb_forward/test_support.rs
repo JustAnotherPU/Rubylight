@@ -1,12 +1,12 @@
 //! Test-harness fake VHCI driver for USB/IP forwarding tests.
-use super::{Vhci, wire};
+use super::{Rules, Vhci, wire};
 use anyhow::{Context, Result, bail};
 use std::{
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddr},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
     time::{Duration, Instant},
@@ -42,9 +42,26 @@ pub fn client(allow_usb: bool) -> butterpollo_session::state::Client {
     }
 }
 
+/// The rules of a host that takes `limit` USB devices, for a client that may.
+pub fn rules(limit: u8) -> Rules {
+    Rules {
+        enabled: true,
+        permitted: true,
+        limit,
+        network_adapters: false,
+    }
+}
+
 /// A driver that imports the device like usbip-win2 does and hands its connection to the test.
 pub struct FakeVhci {
-    ready: bool,
+    ready: AtomicBool,
+    /// Whether the PC is locked.
+    pub locked: AtomicBool,
+    /// Whether Rubylight could install the driver on this PC.
+    pub installable: AtomicBool,
+    /// How an installation ends: whether a restart is needed, or why it failed. It waits for the
+    /// answer; without one here nothing may be installed.
+    pub installs: Mutex<Option<mpsc::Receiver<Result<bool>>>>,
     script: Script,
     /// How often the install check ran.
     pub(crate) checks: AtomicUsize,
@@ -70,7 +87,10 @@ impl FakeVhci {
     ) -> (Arc<Self>, mpsc::Receiver<std::net::TcpStream>) {
         let (sender, receiver) = mpsc::channel();
         let vhci = Arc::new(Self {
-            ready,
+            ready: AtomicBool::new(ready),
+            locked: AtomicBool::new(false),
+            installable: AtomicBool::new(true),
+            installs: Mutex::default(),
             failed_detaches: AtomicUsize::new(script.failed_detaches),
             script,
             checks: AtomicUsize::default(),
@@ -106,9 +126,23 @@ impl FakeVhci {
     }
 }
 impl Vhci for FakeVhci {
+    fn installable(&self) -> bool {
+        self.installable.load(Ordering::Relaxed)
+    }
+    fn install(&self, _: &crate::state::Shared) -> Result<bool> {
+        let installs = self.installs.lock().unwrap().take();
+        let restart = installs
+            .context("nothing may be installed here")?
+            .recv_timeout(Duration::from_secs(5))??;
+        self.ready.store(true, Ordering::Relaxed);
+        Ok(restart)
+    }
+    fn locked(&self) -> bool {
+        self.locked.load(Ordering::Relaxed)
+    }
     fn ready(&self) -> bool {
         self.checks.fetch_add(1, Ordering::Relaxed);
-        self.ready
+        self.ready.load(Ordering::Relaxed)
     }
     fn is_driver(&self, peer: SocketAddr, relay: SocketAddr) -> Result<bool> {
         assert!(relay.ip().is_loopback());

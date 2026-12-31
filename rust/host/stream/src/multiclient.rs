@@ -893,9 +893,12 @@ impl DeviceGuests {
         ] {
             client.extra.remove(key);
         }
-        if !permission.keyboard_mouse() {
-            client.extra.remove("allow_usb");
-        }
+        // Written out: a guest never follows Keyboard and Mouse as the owner's devices do.
+        let usb = permission.keyboard_mouse() && client.usb_answer() == Some(true);
+        client.extra.insert(
+            butterpollo_session::state::USB_ANSWER_KEY.into(),
+            usb.into(),
+        );
     }
 
     /// Whether `launch` may have controllers on the PC: any stream but a view-only guest's,
@@ -961,9 +964,19 @@ impl DeviceGuests {
         }
     }
 
-    /// Whether session `s` may use what reaches past the game: the clipboard and USB forwarding.
-    /// A guest needs its keyboard-and-mouse permission for them; every other stream may as its
-    /// device may.
+    /// Whether the client of `s` may attach USB devices: a guest needs the owner's yes for its
+    /// device and keyboard and mouse for the guest; every other stream may as its device may.
+    pub fn usb_allowed(&self, s: &Session) -> bool {
+        let client = &s.launch.client;
+        self.full_access(s)
+            && match s.launch.guest() {
+                Some(_) => client.enabled && client.usb_answer() == Some(true),
+                None => client.allows_usb(),
+            }
+    }
+
+    /// Whether session `s` may use what reaches past the game, such as the clipboard. A guest
+    /// needs its keyboard-and-mouse permission for it; every other stream may as its device may.
     pub fn full_access(&self, s: &Session) -> bool {
         s.launch.guest().map_or_else(
             || !self.other_role_of_guest(s),
