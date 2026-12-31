@@ -340,7 +340,8 @@ export interface UsbAttachment {
   speed: number;
   busid: string;
   /** `detach_failed`: the driver kept it; detaching it again retries. */
-  state: 'waiting' | 'opening' | 'attached' | 'detaching' | 'detach_failed';
+  /** `locked`: nobody is signed in at this PC, which takes the device afterwards. */
+  state: 'locked' | 'waiting' | 'opening' | 'attached' | 'detaching' | 'detach_failed';
   /** The driver's hub port once attached. */
   port: number | null;
   since_unix_ms: number;

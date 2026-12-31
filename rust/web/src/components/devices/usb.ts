@@ -19,6 +19,8 @@ export function usbState(device: Pick<UsbAttachment, 'state' | 'client'>): { lab
     case 'waiting':
     case 'opening':
       return { label: `On its way from ${device.client}`, warn: false };
+    case 'locked':
+      return { label: `From ${device.client}, waits until somebody signs in here`, warn: false };
     case 'detaching':
       return { label: `On its way back to ${device.client}`, warn: false };
     case 'detach_failed':

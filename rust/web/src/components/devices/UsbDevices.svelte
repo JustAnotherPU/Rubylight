@@ -39,9 +39,10 @@
   } = $props();
 
   const pc = $derived(host === null ? null : hostState(host));
+  const unset = $derived(host === 'needs_setup' || host === 'setting_up' || host === 'needs_administrator');
 </script>
 
-<Panel title="USB devices" flush>
+<Panel title="USB devices" description={unset ? 'Use a wheel, stick or headset plugged into your device on this PC.' : undefined} flush>
   {#if error}
     <div class="notice danger usb-error" role="alert">
       <FailureText title="Could not load USB devices." detail={error} />
@@ -50,7 +51,10 @@
   {/if}
   {#if hostError && host === 'needs_setup'}
     <div class="notice danger usb-error" role="alert">
-      <FailureText title="USB devices could not be set up." detail={hostError} />
+      <div>
+        <FailureText title="USB devices could not be set up." />
+        <p>{hostError}</p>
+      </div>
     </div>
   {/if}
   <ul>
@@ -61,7 +65,9 @@
           <span class="name">This PC</span>
           <p class="state" class:warn={pc.warn} role="status">{pc.label}</p>
           {#snippet action()}
-            {#if host === 'needs_setup' || host === 'setting_up'}
+            {#if host === 'needs_setup' && hostError}
+              <Button variant="primary" size="sm" disabled={acting} onclick={() => onswitch(true)}>Try again</Button>
+            {:else if host === 'needs_setup' || host === 'setting_up'}
               <Button variant="primary" size="sm" disabled={acting} busy={host === 'setting_up'} onclick={() => onswitch(true)}>Set up<span class="visually-hidden"> USB devices</span></Button>
             {:else if host === 'needs_administrator'}
               <Button size="sm" onclick={() => navigate('/troubleshoot#usb')}>Show how</Button>

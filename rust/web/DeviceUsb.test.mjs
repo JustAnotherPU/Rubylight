@@ -68,6 +68,7 @@ test('a row says where the device comes from, and what is wrong in the same line
   assert.equal(usbId({ vid: 0x46d, pid: 0xc52b }), '046d:c52b');
   assert.deepEqual(usbState(device({})), { label: 'From Phone', warn: false });
   assert.equal(usbState(device({ state: 'waiting' })).label, 'On its way from Phone');
+  assert.deepEqual(usbState(device({ state: 'locked' })), { label: 'From Phone, waits until somebody signs in here', warn: false });
   assert.equal(usbState(device({ state: 'opening' })).label, 'On its way from Phone');
   assert.equal(usbState(device({ state: 'detaching' })).label, 'On its way back to Phone');
   assert.deepEqual(usbState(device({ state: 'detach_failed' })), { label: 'Phone could not get it back', warn: true });
@@ -87,11 +88,21 @@ test('the panel lists every device with its one button, and a failure with its r
   assert.match(panel({ error: 'timed out' }), /role="alert"[\s\S]*Could not load USB devices\.[\s\S]*<details(?![^>]*open)[\s\S]*timed out[\s\S]*Retry/);
 });
 
+test('one line says what USB devices are for until this PC takes them', () => {
+  const line = /Use a wheel, stick or headset plugged into your device on this PC\./;
+  for (const host of ['needs_setup', 'setting_up', 'needs_administrator']) assert.match(panel({ host }), line, host);
+  for (const host of ['ready', 'needs_restart', 'off', null]) assert.doesNotMatch(panel({ host }), line, String(host));
+});
+
 test('this PC needs one press before it takes a device, and is a switch afterwards', () => {
   const toggle = /type="checkbox"/;
   assert.match(panel({ host: 'needs_setup' }), /This PC[\s\S]*Needs one step[\s\S]*Set up/);
   assert.doesNotMatch(panel({ host: 'needs_setup' }), toggle);
-  assert.match(panel({ host: 'needs_setup', hostError: 'msiexec 1603' }), /role="alert"[\s\S]*could not be set up[\s\S]*msiexec 1603[\s\S]*Set up/);
+  // Why it failed stands there in full, and the same button tries again.
+  const failed = panel({ host: 'needs_setup', hostError: 'Windows refused the driver.' });
+  assert.match(failed, /role="alert"[\s\S]*could not be set up[\s\S]*<p[^>]*>Windows refused the driver\.<\/p>[\s\S]*Try again/);
+  assert.doesNotMatch(failed, /Details|Set up</);
+  assert.doesNotMatch(panel({ host: 'ready', hostError: 'Windows refused the driver.' }), /role="alert"|Try again/);
   assert.match(panel({ host: 'setting_up' }), /Getting ready/);
   assert.match(panel({ host: 'ready' }), /On for your own devices[\s\S]*type="checkbox"[^>]*checked/);
   assert.match(panel({ host: 'needs_restart' }), /Restart this PC once[\s\S]*type="checkbox"/);
