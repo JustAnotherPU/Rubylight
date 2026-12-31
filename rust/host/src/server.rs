@@ -551,6 +551,11 @@ async fn run_logged(
     if !cfg!(target_os = "macos") {
         surface_service_restart_limit(&h);
     }
+    #[cfg(target_os = "linux")]
+    std::thread::spawn({
+        let h = h.clone();
+        move || butterpollo_stream::updater::tell_older_gamescope(&h)
+    });
     // Games a host that stopped mid-suspend left frozen run again first.
     crate::suspend_recovery::at_start(&h.directory);
     // Once logging runs: an unreadable file says so.

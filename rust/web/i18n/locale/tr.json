@@ -4197,6 +4197,8 @@
 "Round trip": "Gidiş dönüş",
 "Router": "Yönlendirici",
 "Router type": "Yönlendirici türü",
+"Rubylight Gamescope is an older version": "Rubylight Gamescope daha eski bir sürüm",
+"Rubylight Gamescope on this PC is still {old}. To update it to {version}, run this in a terminal on the PC: {INSTALLCOMMAND}": "Bu bilgisayardaki Rubylight Gamescope hâlâ {old}. {version} sürümüne güncellemek için bilgisayardaki bir terminalde şunu çalıştırın: {INSTALLCOMMAND}",
 "Rubylight Microphone": "Rubylight Microphone",
 "Rubylight Microphone disconnected.": "Rubylight Microphone bağlantısı kesildi.",
 "Rubylight Microphone disconnected. Check USB audio support in Rubylight Setup.": "Rubylight Microphone bağlantısı kesildi. Rubylight kurulumunda USB ses desteğini denetleyin.",

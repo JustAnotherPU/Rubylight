@@ -4197,6 +4197,8 @@
 "Round trip": "Круговая задержка",
 "Router": "Роутер",
 "Router type": "Тип роутера",
+"Rubylight Gamescope is an older version": "Rubylight Gamescope более старой версии",
+"Rubylight Gamescope on this PC is still {old}. To update it to {version}, run this in a terminal on the PC: {INSTALLCOMMAND}": "Rubylight Gamescope на этом ПК всё ещё версии {old}. Чтобы обновить его до {version}, выполните в терминале на ПК: {INSTALLCOMMAND}",
 "Rubylight Microphone": "Rubylight Microphone",
 "Rubylight Microphone disconnected.": "Rubylight Microphone отключён.",
 "Rubylight Microphone disconnected. Check USB audio support in Rubylight Setup.": "Rubylight Microphone отключён. Проверьте поддержку звука USB в установщике Rubylight.",

@@ -1,0 +1,2 @@
+# Linux
+- **Rubylight's own Gamescope is updated together with Rubylight.** If you installed the optional Rubylight Gamescope package, updates in the console and the install command now bring its new version along. If a release has none for your distribution yet, Rubylight tells you how to get it later. If it is still an older version after this update, Home shows the command that updates it. Thanks to [@yeyeoke](https://github.com/RamazanKara/Rubylight/issues/509) for the report.

@@ -4197,6 +4197,8 @@
 "Round trip": "왕복 시간",
 "Router": "공유기",
 "Router type": "공유기 유형",
+"Rubylight Gamescope is an older version": "Rubylight Gamescope가 이전 버전입니다",
+"Rubylight Gamescope on this PC is still {old}. To update it to {version}, run this in a terminal on the PC: {INSTALLCOMMAND}": "이 PC의 Rubylight Gamescope는 아직 {old}입니다. {version}(으)로 업데이트하려면 PC의 터미널에서 다음을 실행하세요: {INSTALLCOMMAND}",
 "Rubylight Microphone": "Rubylight Microphone",
 "Rubylight Microphone disconnected.": "Rubylight Microphone 연결이 끊겼습니다.",
 "Rubylight Microphone disconnected. Check USB audio support in Rubylight Setup.": "Rubylight Microphone 연결이 끊겼습니다. Rubylight 설치 프로그램에서 USB 오디오 지원을 확인하세요.",
