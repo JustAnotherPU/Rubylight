@@ -2,7 +2,7 @@
 # Edit this catalog and run `python tools/generated_docs.py` to regenerate:
 # - rust/core/config/src/config/{catalog_gen,retired_gen}.rs
 # - rust/web/src/lib/schema/*.gen.ts
-# - docs/configuration.md (## All settings)
+# - docs/settings.md
 
 [rust]
 hardware_metrics = [
@@ -1167,7 +1167,7 @@ description = "Opens streaming ports to the internet automatically via your rout
 details = "Requires UPnP, PCP, or NAT-PMP enabled on your router. Port forwards renew while Rubylight runs and clear on exit. If Console access is set to Any network, the console port is forwarded too."
 control = { kind = "toggle" }
 caution_when = { when = { on = "upnp", default = false }, message = "Streaming ports are exposed to the internet while Rubylight runs." }
-doc_summary = "Forward streaming ports automatically through UPnP, PCP, or NAT-PMP for remote play. [Play over the internet](#play-over-the-internet)"
+doc_summary = "Forward streaming ports automatically through UPnP, PCP, or NAT-PMP for remote play. [Play over the internet](configuration.md#play-over-the-internet)"
 
 [[setting]]
 key = "internet_play"
@@ -1182,7 +1182,7 @@ label = "Play over the internet"
 description = "Let paired Nightjar devices connect from outside your home network without manual port forwarding. Rubylight uses public servers to find the way to this PC."
 details = "After the restart, open Nightjar once at home on each device; it learns the way there. Only paired Nightjar devices can decrypt the published connection info after pairing on your home network. Connection order: LAN, IPv6, router port map, then direct hole punch. Symmetric NAT on both sides still requires port forwarding. The STUN and DHT servers it contacts are listed under Privacy in Rubylight's documentation."
 control = { kind = "toggle" }
-doc_summary = "Let paired Nightjar devices connect over the internet without port forwarding using STUN and a public DHT. Requires a restart. [Play over the internet](#play-over-the-internet)"
+doc_summary = "Let paired Nightjar devices connect over the internet without port forwarding using STUN and a public DHT. Requires a restart. [Play over the internet](configuration.md#play-over-the-internet)"
 
 [[setting]]
 key = "internet_play_stun_servers"
@@ -1214,7 +1214,7 @@ inactive_hint = "Enable Play over the internet to use this setting."
 control = { kind = "toggle" }
 visible_when = { on = "internet_play", default = false }
 rust_accessor = { kind = "bool", method = "away_wake_relay", doc = "Away wake relay (`away_wake_relay`): an always-on paired device on this PC's network wakes it for a device that is away." }
-doc_summary = "Allow an always-on paired Nightjar device on your LAN to wake this PC over the internet. Requires Play over the internet. [Away wake relay](#away-wake-relay)"
+doc_summary = "Allow an always-on paired Nightjar device on your LAN to wake this PC over the internet. Requires Play over the internet. [Away wake relay](configuration.md#away-wake-relay)"
 
 [[setting]]
 key = "webrtc_server"
@@ -2511,7 +2511,7 @@ group = "Commands from devices"
 label = "Quick PC commands"
 description = "Custom commands that permitted devices can trigger on this PC from their in-stream menu."
 control = { kind = "server-commands" }
-doc_summary = "Custom commands devices with PC commands permission can run from their stream menu ([stream menu commands](#stream-menu-commands))."
+doc_summary = "Custom commands devices with PC commands permission can run from their stream menu ([stream menu commands](configuration.md#stream-menu-commands))."
 
 [[setting]]
 key = "stream_preset"
@@ -2561,7 +2561,7 @@ details = "Each game or device can have its own setting. Window mode uses Window
 validate = { kind = "select" }
 control = { kind = "select", options = [{ value = "display", label = "Entire display" }, { value = "window", label = "App window only" }, { value = "window_focus", label = "App window (display when unfocused)" }] }
 aliases = { match = "case", spellings = { 1 = "window", app = "window", true = "window", on = "window", yes = "window", enabled = "window", focus = "window_focus", 0 = "display", false = "display", off = "display", no = "display", disabled = "display" } }
-doc_summary = "Stream the whole display, only the launched app's window, or the window while focused and the display in the background (`window_focus`). See [The app's window in place of a display](#the-apps-window-in-place-of-a-display)."
+doc_summary = "Stream the whole display, only the launched app's window, or the window while focused and the display in the background (`window_focus`). See [The app's window in place of a display](configuration.md#the-apps-window-in-place-of-a-display)."
 
 [[setting]]
 key = "capture_window_closed"
@@ -2887,7 +2887,7 @@ details = "Auto also responds to rising delay if you choose Favor low delay and 
 validate = { kind = "select" }
 control = { kind = "select", options = [{ value = "off", label = "Keep requested bitrate" }, { value = "on", label = "Auto" }, { value = "delay", label = "Auto · Favor low delay" }] }
 doc_default = "`on`"
-doc_summary = "Automatically lowers bitrate on congestion and restores it when stable: `off`, `on` (packet loss), or `delay` (packet loss + rising latency). See [Adaptive bitrate](#adaptive-bitrate)."
+doc_summary = "Automatically lowers bitrate on congestion and restores it when stable: `off`, `on` (packet loss), or `delay` (packet loss + rising latency). See [Adaptive bitrate](configuration.md#adaptive-bitrate)."
 rust_accessor = { kind = "enum_ci", method = "bitrate_adaptation", ret = "BitrateAdaptation", variants = [["off", "BitrateAdaptation::Off"], ["on", "BitrateAdaptation::On"], ["delay", "BitrateAdaptation::Delay"]], doc = "Adaptive bitrate: `off`, `on` (default) or `delay`." }
 
 [[setting]]
@@ -3059,7 +3059,7 @@ validate = { kind = "select" }
 control = { kind = "select", options = [{ value = "off", label = "Off" }, { value = "static", label = "Static areas" }, { value = "centre", label = "Static areas and center" }] }
 aliases = { match = "case", spellings = { center = "centre" } }
 visible_when = { any = [{ ref = "amf" }, { ref = "nvenc" }] }
-doc_summary = "Allocate extra bitrate to static regions such as text and HUDs. See [Encoder focus](#encoder-focus)."
+doc_summary = "Allocate extra bitrate to static regions such as text and HUDs. See [Encoder focus](configuration.md#encoder-focus)."
 
 [[setting]]
 key = "quicksync_d3d12_conversion"

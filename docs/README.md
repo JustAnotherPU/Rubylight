@@ -4,7 +4,7 @@
 
 Install Rubylight on the Windows or Linux PC that runs your games. Use [Nightjar](../client/docs/index.md), Moonlight or a browser on the device you play from. On Windows the host supports AMD AMF, NVIDIA NVENC, and [Intel Quick Sync](quick-sync.md) codec detection on Intel GPUs (AMD and NVIDIA stay preferred automatically on multi-GPU PCs); on Linux it encodes with VA-API and NVENC. Check the [hardware matrix](hardware-matrix.md) for platform coverage and verification status.
 
-Use the task lists below to find a guide or search the [configuration reference](configuration.md) for an individual setting.
+Use the task lists below to find a guide or search [all settings](settings.md) for an individual one.
 
 <a id="start-here"></a>
 
@@ -93,7 +93,7 @@ Codecs, HDR, displays, frame pacing and an unsteady network. Start with the [pic
 | See camera turns sooner with Nightjar | [Frame Warp](frame-warp.md) |
 | Cap a game's frame rate | [Displays and RTSS](configuration.md#displays-and-rtss) · [Settings for one app or device](configuration.md#settings-for-one-app-or-device) |
 | Keep the stream steady on a slow or lossy link | [An unsteady network](picture-and-smoothness.md#an-unsteady-network) · [Link-rate adaptation](configuration.md#lower-bitrate-when-the-link-cannot-carry-it) |
-| Send PCM or Dolby Digital to a receiver, use 7.1.4, stream game-only sound or play on PC speakers too | [PCM and Dolby Digital audio](configuration.md#pcm-and-dolby-digital-audio) · [Surround, night mode and headphone surround](configuration.md#surround-night-mode-and-headphone-surround) · [Game-only audio](configuration.md#game-only-audio) · [Sound & controls](configuration.md#sound--controls) |
+| Send PCM or Dolby Digital to a receiver, use 7.1.4, stream game-only sound or play on PC speakers too | [PCM and Dolby Digital audio](configuration.md#pcm-and-dolby-digital-audio) · [Surround, night mode and headphone surround](configuration.md#surround-night-mode-and-headphone-surround) · [Game-only audio](configuration.md#game-only-audio) · [Sound & controls](settings.md#sound--controls) |
 | Stream from an NVIDIA GPU, or use RTX HDR | [NVENC](nvenc.md) · [RTX HDR and RTX Video enhancement](configuration.md#rtx-hdr-and-rtx-video-enhancement) |
 | Change Radeon or NVIDIA driver settings for a game | [Radeon settings per game](configuration.md#radeon-settings-per-game) · [Radeon settings with restore](configuration.md#radeon-settings-with-restore) |
 
@@ -134,7 +134,8 @@ Controllers, haptics, keyboard, mouse, touch and the microphone. Start with the 
 
 | Page | Contents |
 | --- | --- |
-| [Configuration](configuration.md) | Every feature's settings by topic, then every setting in the console with its configuration key and default. |
+| [Configuration](configuration.md) | Every feature's settings by topic. |
+| [All settings](settings.md) | Every setting in the console with its configuration key and default. |
 | [Features](features.md) | Everything Rubylight does, by area, with a link to where each is set up. |
 | [Work](workstation-mode.md) | Guided Console setup, isolated Windows apps, prerequisites, per-device grants, shared folders and `/work/` browser access. |
 | [Intel Quick Sync](quick-sync.md) | GPU selection, codec probing and Windows verification. |

@@ -1237,9 +1237,9 @@ test('"Applies after a restart" marks exactly the settings the host answers a sa
   assert(restartKeys.includes('port'));
 });
 
-test('the configuration guide names every setting the console shows', async () => {
+test('the settings page names every setting the console shows', async () => {
   const { readFile } = await import('node:fs/promises');
-  const guide = await readFile(new URL('../../docs/configuration.md', import.meta.url), 'utf8');
+  const guide = await readFile(new URL('../../docs/settings.md', import.meta.url), 'utf8');
   assert.deepEqual(schema.settings.map(setting => setting.key).filter(key => !new RegExp(`\\b${key}\\b`).test(guide)), []);
 });
 

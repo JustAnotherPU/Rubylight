@@ -7,7 +7,7 @@ python tools/generated_docs.py merge %O %A %B %P   # the merge driver git calls
 
 Host settings live in rust/core/config/settings.toml (parsed with stdlib tomllib). From that
 single source of truth this tool generates the Rust config catalog, retired tables, web console
-schema modules, and the All settings tables in docs/configuration.md. It also verifies Nightjar
+schema modules, and the All settings tables in docs/settings.md. It also verifies Nightjar
 settings, Nightjar design tokens and device tables.
 
 Two branches that both change what a generated file or table is made from conflict in the
@@ -935,7 +935,7 @@ def render_web_part(part_name, export_launcher_groups=False):
     return _render
 
 
-# ---------- Docs generator (docs/configuration.md) ----------
+# ---------- Docs generator (docs/settings.md) ----------
 
 TAB_LABELS = {
     'pc': 'This PC',
@@ -1001,7 +1001,7 @@ def _auto_doc_default(s, shared_options):
 def render_config_doc(cat, existing):
     start_marker, end_marker = SETTINGS_MARKERS
     if existing is None or start_marker not in existing or end_marker not in existing:
-        raise RuntimeError(f'docs/configuration.md is missing {start_marker} / {end_marker} markers')
+        raise RuntimeError(f'docs/settings.md is missing {start_marker} / {end_marker} markers')
     by_key = cat['_by_key']
     web = cat['web']
     main_keys = {k for sec in web['main_sections'] for k in sec['keys']}
@@ -1074,7 +1074,7 @@ DOCS = [
     Doc('rust/web/src/lib/schema/display_extras.gen.ts', inputs=HOST_SETTINGS_INPUTS, render=render_web_part('display_extras')),
     Doc('rust/web/src/lib/schema/library.gen.ts', inputs=HOST_SETTINGS_INPUTS, render=render_web_part('library', export_launcher_groups=True)),
     Doc('rust/web/src/lib/schema/extensions.gen.ts', inputs=HOST_SETTINGS_INPUTS, render=render_web_part('extensions')),
-    Doc('docs/configuration.md', markers=SETTINGS_MARKERS, inputs=HOST_SETTINGS_INPUTS, render=render_config_doc),
+    Doc('docs/settings.md', markers=SETTINGS_MARKERS, inputs=HOST_SETTINGS_INPUTS, render=render_config_doc),
     # Nightjar design tokens generated from client/design/tokens.json
     Doc('client/app/src/main/res/drawable/ic_home_nightjar.xml',
         [sys.executable, 'scripts/gen_design_tokens.py'], 'client',
