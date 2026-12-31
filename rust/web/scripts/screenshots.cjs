@@ -87,7 +87,7 @@ const forms = process.env.SHOT_FORMS
   : { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } };
 
 const metadata = {
-  version: '3.0.0-rc.3', host_name: 'Gaming PC', pc_address: '192.168.4.20', pc_addresses: ['192.168.4.20'],
+  version: '3.0.0-rc.3', host_name: 'Gaming PC', pc_address: '192.168.6.20', pc_addresses: ['192.168.6.20'],
   paired_devices: 2, enable_pairing: false, warnings: JSON.parse(process.env.SHOT_WARNINGS || '[]'),
   encoder_status: { state: 'ready', h264: true, hevc: true, av1: true, pyrowave: true },
   capture_status: { displays: [{ display_name: 'DISPLAY1', adapter: 'AMD Radeon RX 7900 XT' }], virtual_display_configured: true },
@@ -527,7 +527,7 @@ function power(ready = false) {
   return {
     status: true,
     wake: { revision: 1, primary: '9c:6b:00:12:34:56', targets: [
-      { mac: '9c:6b:00:12:34:56', kind: 'ethernet', connected: true, route: true, broadcasts: ['192.168.4.255'], state: ready ? 'ready' : 'needs_setup',
+      { mac: '9c:6b:00:12:34:56', kind: 'ethernet', connected: true, route: true, broadcasts: ['192.168.6.255'], state: ready ? 'ready' : 'needs_setup',
         checks: [{ id: 'wake_enabled', state: ready ? 'ok' : 'error' }, { id: 'magic_packet', state: 'ok' }, { id: 'magic_packet_only', state: ready ? 'ok' : 'warning' }] },
       { mac: '9c:6b:00:ab:cd:ef', kind: 'wifi', connected: false, route: false, broadcasts: [], state: 'experimental', checks: [] },
     ], system: { sleep: 's3', modern_standby: false, hibernate: true, fast_startup: 'active', shutdown_wake: 'firmware_unknown' } },
