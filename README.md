@@ -112,7 +112,7 @@ Then the timing. Nightjar has three ways to make the picture move the way the ga
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/console-devices-dark.webp">
-    <img src="docs/media/readme/console-devices-light.webp" width="900" alt="The Devices page with Pair a device open: a sample QR code to scan with Nightjar, what the new device may do, and a button to use a PIN.">
+    <img src="docs/media/readme/console-devices-light.webp" width="900" alt="The Devices page with Pair a device open: where to get Nightjar, a sample QR code to scan with it, what the new device may do, and a button to use a PIN.">
   </picture>
 </p>
 
