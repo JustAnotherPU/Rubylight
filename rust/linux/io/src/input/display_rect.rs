@@ -254,6 +254,15 @@ impl Injector {
             clip: None,
         })
     }
+    /// Whether the cursor is off the stream's display. A capture sees no difference between a
+    /// cursor on another output and one hidden by a game on this one: None for both.
+    pub fn pointer_elsewhere(&mut self) -> Option<bool> {
+        let reading = self.os_cursor()?;
+        match reading.position {
+            Some(_) => reading.showing.then_some(false),
+            None => Some(true),
+        }
+    }
     /// Map absolute input onto `output` from now on: the stream's display can
     /// be created, recreated or renamed after input began.
     pub fn set_output(&mut self, output: &str) {

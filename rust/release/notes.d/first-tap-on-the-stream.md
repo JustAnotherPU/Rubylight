@@ -1,0 +1,1 @@
+- **The first tap lands on the screen you see.** With a virtual display beside your monitors, the PC’s pointer could still be on one of those monitors when you started, and your first tap clicked there. On Windows and Mac, your first tap or mouse move now brings the pointer to the middle of the streamed display first. A pointer that is already there stays where it is.

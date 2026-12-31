@@ -469,6 +469,15 @@ pub(super) fn apply_input(
     if s.launch.nucleus.is_none() && p.injector.is_some() {
         crate::mcp_bridge::note_stream_input(h, &p.inputs);
     }
+    // With the other roles the player looks at the PC's own monitors too. An open menu takes
+    // the input itself.
+    if let Some(i) = &mut p.injector
+        && s.launch.role == butterpollo_session::session::Role::Stream
+        && !butterpollo_input_policy::couch_menu::Shared::is_open(s.couch_menu.load())
+    {
+        p.first_pointer
+            .bring(&mut p.inputs, || i.pointer_elsewhere());
+    }
     #[cfg(windows)]
     if let Some(i) = &mut p.injector {
         i.begin_input_pass(received);

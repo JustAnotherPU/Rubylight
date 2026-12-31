@@ -239,6 +239,17 @@ impl Injector {
             clip,
         })
     }
+    /// Whether the cursor is off the stream's display and free to be brought there. None while
+    /// that cannot be told, or while a game on another monitor confines it.
+    pub fn pointer_elsewhere(&mut self) -> Option<bool> {
+        if self.os_cursor()?.position.is_some() {
+            return Some(false);
+        }
+        let mut clip = RECT::default();
+        // SAFETY: Windows writes to a live RECT.
+        unsafe { GetClipCursor(&mut clip) }.ok()?;
+        (!confines(clip, self.virtual_screen?)).then_some(true)
+    }
     /// Map absolute input onto `output` from now on: the stream's display can
     /// be created, recreated or renamed after input began.
     pub fn set_output(&mut self, output: &str) {

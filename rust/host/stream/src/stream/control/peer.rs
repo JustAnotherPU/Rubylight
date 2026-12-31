@@ -69,6 +69,8 @@ pub(in crate::stream) struct ControlPeer {
     pub(super) pad_taps: Option<butterpollo_input_policy::pad_taps::PadTaps>,
     /// The couch menu's filter for this peer's session.
     pub(super) couch: crate::couch_menu::PeerMenu,
+    /// Whether the stream's first tap or mouse move found the PC's pointer on its display.
+    pub(super) first_pointer: butterpollo_input_policy::first_pointer::FirstPointer,
     /// Haptics from game audio for this peer's controllers.
     pub(super) audio_haptics: audio_haptics::PeerHaptics,
     /// The keyboard layout keys go with (0x553E, `keyboard_layout`).
@@ -162,6 +164,7 @@ impl ControlPeer {
             repeat: None,
             pad_taps: None,
             couch: Default::default(),
+            first_pointer: Default::default(),
             audio_haptics: Default::default(),
             keyboard_layout: Default::default(),
             cursor_owner: peer_id.0,

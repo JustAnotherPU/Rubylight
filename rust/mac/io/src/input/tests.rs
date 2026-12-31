@@ -1521,14 +1521,17 @@ fn os_cursor_and_pointer_in_stream_follow_display_geometry_and_visibility() {
     sink.set_cursor((-500.0, 500.0));
     assert_eq!(injector.pointer_in_stream(), None);
     assert_eq!(injector.os_cursor().unwrap().position, None);
+    assert_eq!(injector.pointer_elsewhere(), Some(true));
 
     // While resizing (`hold_positions(true)`), `os_cursor` returns None.
     sink.set_cursor((960.0, 540.0));
     injector.hold_positions(true);
     assert_eq!(injector.os_cursor(), None);
+    assert_eq!(injector.pointer_elsewhere(), None);
     injector.hold_positions(false);
     wait_for_lookup(&mut injector);
     assert!(injector.os_cursor().is_some());
+    assert_eq!(injector.pointer_elsewhere(), Some(false));
 }
 
 #[test]
