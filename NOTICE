@@ -1,4 +1,11 @@
 2026-12-31 — RamazanKara's Rubylight (https://github.com/RamazanKara/Rubylight, formerly
+Butterpollo) places the height channels of 7.1.4 through Apple's spatial mixer in Nightjar's
+client/protocol/desktop-media/src/stream/{coreaudio.rs,pipeline/audio.rs}, following Moonlight
+V+ PC (https://github.com/qiin2333/moonlight-qt, PR #351, commit 5e602f6e,
+app/streaming/audio/renderers/coreaudiospatial.cpp) by sirius128, qiin2333 and contributors,
+GPL-3.0.
+
+2026-12-31 — RamazanKara's Rubylight (https://github.com/RamazanKara/Rubylight, formerly
 Butterpollo) lets go of the sound output while a stream is muted in the background in Nightjar's
 client/protocol/desktop-media/src/stream/{input.rs,pipeline/audio.rs,pipeline/shared.rs},
 following Moonlight V+ PC (https://github.com/qiin2333/moonlight-qt, PR #384, commit f7e56b97)
