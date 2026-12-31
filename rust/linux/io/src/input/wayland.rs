@@ -199,12 +199,22 @@ impl Virtual {
     pub(super) fn mouse(&self, events: &[Emit]) -> Result<()> {
         let time = self.time();
         let (mut dx, mut dy) = (0, 0);
-        let mut wheels = Wheels::default();
         for &Emit(kind, code, value) in events {
             match (kind, code) {
                 (EV_REL, 0) => dx += value,
                 (EV_REL, 1) => dy += value,
-                (EV_REL, code) => wheels.turn(code, value),
+                (EV_REL, code) => {
+                    let Some((axis, distance, notches)) = wheel(code, value) else {
+                        continue;
+                    };
+                    self.pointer.axis_source(AxisSource::Wheel);
+                    match notches {
+                        Some(notches) => {
+                            self.pointer.axis_discrete(time, axis, distance, notches);
+                        }
+                        None => self.pointer.axis(time, axis, distance),
+                    }
+                }
                 (EV_KEY, button) => {
                     let state = if value != 0 {
                         ButtonState::Pressed
@@ -217,19 +227,6 @@ impl Virtual {
                     if dx != 0 || dy != 0 {
                         self.pointer.motion(time, f64::from(dx), f64::from(dy));
                         (dx, dy) = (0, 0);
-                    }
-                    let Wheels(vertical, horizontal) = std::mem::take(&mut wheels);
-                    for (axis, (distance, notches)) in [
-                        (Axis::VerticalScroll, vertical),
-                        (Axis::HorizontalScroll, horizontal),
-                    ] {
-                        if notches != 0 {
-                            self.pointer.axis_source(AxisSource::Wheel);
-                            self.pointer.axis_discrete(time, axis, distance, notches);
-                        } else if distance != 0. {
-                            self.pointer.axis_source(AxisSource::Wheel);
-                            self.pointer.axis(time, axis, distance);
-                        }
                     }
                     self.pointer.frame();
                 }
@@ -292,38 +289,38 @@ pub(super) fn keymap() -> Result<Vec<u8>> {
     Ok(keymap)
 }
 
-/// What one frame turns the vertical and the horizontal wheel: the distance, 15 units a notch, and
-/// the whole notches, which the device counts across frames for programs that know no smaller step.
-#[derive(Debug, Default, PartialEq)]
-struct Wheels((f64, i32), (f64, i32));
-impl Wheels {
-    fn turn(&mut self, code: u16, value: i32) {
-        let distance = f64::from(value) * 15. / 120.;
+/// One turn of a wheel, up and left negative, 15 units a notch: as whole notches when it is made of
+/// nothing else, or as a distance alone. Programs add the two up when they get both, and X programs
+/// get their wheel clicks from either.
+fn wheel(code: u16, value: i32) -> Option<(Axis, f64, Option<i32>)> {
+    let (axis, value) = match code {
         // Evdev counts up as positive, Wayland as negative.
-        match code {
-            11 => self.0.0 -= distance,
-            8 => self.0.1 -= value,
-            12 => self.1.0 += distance,
-            6 => self.1.1 += value,
-            _ => {}
-        }
-    }
+        11 => (Axis::VerticalScroll, -value),
+        12 => (Axis::HorizontalScroll, value),
+        _ => return None,
+    };
+    let notches = (value % 120 == 0).then_some(value / 120);
+    (value != 0).then_some((axis, f64::from(value) * 15. / 120., notches))
 }
 
 #[test]
-fn smooth_scrolling_gives_whole_steps_too() {
-    let frame = |events: &[(u16, i32)]| {
-        let mut wheels = Wheels::default();
-        for (code, value) in events {
-            wheels.turn(*code, *value);
-        }
-        wheels
+fn a_scroll_is_whole_notches_or_smooth_and_never_both() {
+    let turned = |events: &[(u16, i32)]| -> Vec<_> {
+        let each = events
+            .iter()
+            .filter_map(|(code, value)| wheel(*code, *value));
+        each.collect()
     };
-    // Three thirds of a notch up, as the device reports them.
-    assert_eq!(frame(&[(11, 40)]), Wheels((-5., 0), (0., 0)));
-    assert_eq!(frame(&[(11, 40), (8, 1)]), Wheels((-5., -1), (0., 0)));
-    // Two notches of a plain wheel to the right.
-    assert_eq!(frame(&[(12, 240), (6, 2)]), Wheels((0., 0), (30., 2)));
+    let (up, right) = (Axis::VerticalScroll, Axis::HorizontalScroll);
+    // Three thirds of a notch, as the device reports them: the last one completes it.
+    assert_eq!(turned(&[(11, 40)]), [(up, -5., None)]);
+    assert_eq!(turned(&[(11, 40), (8, 1)]), [(up, -5., None)]);
+    // More than a notch, but not two.
+    assert_eq!(turned(&[(11, -180), (8, -1)]), [(up, 22.5, None)]);
+    // Two notches of a plain wheel.
+    assert_eq!(turned(&[(12, 240), (6, 2)]), [(right, 30., Some(2))]);
+    // No turn: a distance of zero would tell programs that the scrolling has ended.
+    assert_eq!(turned(&[(11, 0)]), []);
 }
 
 #[test]
