@@ -85,7 +85,7 @@ export const settings: Setting[] = [
     category: 'general',
     group: 'Updates',
     control: { kind: 'number', min: 3600, step: 1, unit: 's', presets: [{ value: 3600, label: 'Hourly' }, { value: 21600, label: 'Every 6 hours' }, { value: 86400, label: 'Daily' }, { value: 604800, label: 'Weekly' }], daily: { key: 'update_check_time', label: 'Daily at a set time' } },
-    default: 3600,
+    default: 86400,
     inactiveHint: 'Set Automatic updates to Notify only or Install automatically to use this setting.',
     visibleWhen: (values) => text(values, 'updates', 'tell_me') !== 'off',
   },

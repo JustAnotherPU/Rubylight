@@ -90,6 +90,7 @@
   /** Where this PC stands with USB devices, and why its last set up failed. */
   let usbHost = $state<UsbHostState | null>(null);
   let usbHostError = $state<string | null>(null);
+  let usbRestartMayHelp = $state(false);
 
   // Its own request and error, so a host without USB forwarding still lists its devices.
   async function loadUsb() {
@@ -101,6 +102,7 @@
       usbDevices = result.devices;
       usbHost = result.state ?? null;
       usbHostError = result.error ?? null;
+      usbRestartMayHelp = result.restart_may_help ?? false;
       usbError = '';
     } catch (error) {
       if (id === latestUsbLoad) usbError = error instanceof Error ? error.message : String(error);
@@ -408,7 +410,7 @@
 </Panel>
 
 {#if usbError || usbHost !== null}
-  <UsbDevices devices={usbDevices} host={usbHost} hostError={usbHostError} error={usbError} busy={usbBusy} {acting}
+  <UsbDevices devices={usbDevices} host={usbHost} hostError={usbHostError} restartMayHelp={usbRestartMayHelp} error={usbError} busy={usbBusy} {acting}
     ondetach={detachUsb} onretry={loadUsb} onswitch={switchUsb} />
 {/if}
 

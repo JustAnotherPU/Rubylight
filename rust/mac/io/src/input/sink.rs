@@ -104,6 +104,7 @@ pub(crate) trait EventSink: Send {
     fn post(&mut self, event: &PostedEvent) -> Result<()>;
     fn cursor_location(&self) -> Option<(f64, f64)>;
     fn cursor_visible(&self) -> bool;
+    fn person_at_the_mac(&self) -> bool;
     fn initial_caps_lock(&self) -> bool;
 }
 
@@ -316,6 +317,7 @@ impl EventSink for CgEventSink {
         );
         let cg = self.build_cg_event(event)?;
         CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&cg));
+        butterpollo_input_policy::local_use::sent();
         Ok(())
     }
 
@@ -323,6 +325,10 @@ impl EventSink for CgEventSink {
         let event = CGEvent::new(None)?;
         let point = CGEvent::location(Some(&event));
         (point.x.is_finite() && point.y.is_finite()).then_some((point.x, point.y))
+    }
+
+    fn person_at_the_mac(&self) -> bool {
+        crate::wake::person_at_the_mac()
     }
 
     fn cursor_visible(&self) -> bool {

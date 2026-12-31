@@ -67,7 +67,8 @@ struct Watch {
 impl Sight {
     pub(super) fn new(has_xinput: bool) -> Self {
         Self {
-            no_xbox_driver: xbox_driver_missing(),
+            // Tests say it themselves: a Windows Server that runs them lacks it.
+            no_xbox_driver: !cfg!(test) && xbox_driver_missing(),
             has_xinput,
             look,
             watches: BTreeMap::new(),

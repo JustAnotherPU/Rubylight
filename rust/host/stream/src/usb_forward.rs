@@ -39,7 +39,12 @@ pub use relay::Attached;
 const READY_FOR: Duration = Duration::from_secs(10);
 /// How long the control loop waits to hear whether the PC is locked; it usually takes under a
 /// millisecond. After that the request waits as on a locked PC and the next pass looks again.
-const LOCK_WAIT: Duration = Duration::from_millis(50);
+/// Tests ask a made-up PC and need its answer, however busy the real one is.
+const LOCK_WAIT: Duration = if cfg!(any(test, feature = "test-support")) {
+    Duration::from_secs(10)
+} else {
+    Duration::from_millis(50)
+};
 /// How many devices one client may ask for within [`ATTEMPTS_WITHIN`]: a hub full at the start of
 /// a stream and some plugging about, not a program trying one description after the other.
 const ATTEMPTS: usize = 20;
@@ -69,6 +74,10 @@ pub trait Vhci: Send + Sync {
     fn install(&self, h: &crate::state::Shared) -> Result<()>;
     /// What the doctor finds the driver good for.
     fn driver(&self) -> Driver;
+    /// Whether a restart of the PC is the first thing to try when the driver fails.
+    fn restart_may_help(&self) -> bool {
+        false
+    }
     /// Whether the connection from `peer` to the relay listening at `relay` is the driver's:
     /// any process on the PC can reach a loopback port.
     fn is_driver(&self, peer: SocketAddr, relay: SocketAddr) -> Result<bool>;
@@ -100,6 +109,9 @@ impl Vhci for Usbip {
     }
     fn driver(&self) -> Driver {
         crate::usb_doctor::driver()
+    }
+    fn restart_may_help(&self) -> bool {
+        crate::usb_doctor::restart_may_help()
     }
     fn is_driver(&self, peer: SocketAddr, relay: SocketAddr) -> Result<bool> {
         butterpollo_win_io::input::UsbipDriver::connected(peer, relay)
@@ -425,6 +437,11 @@ impl UsbForwarding {
 
     pub(crate) fn installable(&self) -> bool {
         self.vhci().installable()
+    }
+
+    /// Whether a restart of the PC is the first thing to try if a device does not appear.
+    pub fn restart_may_help(&self) -> bool {
+        self.vhci().restart_may_help()
     }
 
     /// Installs the driver, which works then, if only once the PC restarted.

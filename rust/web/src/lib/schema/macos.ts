@@ -13,7 +13,6 @@ const offered = new Set([
   'couch_menu_corner_hold_ms', 'couch_menu_keyboard_chord', 'couch_menu_text_scale',
   'terminate_on_pause', 'remote_takeover_confirm', 'guest_join', 'guest_permission',
   'server_cmd', 'global_state_cmd', 'webhooks',
-  'library_limit_total', 'library_limit_steam', 'library_limit_epic', 'library_limit_gog', 'library_limit_local', 'library_limit_rom',
   'updates', 'update_check_interval', 'update_check_time', 'notify_pre_releases',
   'sunshine_name', 'enable_pairing', 'min_log_level', 'log_path',
   'quick_suspend', 'dvr_enabled', 'dvr_ring_seconds', 'dvr_max_ram_mb', 'dvr_quota_gb', 'dvr_directory',

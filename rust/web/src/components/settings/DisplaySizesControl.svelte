@@ -62,7 +62,7 @@
     <div class="size" data-row>
       {@render field(index, 'width', 'Width', '1280')}
       {@render field(index, 'height', 'Height', '1024')}
-      {@render field(index, 'refresh', 'Refresh rate (Hz)', '60')}
+      {@render field(index, 'refresh', 'Refresh rate (Hz)', '')}
       <RemoveButton label="Remove size {index + 1}" onclick={() => setSizes(sizes.filter((_, at) => at !== index))} />
       {#if problems[index]}<p class="error" id="{id}-{index}-error">{problems[index]}</p>{/if}
     </div>

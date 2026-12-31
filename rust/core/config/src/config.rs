@@ -580,8 +580,8 @@ impl Config {
     }
     /// Packet pacing: `auto` (the default: adaptive pacing for a client that
     /// reports a Wi-Fi or cellular route on H.264, HEVC and AV1), `always`
-    /// (every client and codec, PyroWave included), `off`, or a fixed rate
-    /// in kbps. An unreadable value is reported and reads as `auto`; a rate
+    /// (every client and codec, PyroWave included), `none`, `off` (slower on
+    /// Wi-Fi only, see [`PacketPacing::Off`]), or a fixed rate in kbps. An unreadable value is reported and reads as `auto`; a rate
     /// of 0 or below is no rate, as the earlier pacing limit read it.
     pub fn packet_pacing(&self) -> PacketPacing {
         let value = self.get(PACKET_PACING, "auto");
@@ -592,6 +592,8 @@ impl Config {
             PacketPacing::Always
         } else if s.eq_ignore_ascii_case("off") {
             PacketPacing::Off
+        } else if s.eq_ignore_ascii_case("none") {
+            PacketPacing::Unpaced
         } else {
             match parse_integer(value) {
                 Some(rate) if rate > 0 => PacketPacing::Fixed(rate),
@@ -615,12 +617,12 @@ impl Config {
     /// pacing: `always` for every client on every codec (codec 0-3, PyroWave
     /// included), `auto` for a client that reports a Wi-Fi or cellular route
     /// (`client_wireless`) on H.264, HEVC and AV1 (codec 0-2) while PyroWave
-    /// keeps its calibrated-pace policy, and never for `off` or a fixed rate.
+    /// keeps its calibrated-pace policy, and never for `off`, `none` or a fixed rate.
     pub fn adaptive_packet_pacing(&self, codec: u8, client_wireless: bool) -> bool {
         match self.packet_pacing() {
             PacketPacing::Always => codec <= 3,
             PacketPacing::Auto => client_wireless && codec <= 2,
-            PacketPacing::Off | PacketPacing::Fixed(_) => false,
+            PacketPacing::Off | PacketPacing::Unpaced | PacketPacing::Fixed(_) => false,
         }
     }
     /// The fixed packet pacing rate in kbps, `None` when Packet pacing is
@@ -633,11 +635,11 @@ impl Config {
         }
     }
     /// Pace like Wi-Fi after a lost keyframe or repeated frame loss. A
-    /// manual pacing rate keeps its own policy, an explicit `packet_pacing = off`
+    /// manual pacing rate keeps its own policy, an explicit `off` or `none`
     /// disables software pacing, and a stream owned by adaptive pacing uses that.
     pub fn keyframe_loss_pacing(&self, codec: u8, client_wireless: bool) -> bool {
         match self.packet_pacing() {
-            PacketPacing::Off | PacketPacing::Fixed(_) => false,
+            PacketPacing::Off | PacketPacing::Unpaced | PacketPacing::Fixed(_) => false,
             PacketPacing::Always => codec > 3,
             PacketPacing::Auto => !(client_wireless && codec <= 2),
         }
@@ -777,13 +779,13 @@ impl Config {
     pub fn pyrowave_fec_percentage(&self) -> i64 {
         self.integer("fec_percentage", 20)
     }
-    /// Seconds between automatic update checks (`update_check_interval`, an
-    /// hour unless set); 0 or less is no check, as is Updates `off`.
+    /// Seconds between automatic update checks (`update_check_interval`, a
+    /// day unless set); 0 or less is no check, as is Updates `off`.
     pub fn update_check_interval(&self) -> i64 {
         if self.updates() == UpdatesMode::Off {
             0
         } else {
-            self.integer(UPDATE_CHECK_INTERVAL, 3600)
+            self.integer(UPDATE_CHECK_INTERVAL, 86400)
         }
     }
     /// `update_check_time`: the time of day (`HH:MM` on this PC's clock) of

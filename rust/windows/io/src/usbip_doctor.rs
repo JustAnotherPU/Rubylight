@@ -7,10 +7,15 @@
 //! Repair reuses Rubylight's bounded PnP restart (`butterpollo_win_pnp::restart_verified_devnode`)
 //! and the existing Authenticode + SHA-256 verified `drivers\usbip\install.ps1` offline package.
 
+mod first;
+
 use anyhow::{Context, Result, bail};
-use butterpollo_session::usbip_doctor::{
-    DevnodeProbe, Diagnosis, EXPECTED_VERSION, LEGACY_SERVICE_NAMES, RepairOutcome, ServiceProbe,
-    UsbipProbe, filter_legacy_entries,
+use butterpollo_session::{
+    host_service,
+    usbip_doctor::{
+        DevnodeProbe, Diagnosis, EXPECTED_VERSION, LEGACY_SERVICE_NAMES, RepairOutcome,
+        ServiceProbe, UsbipProbe, filter_legacy_entries,
+    },
 };
 use butterpollo_win_pnp::{
     RestartOutcome, devnode_status, registry_strings, restart_verified_devnode,
@@ -101,10 +106,35 @@ fn matches_vhci_devnode(hardware_ids: &[String], service: Option<&str>) -> bool 
     }) || service.is_some_and(|svc| svc.eq_ignore_ascii_case(VHCI_SERVICE_NAME))
 }
 
-fn enumerate_vhci_devnodes() -> Result<(DevInfoSet, Vec<(SP_DEVINFO_DATA, String)>)> {
-    // SAFETY: static `ROOT` enumerator literal; read-only enumeration of present root devnodes.
+/// Devices with their hardware IDs, one or all. They are good while the set lives.
+type Devnodes<Ids> = (DevInfoSet, Vec<(SP_DEVINFO_DATA, Ids)>);
+
+fn enumerate_vhci_devnodes() -> Result<Devnodes<String>> {
+    let (set, found) = enumerate_devnodes(w!("ROOT"), matches_vhci_devnode)?;
+    let named = |(device, ids): (SP_DEVINFO_DATA, Vec<String>)| {
+        let known = |id: &&String| {
+            VHCI_HARDWARE_IDS
+                .iter()
+                .any(|expected| id.eq_ignore_ascii_case(expected))
+        };
+        let id = ids.iter().find(known).or_else(|| ids.first()).cloned();
+        (
+            device,
+            id.unwrap_or_else(|| VHCI_HARDWARE_IDS[0].to_owned()),
+        )
+    };
+    Ok((set, found.into_iter().map(named).collect()))
+}
+
+/// The devices of `enumerator` that are present and `wanted` by hardware IDs and service, each with
+/// all its hardware IDs.
+fn enumerate_devnodes(
+    enumerator: PCWSTR,
+    wanted: impl Fn(&[String], Option<&str>) -> bool,
+) -> Result<Devnodes<Vec<String>>> {
+    // SAFETY: a static enumerator literal; read-only enumeration of present devnodes.
     let handle =
-        unsafe { SetupDiGetClassDevsW(None, w!("ROOT"), None, DIGCF_ALLCLASSES | DIGCF_PRESENT)? };
+        unsafe { SetupDiGetClassDevsW(None, enumerator, None, DIGCF_ALLCLASSES | DIGCF_PRESENT)? };
     let set = DevInfoSet(handle);
     let mut matches = Vec::new();
     for index in 0..1024u32 {
@@ -120,18 +150,8 @@ fn enumerate_vhci_devnodes() -> Result<(DevInfoSet, Vec<(SP_DEVINFO_DATA, String
                 let service = registry_strings(set.0, &device, SPDRP_SERVICE)
                     .ok()
                     .and_then(|values| values.into_iter().next());
-                if matches_vhci_devnode(&hardware_ids, service.as_deref()) {
-                    let matched_hwid = hardware_ids
-                        .iter()
-                        .find(|id| {
-                            VHCI_HARDWARE_IDS
-                                .iter()
-                                .any(|expected| id.eq_ignore_ascii_case(expected))
-                        })
-                        .or_else(|| hardware_ids.first())
-                        .cloned()
-                        .unwrap_or_else(|| VHCI_HARDWARE_IDS[0].to_owned());
-                    matches.push((device, matched_hwid));
+                if wanted(&hardware_ids, service.as_deref()) {
+                    matches.push((device, hardware_ids));
                 }
             }
             Err(error) if error.code() == ERROR_NO_MORE_ITEMS.to_hresult() => break,
@@ -421,6 +441,12 @@ pub fn inspect(
     }
 }
 
+/// Whether the driver runs since its first installation without the restart of Windows its installer
+/// asks for. Until that has happened, it is the first thing to try.
+pub fn restart_may_help() -> bool {
+    crate::service::usb_restart_may_help()
+}
+
 /// Execute the safe repair plan computed by [`butterpollo_session::usbip_doctor::diagnose`].
 /// `installed`: this is the installed service's host ([`crate::service::is_installed_host`]).
 pub fn repair(install_dir: &Path, diagnosis: &Diagnosis, installed: bool) -> Result<RepairOutcome> {
@@ -464,6 +490,7 @@ pub fn repair(install_dir: &Path, diagnosis: &Diagnosis, installed: bool) -> Res
         }
     }
 
+    let first = plan.run_installer && first::is_first(&diagnosis.probe);
     let steps = repair_driver_steps(
         plan,
         &mut outcome,
@@ -472,12 +499,12 @@ pub fn repair(install_dir: &Path, diagnosis: &Diagnosis, installed: bool) -> Res
         restart_vhci_devnodes,
         || run_bundled_installer(install_dir),
     );
-    if steps.is_ok() {
-        // The installer may have made the device anew.
-        outcome.restart_required |= settle_access(installed);
-    }
-    if outcome.restart_required
-        && let Err(error) = crate::service::note_usb_restart()
+    // The installer may have made the device anew.
+    let stopped = steps.is_ok() && settle_access(installed);
+    outcome.restart_required |= stopped;
+    let first = first && steps.is_ok() && !stopped;
+    if let Some(note) = restart_note(&mut outcome, first, first::works)
+        && let Err(error) = crate::service::note_usb_restart(note)
     {
         tracing::warn!(error = %format!("{error:#}"), "that Windows must restart for the USB driver is not noted");
     }
@@ -485,6 +512,24 @@ pub fn repair(install_dir: &Path, diagnosis: &Diagnosis, installed: bool) -> Res
 
     crate::input::invalidate_usbip_cache();
     Ok(outcome)
+}
+
+/// What to note until Windows restarts. The installer asks for a restart every time. After the `first`
+/// installation that `works` without one it may only help; after every other one Windows needs it.
+fn restart_note(
+    outcome: &mut RepairOutcome,
+    first: bool,
+    works: impl FnOnce() -> bool,
+) -> Option<&'static str> {
+    if !outcome.restart_required {
+        return None;
+    }
+    outcome.restart_required = !(first && works());
+    Some(if outcome.restart_required {
+        host_service::RESTART_USB
+    } else {
+        crate::service::RESTART_USB_MAY_HELP
+    })
 }
 
 /// Limits who may use the driver, if Rubylight installed it (`butterpollo_win_pnp::usb_driver`).
@@ -1150,6 +1195,25 @@ mod tests {
         })
         .unwrap_err();
         assert!(failed.to_string().contains("stderr detail"), "{failed}");
+    }
+
+    #[test]
+    fn only_a_first_installation_that_works_goes_without_the_restart() {
+        use crate::service::RESTART_USB_MAY_HELP;
+        use host_service::RESTART_USB;
+        let after = |asked, first, works| {
+            let mut outcome = RepairOutcome {
+                restart_required: asked,
+                ..Default::default()
+            };
+            let note = restart_note(&mut outcome, first, || works);
+            (note, outcome.restart_required)
+        };
+        assert_eq!(after(true, true, true), (Some(RESTART_USB_MAY_HELP), false));
+        assert_eq!(after(true, true, false), (Some(RESTART_USB), true));
+        // A repair or a newer version.
+        assert_eq!(after(true, false, true), (Some(RESTART_USB), true));
+        assert_eq!(after(false, true, true), (None, false));
     }
 
     #[test]
