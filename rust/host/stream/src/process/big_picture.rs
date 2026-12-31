@@ -65,6 +65,8 @@ impl BigPictureLook {
                 started != 0 && butterpollo_win_io::process::creation_time(pid) == started
             });
             self.state.closed = self.state.watch.closed(now, look);
+        } else {
+            self.state.watch.unsure();
         }
         self.state.next = now + EVERY;
         self

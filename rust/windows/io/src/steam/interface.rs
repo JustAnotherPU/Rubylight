@@ -48,13 +48,8 @@ impl Interface {
             .min_by_key(|process| process.started)
             .map(|process| (process.pid, process.started));
         if let Some(client) = client.filter(|_| client != self.client) {
-            let logs = PathBuf::from(image_path(client.0)?).parent()?.join("logs");
-            if logs != self.logs {
-                *self = Self {
-                    logs,
-                    ..Self::default()
-                };
-            }
+            // Another Steam's logs show as cut.
+            self.logs = PathBuf::from(image_path(client.0)?).parent()?.join("logs");
             self.client = Some(client);
         }
         let logs = &self.logs;
@@ -63,13 +58,15 @@ impl Interface {
             super::as_session_user_strict(|| super::open_local_plain_file(&logs.join(name)))?
                 .map(|(file, _)| file)
         };
-        self.windows.read(&self.log.next("webhelper", open));
-        self.games
-            .read(&self.game_log.next("gameprocess_log", open));
+        let games = self.game_log.next("gameprocess_log", open)?;
+        self.games.read(&games);
+        let windows = self.log.next("webhelper", open)?;
+        self.windows.read(&windows);
         Some(Look {
             client,
             big_picture: client.is_some() && shown(self.windows.big_picture, &processes),
             desktop: client.is_some() && shown(self.windows.desktop, &processes),
+            cut: windows.cut,
             game: self.games.running(&processes)
                 || client.is_some() && super::account::game_runs() == Some(true),
         })
