@@ -796,9 +796,9 @@ mod notice_tests {
         // Another prefix and an IPv4 peer have their own count, however the address is written.
         assert!(may_notify(&mut notices, ip("fd00:1:2:4::1"), soon));
         for _ in 0..NOTICE_BURST {
-            assert!(may_notify(&mut notices, ip("::ffff:192.168.4.9"), soon));
+            assert!(may_notify(&mut notices, ip("::ffff:192.168.1.9"), soon));
         }
-        assert!(!may_notify(&mut notices, ip("192.168.4.9"), soon));
+        assert!(!may_notify(&mut notices, ip("192.168.1.9"), soon));
         // The first notice leaves the window: one more may show.
         assert!(may_notify(
             &mut notices,
@@ -821,14 +821,14 @@ mod notice_tests {
         // start a legacy pairing, as a stock LAN client does.
         for (peer, local) in [
             ("127.0.0.1:47984", "127.0.0.1:47984"),
-            ("192.168.4.20:5000", "192.168.4.69:47984"),
+            ("192.168.1.20:5000", "192.168.1.69:47984"),
             ("10.0.0.2:9", "10.0.0.1:47984"),
             ("100.64.1.2:9", "100.64.1.1:47984"),
             ("[::1]:9", "[::1]:47984"),
             ("[fd00:1:2:3::1]:9", "[fd00::1]:47984"),
             // A device of the built-in Tailscale, also on a host that listens on one address.
             ("127.78.4.5:9", "127.0.0.1:47989"),
-            ("127.78.4.5:9", "192.168.4.69:47989"),
+            ("127.78.4.5:9", "192.168.1.69:47989"),
         ] {
             assert!(
                 pairing_initiation_allowed(addr(peer), addr(local)),
@@ -837,17 +837,17 @@ mod notice_tests {
         }
         // An internet peer may not: it would get the offline PIN oracle.
         for (peer, local) in [
-            ("8.8.8.8:5000", "192.168.4.69:47984"),
-            ("203.0.113.9:47984", "192.168.4.69:47984"),
+            ("8.8.8.8:5000", "192.168.1.69:47984"),
+            ("203.0.113.9:47984", "192.168.1.69:47984"),
             // A CGNAT neighbour is in the same 100.64/10 space by address, but
             // arriving on this PC's LAN address puts it on the internet side
             // of the NAT, not on the local network: refused like `/play`.
-            ("100.64.1.2:9", "192.168.4.69:47984"),
+            ("100.64.1.2:9", "192.168.1.69:47984"),
             ("100.64.1.2:9", "127.0.0.1:47984"),
             // A tunnel of Play over the internet.
             ("127.77.4.5:9", "127.0.0.1:47989"),
             // Addresses that only read like it.
-            ("78.127.4.5:9", "192.168.4.69:47989"),
+            ("78.127.4.5:9", "192.168.1.69:47989"),
             ("[::127.78.4.5]:9", "[::1]:47989"),
             ("[64:ff9b::7f4e:405]:9", "[::1]:47989"),
         ] {

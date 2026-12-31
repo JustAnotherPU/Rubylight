@@ -467,7 +467,7 @@ mod lan_priority_tests {
 #[test]
 fn tunnels_reach_the_hosts_ports_where_it_listens() {
     let any: IpAddr = "::".parse().unwrap();
-    let one: IpAddr = "192.168.4.69".parse().unwrap();
+    let one: IpAddr = "192.168.1.69".parse().unwrap();
     let v6 = IpAddr::from(std::net::Ipv6Addr::LOCALHOST);
     let v4 = IpAddr::from(Ipv4Addr::LOCALHOST);
     assert_eq!(own_address(any, false), (v6, false));
