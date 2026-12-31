@@ -55,8 +55,32 @@ pub(super) fn remember(prepared: &Prepared) -> Option<()> {
     let app = guard
         .as_mut()
         .filter(|a| a.generation == generation && a.display.as_ref() == Some(identity))?;
+    windows.watch();
     app.displaced = Some((identity.clone(), windows));
     Some(())
+}
+
+/// A stream of the same game is about to start, with its display not there yet.
+pub(super) fn before_return(h: &Shared, launch: &Launch) {
+    let mine = |a: &&mut crate::process::RunningApp| {
+        a.id == launch.app_id && a.owner == launch.client.uuid && !a.background
+    };
+    // Out of the app meanwhile: no desktop I/O under its lock.
+    let taken = {
+        let mut guard = h.current_app.lock().unwrap();
+        guard
+            .as_mut()
+            .filter(mine)
+            .and_then(|a| Some((a.generation.clone(), a.displaced.take()?)))
+    };
+    let Some((generation, (identity, mut windows))) = taken else {
+        return;
+    };
+    butterpollo_win_io::input::on_input_desktop(|| windows.leave_moved());
+    let mut guard = h.current_app.lock().unwrap();
+    if let Some(app) = guard.as_mut().filter(|a| a.generation == generation) {
+        app.displaced.get_or_insert((identity, windows));
+    }
 }
 
 /// The windows of a game that Pause and play took out of `current_app`, where

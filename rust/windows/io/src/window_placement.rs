@@ -6,6 +6,8 @@ use std::{
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     time::{Duration, Instant},
 };
+mod settled;
+use settled::{Settled, stays_put};
 use windows::{
     Win32::{
         Foundation::*, Graphics::Dwm::*, Graphics::Gdi::*, System::Threading::*,
@@ -373,12 +375,13 @@ pub(crate) fn move_window(candidate: &Candidate, to: Rect) -> bool {
     }
 }
 
-/// Visible game windows just before their monitor leaves. A later input
-/// anywhere on this desktop gives the person at the PC the final say.
+/// Visible game windows just before their monitor leaves. Whoever then moves one of
+/// them at the PC has the final say about it.
 #[derive(Default)]
 pub struct Displaced {
     input: u32,
     windows: BTreeMap<(isize, u32), (Rect, Rect)>,
+    settled: Settled,
 }
 
 impl Displaced {
@@ -389,7 +392,40 @@ impl Displaced {
             .filter(|c| c.monitor == source)
             .map(|c| ((c.window.0 as isize, c.pid), (c.rect, c.monitor)))
             .collect();
-        (!windows.is_empty()).then_some(Self { input, windows })
+        tracing::info!(
+            windows = windows.len(),
+            "noted the game's windows on the stream's display before it goes"
+        );
+        (!windows.is_empty()).then(|| Self {
+            input,
+            windows,
+            settled: Settled::default(),
+        })
+    }
+
+    /// Note where the windows come to rest once their monitor is gone, from a thread of
+    /// its own. Until that is known, any input at the PC leaves them alone.
+    pub fn watch(&self) {
+        self.settled.watch(&self.windows);
+    }
+
+    /// Before the stream's display comes back and moves everything again: forget the
+    /// windows somebody at the PC has moved. Input alone says nothing about them, as a
+    /// game or a tool can send it with nobody there.
+    pub fn leave_moved(&mut self) {
+        if crate::wake::unchanged_since(self.input) {
+            return;
+        }
+        let resting = self.settled.places();
+        let before = self.windows.len();
+        self.windows
+            .retain(|window, _| stays_put(resting.get(window), settled::place(*window)));
+        tracing::info!(
+            left = before - self.windows.len(),
+            to_return = self.windows.len(),
+            rest_known = !resting.is_empty(),
+            "the PC had input since the stream's display went away; a game window that was moved since stays where it is"
+        );
     }
 
     /// Input up to now was not about these windows: their game was paused
@@ -404,17 +440,10 @@ impl Displaced {
     /// can still take them away again ([`Returned::look`]).
     pub fn restore(self, pids: &BTreeSet<u32>, target: Rect) -> Returned {
         let mut returned = Returned::default();
-        if !crate::wake::unchanged_since(self.input) {
-            tracing::info!(
-                windows = self.windows.len(),
-                "left the game's windows where they are: somebody used the PC since the stream's display went away"
-            );
-            return returned;
-        }
         // From here on: a press before the return moved nothing off the stream.
         snap_keys();
         for ((handle, pid), (rect, monitor)) in self.windows {
-            if !pids.contains(&pid) || !crate::wake::unchanged_since(self.input) {
+            if !pids.contains(&pid) {
                 continue;
             }
             let window = HWND(handle as _);
@@ -650,6 +679,92 @@ mod tests {
     use anyhow::{Context, Result};
 
     const SOON: Duration = Duration::from_millis(100);
+
+    /// #465: a game that sends input itself, or a mouse on a shaky desk.
+    #[test]
+    #[ignore = "opens a window for ten seconds and needs a signed-in desktop"]
+    fn input_alone_does_not_keep_a_game_window_off_the_stream() -> Result<()> {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
+        };
+        let pids = BTreeSet::from([std::process::id()]);
+        // SAFETY: a window of this thread, moved and destroyed only here.
+        let window = unsafe {
+            let style = WS_POPUP | WS_VISIBLE;
+            let (class, none) = (windows::core::w!("STATIC"), None);
+            CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                class,
+                None,
+                style,
+                100,
+                100,
+                300,
+                200,
+                none,
+                None,
+                None,
+                None,
+            )?
+        };
+        let put = |x: i32| unsafe {
+            // SAFETY: as above.
+            SetWindowPos(
+                window,
+                None,
+                x,
+                100,
+                300,
+                200,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+        };
+        let input = || {
+            let mi = MOUSEINPUT {
+                dwFlags: MOUSEEVENTF_MOVE,
+                ..Default::default()
+            };
+            let input = INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 { mi },
+            };
+            // SAFETY: one initialized input that moves nothing.
+            assert_eq!(unsafe { SendInput(&[input], size_of::<INPUT>() as i32) }, 1);
+            std::thread::sleep(SOON);
+        };
+        let source = windows_of(&pids).first().context("no window")?.monitor;
+        for moved_by_somebody in [false, true] {
+            put(100)?;
+            let mut saved = Displaced::capture(&pids, source).context("nothing noted")?;
+            saved.watch();
+            put(500)?;
+            std::thread::sleep(Duration::from_secs(5));
+            assert_eq!(saved.settled.places().len(), 1);
+            input();
+            if moved_by_somebody {
+                put(600)?;
+            }
+            saved.leave_moved();
+            let target = Rect {
+                x: source.x + 1000,
+                ..source
+            };
+            let returned = saved.restore(&pids, target);
+            assert_eq!(returned.is_empty(), moved_by_somebody);
+            let now = windows_of(&pids).first().context("window lost")?.rect;
+            assert_eq!(
+                now.x,
+                if moved_by_somebody {
+                    600
+                } else {
+                    1100 - source.x
+                }
+            );
+        }
+        // SAFETY: as above.
+        unsafe { DestroyWindow(window)? };
+        Ok(())
+    }
 
     #[test]
     fn a_window_windows_takes_off_the_stream_returns_to_it() {
