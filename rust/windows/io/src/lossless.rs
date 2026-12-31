@@ -312,9 +312,13 @@ fn key(code: u16, up: bool) -> INPUT {
     }
 }
 fn send(inputs: &[INPUT]) -> bool {
-    // SAFETY: `inputs` outlives the call, its length is passed by the slice, and the size is
-    // INPUT's.
-    unsafe { SendInput(inputs, size_of::<INPUT>() as i32) as usize == inputs.len() }
+    // Nobody at the PC pressed these: a game's window must still find its way back to the stream.
+    crate::wake::own_input(
+        // SAFETY: `inputs` outlives the call, its length is passed by the slice, and the size is
+        // INPUT's.
+        || unsafe { SendInput(inputs, size_of::<INPUT>() as i32) as usize == inputs.len() },
+        |sent| *sent,
+    )
 }
 /// Press `modifiers` and `code`, then release them in reverse.
 pub fn press(modifiers: &[u16], code: u16) -> bool {

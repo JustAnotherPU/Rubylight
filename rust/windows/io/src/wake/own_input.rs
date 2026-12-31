@@ -1,4 +1,4 @@
-//! Tells the input Rubylight sends of its own accord (the launch's wake of the display, Ctrl on the lock screen) from a person at the PC. To Windows both are the last input.
+//! Tells the input Rubylight sends of its own accord (the launch's wake of the display, Ctrl on the lock screen, the key that brings a window to the front) from a person at the PC. To Windows both are the last input.
 use super::last_input_tick;
 use std::sync::{Mutex, PoisonError};
 use windows::Win32::System::SystemInformation::GetTickCount;
@@ -113,6 +113,21 @@ mod tests {
         assert!(!unchanged(noted, 200_000, launch));
         let reconnect = Some(OwnInput::next(launch, 200_000, 400_000, 400_010));
         assert!(!unchanged(noted, 400_005, reconnect));
+    }
+
+    #[test]
+    fn the_key_that_brings_a_window_to_the_front_is_nobody_either() {
+        // Seen in a real run: the launch wakes the display, the stream's display goes, the host
+        // brings the game's window to the front, and the reconnect wakes the display again.
+        let launch = Some(OwnInput::next(None, SAVED, 90_000, 90_010));
+        let noted = by_a_person(90_005, launch);
+        let front = Some(OwnInput::next(launch, 90_005, 114_000, 114_001));
+        let reconnect = Some(OwnInput::next(front, 114_000, 177_000, 177_010));
+        assert!(unchanged(noted, 177_005, reconnect));
+        // A test must not type, so this only reads that the key is noted as one of ours.
+        let source = include_str!("../lossless.rs");
+        let send = source.split("\nfn send(").nth(1).unwrap();
+        assert!(send[..send.find("\n}").unwrap()].contains("own_input("));
     }
 
     #[test]
