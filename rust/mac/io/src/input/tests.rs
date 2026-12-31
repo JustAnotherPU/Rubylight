@@ -1274,6 +1274,32 @@ fn caps_lock_toggles_on_press_only_and_sets_alpha_shift_flag() {
 }
 
 #[test]
+fn a_held_caps_lock_switches_once() {
+    let _guard = lock_tests();
+    clear_test_clock();
+    let sink = MockSink::new((0.0, 0.0));
+    let mut injector = make_injector(
+        "display-1",
+        "key_repeat_delay=15\nkey_repeat_frequency=100",
+        sink.clone(),
+        dual_displays,
+        Duration::from_millis(500),
+    );
+    injector.apply(&key_event(0x14, true)).unwrap();
+    assert!(injector.next_due().is_none(), "nothing repeats");
+    // A client that repeats the key itself.
+    injector.apply(&key_event(0x14, true)).unwrap();
+    injector.apply(&key_event(0x14, false)).unwrap();
+    let flags = CGEventFlags::MaskAlphaShift.bits();
+    let event = |down| PostedEvent::FlagsChanged {
+        keycode: KVK_CAPS_LOCK,
+        down,
+        flags,
+    };
+    assert_eq!(sink.take_events(), vec![event(true), event(false)]);
+}
+
+#[test]
 fn key_repeat_fires_with_autorepeat_flag_and_cancels_on_suspend_or_release() {
     let _guard = lock_tests();
     clear_test_clock();
@@ -1936,4 +1962,83 @@ fn transport_keys_release_on_disconnect() {
             ]
         );
     }
+}
+
+#[test]
+fn volume_keys_reach_the_mac_unless_a_stream_keeps_it_quiet() {
+    use butterpollo_session::input_dispatch::Record;
+    let press = |code, extended, down| Record::Key {
+        code,
+        extended,
+        down,
+    };
+    let media = |key, down| PostedEvent::Media { key, down };
+    for (vk, scan, key) in [(0xaf, 0x30, 0), (0xae, 0x2e, 1), (0xad, 0x20, 7)] {
+        for (code, extended) in [(Key::Virtual(vk), false), (Key::Scan(scan), true)] {
+            let held = [true, true, false].map(|down| press(code, extended, down));
+            let posted = |quiet| {
+                let sink = MockSink::new((0.0, 0.0));
+                let backend = super::backend::Backend::new(
+                    Box::new(sink.clone()),
+                    true,
+                    Duration::from_millis(500),
+                    Instant::now,
+                    quiet,
+                );
+                assert!(backend.inject(&held).1.is_ok());
+                sink.take_events()
+            };
+            // Held, the volume goes on, and mute switches once.
+            let mut heard = vec![media(key, true); if key == 7 { 1 } else { 2 }];
+            heard.push(media(key, false));
+            assert_eq!(posted(|| false), heard, "{code:?}");
+            assert_eq!(posted(|| true), [media(key, false)], "{code:?}");
+        }
+    }
+}
+
+/// What the two keys type in Apple's layouts, read with `UCKeyTranslate`; an ANSI and an ISO
+/// keyboard type get the same.
+#[test]
+fn the_keys_beside_1_and_left_shift_follow_the_macs_layout() {
+    let _guard = lock_tests();
+    let (grave, section) = (super::keymap::KVK_ANSI_GRAVE, KVK_ISO_SECTION);
+    // (layout, beside the left Shift, beside the 1, made for that extra key)
+    for (layout, shift, one, iso) in [
+        ("US and British", '`', '§', false),
+        ("German", '<', '^', true),
+        ("French", '<', '@', true),
+        ("Spanish", '<', 'º', true),
+        ("Swedish", '<', '§', true),
+        ("Czech", '\\', '<', true),
+        ("Hungarian", 'í', '0', true),
+        ("Polish Pro", '`', '§', false),
+        ("Korean", '₩', '§', false),
+        ("Hebrew", ';', '\0', false),
+    ] {
+        super::layout_told(&format!("{} {}", shift as u32, one as u32));
+        let sink = MockSink::new((0.0, 0.0));
+        let mut injector = make_injector(
+            "display-1",
+            "",
+            sink.clone(),
+            dual_displays,
+            Duration::from_millis(500),
+        );
+        let mut typed = |vk| {
+            injector.apply(&key_event(vk, true)).unwrap();
+            injector.apply(&key_event(vk, false)).unwrap();
+            let PostedEvent::Key { keycode, .. } = sink.take_events()[0] else {
+                panic!("no key")
+            };
+            keycode
+        };
+        let expected = if iso {
+            (section, grave)
+        } else {
+            (grave, section)
+        };
+        assert_eq!((typed(0xc0), typed(0xe2)), expected, "{layout}");
+    }
+    super::layout_told("96 167");
 }

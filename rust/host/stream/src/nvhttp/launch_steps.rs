@@ -937,7 +937,7 @@ pub(super) fn prepare_launch_app(
                     Some(Box::new(std::sync::Arc::new(route)));
             }
         } else if config.boolean("stream_audio", true)
-            && config.get("audio_capture_mode", "system") == "system"
+            && crate::stream::routes_pc_sound(&config, launch)
             && !(launch.role == Role::RemoteMonitor
                 && config.boolean("remote_monitor_mute_audio", false))
         {
