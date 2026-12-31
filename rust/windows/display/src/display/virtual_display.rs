@@ -412,6 +412,7 @@ impl VirtualDisplay {
     /// Finish only after virtual HDR settings have settled. Afterwards the
     /// user is free to change displays without a stream overriding them.
     pub(super) fn finish_hotplug(&mut self, stage: &str) -> Result<()> {
+        self.stand_upright(stage);
         if self.startup_protection.is_some() {
             // Refresh the owned display's name first: on a recovery retry it
             // may be stale, and applying the mode under it could retime
@@ -442,7 +443,7 @@ impl VirtualDisplay {
             // clobbering its outcome with an unknown-mode retry.
             let after_settle = current_timing(&self.name).ok();
             if after_settle.is_some() && timing_drifted(before_settle, after_settle) {
-                self.apply_mode(stage);
+                self.apply_mode_after_layout(stage);
             }
         } else {
             self.apply_mode(stage);
@@ -464,9 +465,16 @@ impl VirtualDisplay {
     pub(super) fn apply_mode_exact(&self, stage: &str) -> bool {
         self.apply_mode_with(stage, true)
     }
+    /// [`Self::apply_mode`] once a layout was applied, which can bring a turn back.
+    pub(super) fn apply_mode_after_layout(&self, stage: &str) {
+        self.stand_upright(stage);
+        self.apply_mode(stage);
+    }
     /// Windows keeps a rotation for each set of displays, so one turn of this display (in
     /// Windows' settings, by a driver's hotkey or a game) comes back with every later stream.
     /// The display is made in the stream's shape: turned, it cannot show the stream's mode.
+    /// Only where Windows can have recalled one: when a display arrives and after a layout, not
+    /// when a live display's refresh or HDR changes, which may find the player's own fresh turn.
     fn stand_upright(&self, stage: &str) {
         let held = self.rotation.load(std::sync::atomic::Ordering::Relaxed);
         let Ok(id) = self.hotplug_monitor().map(|owned| &owned.device_id) else {
@@ -488,7 +496,6 @@ impl VirtualDisplay {
         }
     }
     fn apply_mode_with(&self, stage: &str, exact: bool) -> bool {
-        self.stand_upright(stage);
         let (width, height, rate) = self.mode;
         let result = if exact {
             Topology::set_mode_rate_exact(
