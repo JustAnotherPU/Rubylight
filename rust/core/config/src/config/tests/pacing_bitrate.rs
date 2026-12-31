@@ -375,6 +375,27 @@ fn a_layer_with_some_pacing_switches_folds_over_the_layers_below() {
             serde_json::json!({"pacing_max_bitrate_kbps": 60000}),
             "60000",
         ),
+        // Off on the host stays off for a device that only took back another switch.
+        (
+            "packet_pacing=none",
+            serde_json::json!({"host_adaptive_pacing": false}),
+            "none",
+        ),
+        (
+            "packet_pacing=none",
+            serde_json::json!({"pacing_max_bitrate_kbps": 0}),
+            "none",
+        ),
+        (
+            "packet_pacing=none",
+            serde_json::json!({"wireless_adaptive_pacing": false}),
+            "off",
+        ),
+        (
+            "packet_pacing=none",
+            serde_json::json!({"wireless_adaptive_pacing": true}),
+            "auto",
+        ),
     ] {
         let layer = layer.as_object().unwrap().clone();
         let mut migrated = layer.clone();
