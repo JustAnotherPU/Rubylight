@@ -3,7 +3,10 @@
 use socket2::{Domain, SockAddr, Socket, Type};
 use std::{
     io,
-    os::{fd::OwnedFd, unix::net::UnixStream},
+    os::{
+        fd::{AsRawFd, OwnedFd},
+        unix::net::UnixStream,
+    },
     path::{Path, PathBuf},
 };
 
@@ -14,7 +17,57 @@ pub fn open(path: &Path) -> io::Result<UnixStream> {
     socket.set_nonblocking(true)?;
     socket.connect(&SockAddr::unix(path)?)?;
     socket.set_nonblocking(false)?;
+    // Another user's desktop would see what the player types, and show them its own picture.
+    // SAFETY: always succeeds.
+    if peer(&socket)?.uid != unsafe { libc::geteuid() } {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     Ok(OwnedFd::from(socket).into())
+}
+
+/// The process at the other end.
+pub(crate) fn peer(socket: &impl AsRawFd) -> io::Result<libc::ucred> {
+    let mut peer = libc::ucred {
+        pid: 0,
+        uid: u32::MAX,
+        gid: u32::MAX,
+    };
+    let mut size = size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: the socket is live and peer has exactly the size passed to getsockopt.
+    let result = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut peer).cast(),
+            &mut size,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(peer)
+}
+
+#[test]
+fn a_socket_of_another_user_is_refused() {
+    let dir = std::env::temp_dir().join(format!("rl-owner-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let own = std::os::unix::net::UnixListener::bind(dir.join("own")).unwrap();
+    assert!(open(&dir.join("own")).is_ok());
+    drop(own);
+    std::fs::remove_dir_all(&dir).unwrap();
+    // The one that nearly every system has, and that takes connections from everybody.
+    let system = Path::new("/run/dbus/system_bus_socket");
+    // SAFETY: always succeeds.
+    if unsafe { libc::geteuid() } == 0 || UnixStream::connect(system).is_err() {
+        eprintln!("not run: no other user's socket");
+        return;
+    }
+    let refused = open(system).unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
+    // Named as the desktop's, it is not exchanged for another one either.
+    assert!(resolve(Some(system), || panic!("looked for another")).is_none());
 }
 
 /// Never guess between two live sessions, or redirect when the chosen socket
