@@ -25,10 +25,15 @@ pub(super) const MAX_PIXELS: u32 = 8192;
 
 /// Pixels per point. macOS starts a display this wide at half its size, so it gets the same pixels
 /// at double density, as on a 4K screen. Choosing the full size afterwards is no way out: such a
-/// display stays connected when it is released, and the next one never comes on.
-pub(super) fn density(width: u32, height: u32) -> u32 {
+/// display stays connected when it is released, and the next one never comes on. A smaller one is
+/// `dense` when the device or the console asks for it.
+pub(in crate::display) fn density((width, height, _): Timing, dense: bool) -> u32 {
     let halves = width.is_multiple_of(2) && height.is_multiple_of(2);
-    if width >= 3840 && halves { 2 } else { 1 }
+    if (dense || width >= 3840) && halves {
+        2
+    } else {
+        1
+    }
 }
 
 struct Classes {
@@ -151,8 +156,9 @@ impl Platform for Mac {
         })
     }
 
-    fn apply(&self, display: &Self::Display, (width, height, mhz): Timing) -> Result<()> {
-        let density = density(width, height);
+    fn apply(&self, display: &Self::Display, mode: Timing, dense: bool) -> Result<()> {
+        let density = density(mode, dense);
+        let (width, height, mhz) = mode;
         let classes = Classes::get().context(UNAVAILABLE)?;
         autoreleasepool(|_| {
             // SAFETY: Classes::get checked these selectors and display is the retained object
@@ -180,8 +186,8 @@ impl Platform for Mac {
         })
     }
 
-    fn pick(&self, id: u32, mode: Timing, until: Instant) -> Result<()> {
-        pick::pick(id, mode, until)
+    fn pick(&self, id: u32, mode: Timing, dense: bool, until: Instant) -> Result<()> {
+        pick::pick(id, mode, density(mode, dense), until)
     }
 
     fn visible(&self, id: u32) -> bool {
@@ -190,6 +196,10 @@ impl Platform for Mac {
 
     fn shown(&self, id: u32) -> Option<Timing> {
         cg::current_virtual_timing(id)
+    }
+
+    fn dots(&self, id: u32) -> Option<u32> {
+        cg::current_density(id)
     }
 
     fn release(&self, display: Self::Display) {
@@ -203,7 +213,7 @@ mod tests {
 
     #[test]
     fn displays_macos_would_halve_are_dense_instead() {
-        for (size, dots) in [
+        for ((w, h), dots) in [
             ((1920, 1080), 1),
             ((3440, 1440), 1),
             ((3840, 1600), 2),
@@ -211,7 +221,9 @@ mod tests {
             ((7680, 4320), 2),
             ((3841, 2160), 1),
         ] {
-            assert_eq!(density(size.0, size.1), dots, "{size:?}");
+            assert_eq!(density((w, h, 60_000), false), dots, "{w}x{h}");
         }
+        assert_eq!(density((2752, 2064, 120_000), true), 2);
+        assert_eq!(density((2751, 2064, 120_000), true), 1);
     }
 }

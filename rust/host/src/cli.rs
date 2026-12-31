@@ -70,9 +70,9 @@ pub struct Args {
     #[cfg(target_os = "macos")]
     #[arg(long, hide = true, exclusive = true, value_name = "ID")]
     hold_main_display: Option<u32>,
-    /// Switches a virtual display to this mode, in millihertz.
+    /// Switches a virtual display to this mode, in millihertz and pixels per point.
     #[cfg(target_os = "macos")]
-    #[arg(long, hide = true, exclusive = true, num_args = 4, value_names = ["ID", "WIDTH", "HEIGHT", "MHZ"])]
+    #[arg(long, hide = true, exclusive = true, num_args = 5, value_names = ["ID", "WIDTH", "HEIGHT", "MHZ", "DENSITY"])]
     pick_display_mode: Option<Vec<u32>>,
     /// The NVIDIA component's check of NGX, in a process of its own; the
     /// value is the profile folder, for the component and its crash report.

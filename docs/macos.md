@@ -9,7 +9,7 @@ Apple silicon Mac running macOS 13 Ventura or later. Sign in to your Mac before 
 | --- | --- |
 | H.264 and HEVC in hardware. AV1 on a Mac that can encode it | PyroWave |
 | 10-bit color, full color (4:4:4) and HDR from an HDR screen over HEVC | HDR on a virtual display |
-| A virtual display in your device's own size and refresh rate, with optional black screens on the Mac | Hiding a physical screen that is itself being streamed |
+| A virtual display in your device's own size and refresh rate, sharp at 200% if you like, with optional black screens on the Mac | Hiding a physical screen that is itself being streamed |
 | System or game sound in stereo, with optional speaker mute | Surround and client microphone |
 | Keyboard, mouse and scrolling, also on the lock screen | Pen and touch as such: they move the mouse |
 | Controllers, with [one more app](#controllers) | Forwarding USB devices, controller speakers |
@@ -115,6 +115,12 @@ field are on it. Your own arrangement returns when the stream ends.
 Sound plays on your device and the Mac is quiet. The Mac can't mute most monitors and TVs: Rubylight
 then moves sound to the Mac's own speakers, muted, and back to the monitor after the stream. To hear it
 in both places, turn on **Keep PC audio playing**.
+
+The virtual display has the size your device asks for. From 3840 pixels wide macOS shows text and
+windows at 200%, below at 100%, where they can look small on a MacBook, tablet or phone. For sharp text
+at the usual size, choose **200%** as the virtual display's scale: in Nightjar under **PC display scaling**
+for this Mac, or in the console, for all devices or on one device's own page. Rubylight remembers it. macOS has
+only 100% and 200%; from 150%, Nightjar's other choices give 200%.
 
 **Game only** sends sound from the launched application. A game that plays sound in a separate
 helper may be silent. Other apps stay out of the stream even while the game starts or exits.

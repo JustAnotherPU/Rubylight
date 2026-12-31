@@ -20,7 +20,7 @@ const offered = new Set([
   'webrtc_server', 'webrtc_port', 'webrtc_media_port',
   'port', 'address_family', 'bind_address', 'enable_discovery', 'upnp',
   'lan_encryption_mode', 'wan_encryption_mode', 'ping_timeout',
-  'virtual_display_mode', 'privacy_curtain_mode', 'privacy_curtain_required', 'output_name', 'hevc_mode', 'av1_mode', 'max_bitrate', 'bitrate_adaptation', 'fec_percentage',
+  'virtual_display_mode', 'dd_virtual_display_scale', 'privacy_curtain_mode', 'privacy_curtain_required', 'output_name', 'hevc_mode', 'av1_mode', 'max_bitrate', 'bitrate_adaptation', 'fec_percentage',
   'stream_audio', 'audio_capture_mode', 'play_audio_on_pc', 'audio_night_mode',
   'keyboard', 'mouse', 'high_resolution_scrolling',
   'controller', 'forward_rumble', 'back_button_timeout', 'guide_button_chord',
@@ -64,6 +64,21 @@ function adapt(setting: Setting): Setting {
           ? { ...control, options: control.options.map((item) => (item.value === '' ? { ...item, label: 'Automatic (per device)' } : item)) }
           : control,
         defaultText: 'One for each device',
+      };
+    }
+    // One or two pixels for each point; macOS has nothing between.
+    case 'dd_virtual_display_scale': {
+      const { control } = setting;
+      return {
+        ...setting,
+        description: 'Choose 200% for sharp, larger text on a MacBook, tablet or phone. A display scaling chosen in Nightjar takes priority.',
+        details: 'Automatic uses 200% from 3840 pixels wide and 100% below. Set it for a single device on its own page.',
+        control: control.kind === 'select'
+          ? {
+              ...control, options: control.options.filter(({ value }) => ['0', '100', '200'].includes(value))
+                .map((item) => (item.value === '0' ? { ...item, label: 'Automatic' } : item)),
+            }
+          : control,
       };
     }
     case 'privacy_curtain_mode': {

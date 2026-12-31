@@ -1,7 +1,7 @@
 //! Modes, scales and HDR of one display.
 #![allow(non_snake_case)] // The host reads a mode by the names Windows gives its fields.
 
-use super::{Monitor, Timing, Topology};
+use super::{Monitor, Timing, Topology, virtual_display::platform::density};
 use crate::cg::{self, DisplayInfo};
 use anyhow::{Context, Result, bail};
 use butterpollo_media_policy::{
@@ -117,23 +117,35 @@ pub fn dpi_scale(monitor: &Monitor) -> Result<u32> {
     Ok(percent(find(&monitor.display_name)?.info.scale))
 }
 
-/// The largest scale, in percent, that leaves the display a desktop of at least 640 by 360.
+/// The largest scale a virtual display takes: double density, where that leaves a desktop of at
+/// least 640 by 360 points.
 pub fn largest_scale(output: &str) -> Result<u32> {
     let mode = mode(output)?;
-    let most = (mode.dmPelsWidth * 100 / 640).min(mode.dmPelsHeight * 100 / 360);
-    let fitting = DISPLAY_SCALES.iter().rfind(|scale| **scale <= most);
-    Ok(fitting.copied().unwrap_or(100))
+    Ok(offered_scale(400, (mode.dmPelsWidth, mode.dmPelsHeight)))
+}
+
+/// The scale a virtual display of this size shows for a wished one: macOS has one or two pixels
+/// for each point, and nothing between.
+pub fn offered_scale(percent: u32, (width, height): (u32, u32)) -> u32 {
+    let wished = percent >= 150 && width >= 1280 && height >= 720;
+    100 * density((width, height, 0), wished)
 }
 
 pub fn output_scale(output: &str) -> Result<u32> {
     Ok(percent(find(output)?.info.scale))
 }
 
-pub fn virtual_scale(_output: &str, configured: i64, _width: u32, _height: u32) -> Result<()> {
-    if matches!(configured, 0 | 100) {
+/// A new display already comes on at the scale in force. One kept from before may have another.
+pub fn virtual_scale(output: &str, configured: i64, width: u32, height: u32) -> Result<()> {
+    if configured == 0 {
         return Ok(());
     }
-    bail!("Display scale changes aren't available on macOS yet")
+    let scale = offered_scale(scale_percent(configured, width, height)?, (width, height));
+    let monitor = find(output)?;
+    if percent(monitor.info.scale) == scale {
+        return Ok(());
+    }
+    super::virtual_display::set_dense(&monitor.device_id, scale == 200)
 }
 
 /// The percent `dd_virtual_display_scale` asks of a display of this size: the value itself, or
@@ -153,4 +165,27 @@ pub fn scale_percent(configured: i64, width: u32, height: u32) -> Result<u32> {
 /// SDR white on an HDR display. HDR switching isn't available on macOS yet.
 pub fn sdr_white_nits(_output: &str) -> Option<f32> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::offered_scale;
+
+    #[test]
+    fn a_virtual_display_has_one_or_two_pixels_for_a_point() {
+        for (asked, size, shown) in [
+            (100, (2752, 2064), 100),
+            (125, (2752, 2064), 100),
+            (150, (2752, 2064), 200),
+            (200, (2752, 2064), 200),
+            (400, (2560, 1664), 200),
+            // Half of these would leave no room for a desktop, or no whole points.
+            (200, (1136, 640), 100),
+            (200, (2751, 2064), 100),
+            // macOS has no single density for a display this wide.
+            (100, (3840, 2160), 200),
+        ] {
+            assert_eq!(offered_scale(asked, size), shown, "{asked}% at {size:?}");
+        }
+    }
 }
