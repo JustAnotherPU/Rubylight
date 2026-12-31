@@ -2,6 +2,7 @@
 use std::path::{Path, PathBuf};
 
 pub mod account;
+pub mod interface;
 
 fn home() -> Option<PathBuf> {
     std::env::home_dir()

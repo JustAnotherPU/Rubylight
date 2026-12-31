@@ -556,6 +556,11 @@ fn metadata(
     let enhancements = butterpollo_stream::nvidia_enhance::status(shared);
     butterpollo_stream::host_warnings::automatic_gpu(&shared.warnings, &config);
     let virtual_display_os = butterpollo_win_display::display::virtual_display_os();
+    #[cfg(windows)]
+    let own_sizes = butterpollo_win_display::display::rubylight_vdd::own_sizes_supported();
+    // The console offers the setting on Windows only.
+    #[cfg(not(windows))]
+    let own_sizes = None::<bool>;
     let capture_status = json!({
         "configured_backend": config.get("capture", "auto"),
         "virtual_display_configured": config.virtual_display_mode(virtual_display_os) != "disabled",
@@ -619,6 +624,7 @@ fn metadata(
             "pyrowave": codecs & 0x800000 != 0,
             "virtual_display": capable,
             "virtual_display_os": virtual_display_os,
+            "virtual_display_sizes": own_sizes,
             "rtx_hdr": enhancements["rtx_hdr"] == true,
             "rtx_video": enhancements["rtx_video"] == true,
         },

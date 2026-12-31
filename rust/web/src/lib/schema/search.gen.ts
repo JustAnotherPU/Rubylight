@@ -116,6 +116,7 @@ export const SEARCH_WORDS: Readonly<Record<string, readonly string[]>> = {
   virtual_display_mode: ['ultrawide', 'black bars', 'headless', 'dummy plug', 'second monitor', 'no monitor'],
   virtual_display_layout: ['monitors while streaming', 'turn off monitor', 'black screen on pc', 'privacy', 'extended desktop'],
   dd_virtual_display_scale: ['small text', 'dpi', 'text size'],
+  virtual_display_sizes: ['custom resolution', '1280x1024', '640x480', 'older games', 'add resolution'],
   virtual_display_d3d12: ['stutter', 'gpu load', 'compute queue', 'direct conversion', 'nv12', 'p010'],
   dd_configuration_option: ['kscreen doctor', 'enable monitor', 'switch display', 'edid'],
   dd_resolution_option: ['wrong resolution', '4k', 'black bars', 'aspect ratio', 'stream resolution', 'ultrawide'],

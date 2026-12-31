@@ -539,6 +539,8 @@ impl Prepared {
             ),
             #[cfg(windows)]
             swap_chain: crate::win_bridge::swap_chain_options(config),
+            #[cfg(windows)]
+            own_sizes: crate::win_bridge::own_sizes(config),
             screens,
         };
         let original = if virtual_mode && retained.is_none() && launch.role == Role::Stream {
