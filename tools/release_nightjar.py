@@ -159,7 +159,7 @@ def inspect(host_sha, client_tree, version, get):
 def published_files(version):
     """Required platforms in release.yml. Decky and aarch64 Linux remain optional."""
     return {f"SHA256SUMS-{version}.txt", "nightjar.apk", "nightjar.flatpakref",
-            f"com.butterpollo.nightjar_{version}_arm.ipk",
+            f"com.butterpollo.nightjar_{version}_arm.ipk", f"com.butterpollo.nightjar.root_{version}_arm-rooted.ipk",
             *(f"nightjar-{version}{s}" for s in (".apk", ".aab", "-mapping.txt", "-play-mapping.txt",
                                                 "-native-debug-symbols.zip")),
             *(f"nightjar-desktop-{version}-windows-{arch}{s}" for arch in ("x86_64", "arm64")
