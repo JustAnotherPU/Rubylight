@@ -19,7 +19,7 @@ test('the switch names what is missing, with the command for it', () => {
   assert.deepEqual(missing(on), []);
   assert.deepEqual(missing({ ...on, linger: false }).map((step) => step.command), ['loginctl enable-linger']);
   assert.deepEqual(missing({ ...on, linger: false, controllers: 'group' }).map((step) => step.command), ['loginctl enable-linger', join]);
-  for (const [controllers, words] of [['package', /package/], ['group', /keyboards.*SSH/], ['restart', /restart this PC/], ['devices', /uinput/]]) {
+  for (const [controllers, words] of [['package', /package/], ['group', /SSH.*type and click in the session of whoever sits at the PC.*only on a PC of your own.*trust/], ['restart', /restart this PC/], ['devices', /uinput/]]) {
     const [step, more] = missing({ ...on, controllers });
     assert.match(step.text, words);
     assert.equal(more, undefined);

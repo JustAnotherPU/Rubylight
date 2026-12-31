@@ -28,7 +28,7 @@ export function missing(state: BeforeSignIn): Step[] {
     steps.push({ text: 'Controllers before sign-in need Rubylight’s .deb, .rpm or Arch package.' });
   } else if (state.controllers === 'group') {
     steps.push({
-      text: 'Controllers don’t work before sign-in yet. To allow them, run this on the PC and restart it. Every program of your user can then make virtual keyboards, mice and controllers, also over SSH.',
+      text: 'Controllers don’t work before sign-in yet. To allow them, run this on the PC and restart it. Every program of your user, also over SSH, can then type and click in the session of whoever sits at the PC. So do this only on a PC of your own, for a user you trust.',
       command: state.join,
     });
   } else if (state.controllers === 'restart') {

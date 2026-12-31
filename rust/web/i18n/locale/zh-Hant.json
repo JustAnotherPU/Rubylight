@@ -1221,7 +1221,7 @@
 "Controllers before sign-in need Rubylight’s .deb, .rpm or Arch package.": "登入前使用控制器需要 Rubylight 的 .deb、.rpm 或 Arch 套件。",
 "Controllers don't work in games until Windows has restarted: it has to finish setting up the virtual gamepad driver.": "重新啟動 Windows 後，控制器才能在遊戲中使用：Windows 需要完成虛擬控制器驅動程式的設定。",
 "Controllers don’t work before sign-in yet. The console shows what is missing under Settings → This PC. Or sign in at the PC and end this game.": "登入前還不能使用控制器。主控台的「設定 → 這部電腦」會顯示缺少什麼。您也可以在電腦上登入並結束此遊戲。",
-"Controllers don’t work before sign-in yet. To allow them, run this on the PC and restart it. Every program of your user can then make virtual keyboards, mice and controllers, also over SSH.": "登入前還不能使用控制器。若要允許，請在電腦上執行此命令並重新啟動。之後，您使用者的每個程式都可以建立虛擬鍵盤、滑鼠和控制器，透過 SSH 也可以。",
+"Controllers don’t work before sign-in yet. To allow them, run this on the PC and restart it. Every program of your user, also over SSH, can then type and click in the session of whoever sits at the PC. So do this only on a PC of your own, for a user you trust.": "登入前還不能使用控制器。若要允許，請在電腦上執行此命令並重新啟動。之後，您使用者的每個程式（透過 SSH 也一樣）都可以在坐在電腦前的人的工作階段中打字和點按。因此，請只在您自己的電腦上為您信任的使用者這樣做。",
 "Controllers don’t work before sign-in: Rubylight cannot open /dev/uinput or /dev/uhid. Restart this PC. If that doesn’t help, check for a udev rule of your own for them.": "登入前無法使用控制器：Rubylight 無法開啟 /dev/uinput 或 /dev/uhid。請重新啟動這台電腦。如果仍無效，請檢查是否有您自己為它們設定的 udev 規則。",
 "Controllers don’t work in games": "控制器在遊戲中無法使用",
 "Controllers need the free app MacUSBIP on this Mac. Install its app USBIP Client in Applications, then reconnect. Keyboard, mouse and picture work without it.": "在這台 Mac 上使用控制器需要免費 App MacUSBIP。請將它的 App「USBIP Client」安裝到「應用程式」，然後重新連線。沒有它，鍵盤、滑鼠和畫面仍可使用。",

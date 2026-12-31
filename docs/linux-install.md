@@ -167,16 +167,24 @@ console shows it below the switch until it is done:
 sudo usermod -aG rubylight-input "$USER"
 ```
 
-Then restart the PC. What this group gives:
+Then restart the PC. **Do this only on a PC of your own, for a user you trust.** What this group gives:
 
 - The package creates `rubylight-input` empty, and Rubylight adds nobody. Until you do, nobody has any
-  access they didn't have before.
-- A member may create virtual input devices through `/dev/uinput` and `/dev/uhid` at any time, keyboards
-  and mice included. That counts for every program of that user, also over SSH. Add only the user
-  whose games you stream.
-- A member can use the controllers of streams before sign-in, and the ones Steam Input creates. It can't read the PC's
-  real keyboards, mice and controllers. Don't add the user to the `input` group, which can.
-- Whoever signs in at the PC during such a game doesn't get its controllers.
+  access they didn't have before, and your system's own input devices and rules stay as they are.
+- A member may create virtual keyboards, mice and controllers through `/dev/uinput` and `/dev/uhid` at any
+  time. That counts for every program of that user, also over SSH.
+- Such a keyboard or mouse reaches **whoever sits at the PC**. A member's programs can type and click in
+  the session of somebody else who is signed in there, an administrator too, and on the sign-in screen.
+  On a PC that several people use, don't add anyone.
+- A member can use the controllers of streams before sign-in. Whoever signs in at the PC during such a game
+  doesn't get these.
+- The virtual controller that **Steam Input** makes for a game doesn't say whose game it is for. Once the group has
+  a member, its members and whoever is signed in at the PC can both use every one of them.
+- A member can't read the PC's real keyboards, mice and controllers. Don't add the user to the
+  `input` group, which can.
+
+A udev rule of your own or of another program that gives `/dev/uinput` or `/dev/uhid` to another group
+wins over this one. The console then says that Rubylight cannot open them.
 
 `sudo gpasswd -d "$USER" rubylight-input` and a restart take it back. The step needs the .deb, .rpm or
 Arch package.

@@ -61,9 +61,10 @@ the first release with this page have the flake. The package is built on your PC
 ```
 
 The host of `player` then starts with the PC and streams games with Gamescope turned on, with controllers.
-The module adds `player` to the group `rubylight-input` for that:
-every program of this user may create virtual keyboards, mice and controllers, also over SSH
-([what the group gives](linux-install.md#private-games-before-sign-in)).
+The module adds `player` to the group `rubylight-input` for that. Every program of this user, also over SSH,
+can then type and click in the session of whoever sits at the PC. So name only a user you trust, on a PC
+of your own ([what the group gives](linux-install.md#private-games-before-sign-in)). Restart the PC after you
+change the list.
 
 From another computer, reach the console through SSH: `ssh -L 47990:localhost:47990 player@server`, then open
 `https://localhost:47990`.

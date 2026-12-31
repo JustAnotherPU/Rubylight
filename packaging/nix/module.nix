@@ -37,8 +37,8 @@ in
       example = [ "player" ];
       description = ''
         Users whose host runs from the start of the PC, without anybody signing in. It streams private
-        Gamescope games. These users' services start with the PC, and every program of theirs may
-        create virtual keyboards, mice and controllers.
+        Gamescope games. These users' services start with the PC, and every program of theirs can
+        type and click in the session of whoever sits at the PC. Name only users you trust.
       '';
     };
     virtualDisplays = mkEnableOption "the kernel module for virtual displays, for a PC without a screen";
