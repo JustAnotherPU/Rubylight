@@ -842,6 +842,7 @@ fn poll_peer(
     send_extension_updates(h, control_wake, host, peer_id, p, &s);
     super::quick_suspend::send(h, control_wake, host, peer_id, p, &s);
     super::guests::send(h, host, peer_id, p, &s);
+    super::running_game::send(h, host, peer_id, p, &s);
     super::launch_curtain::send(h, host, peer_id, p, &s);
     send_clipboard_and_focus_updates(h, host, peer_id, p, &s);
     send_cursor_updates(control_wake, host, peer_id, p, &s);

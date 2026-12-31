@@ -105,6 +105,7 @@ fn any_stream_offered(h: &Shared, config: &Config, dolby: u8, launch: &Launch) -
         motion_cover_stream: motion_cover_stream(launch),
         input_repeat_stream: input_repeat_stream(launch),
         guests_changed_stream: guests_changed_stream(launch),
+        running_game_stream: running_game_stream(config, launch),
         screen_change_stream: crate::display_session::launch_offers_screens(h, launch, config),
         cursor_shape: cursor_shape_for_launch(h, config, launch),
         ..offer(h, config, dolby)
@@ -140,6 +141,7 @@ fn only_the_games_own(offered: Offered) -> Offered {
         party_audio_stream: false,
         screen_change_stream: false,
         guests_changed_stream: false,
+        running_game_stream: false,
         hdr_formats: offered.hdr_formats & rubylight_protocol::hdr::PQ,
         audio_codecs: 0,
         ..offered
@@ -170,6 +172,18 @@ pub fn guests_changed_stream(launch: &Launch) -> bool {
             .options
             .get(rubylight_protocol::guests_changed::LAUNCH_PARAMETER)
             .is_some_and(|v| v == "1")
+}
+
+/// The running Steam game (`0x555D`): for a launch that asked with `rlRunningGame=1`, on the
+/// stream of the device that plays at the PC. A guest, a co-op player, a background stream and a
+/// game in a session of its own hear nothing of what runs on the PC beside them.
+pub fn running_game_stream(config: &Config, launch: &Launch) -> bool {
+    use rubylight_protocol::running_game::{LAUNCH_PARAMETER, requested};
+    requested(launch.options.get(LAUNCH_PARAMETER).map(String::as_str))
+        && launch.role == butterpollo_session::session::Role::Stream
+        && launch.guest().is_none()
+        && launch.background != Some(true)
+        && !crate::pc_access::leaves_pc_alone(launch, config)
 }
 
 /// Numbered input (`0x5554`): for a launch that asked with `rlInputRepeat=1`.
@@ -302,6 +316,7 @@ fn offer(h: &Shared, config: &Config, dolby: u8) -> Offered {
         input_repeat_stream: false,
         guests_changed: true,
         guests_changed_stream: false,
+        running_game_stream: false,
         hdr_calibration: true,
         gamepad_override: true,
         wifi_keepawake: true,

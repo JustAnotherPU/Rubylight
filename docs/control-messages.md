@@ -256,6 +256,7 @@ The second line appears only when the host offers something, and stock clients i
 | `0x5548` | Launch curtain | `launch_curtain::CurtainState` | host to client | on a stream whose launch sent `rlLaunchCurtain=1`, while `launch_curtain` is on (not the default) | `LaunchCurtainVersion` |
 | `0x5554` | Numbered input and its confirmation | `input_repeat::Sender`, `input_repeat::Receiver` | both | on a stream whose launch sent `rlInputRepeat=1` | `InputRepeatVersion` |
 | `0x555E` | Screen change | `screen_change::Request`, `screen_change::Outcome` | both | on a stream whose launch named both screens (`rlScreenChange=1`, `rlOtherScreen`) and whose own virtual display lists both sizes | `ScreenChangeVersion` |
+| `0x555D` | Running game | `running_game::encode` | host to client | on a stream whose launch sent `rlRunningGame=1` | none |
 | `0x555F` | Guests changed | `guests_changed::NOTICE` | host to client | on a stream that asked with `rlGuestsChanged=1` | `GuestsChangedVersion` |
 
 `0x5508` (clipboard sync, above) goes on the same second line. `0x5506`-`0x5510` belong to other clients and hosts: Rubylight takes `0x5508` with Moonlight V+'s frame unchanged and defines nothing else there. Nightjar sends `0x5510` (FEC summary, Moonlight V+'s format) only to a host whose `DESCRIBE` has `x-ss-video[0].fecControlVersion`, which Rubylight does not send.
@@ -473,6 +474,19 @@ The control message starts with `0 version u8 = 1`, `1 kind u8`:
 The host applies an event once, whichever copy comes first: from a datagram only the next number, from ENet any higher one. It confirms new events at once and states every 8 ms, and never a datagram that a newer one overtook. An event's ENet message leaves alone, because Wi-Fi can hold two packets sent together back for some milliseconds. Unless a confirmation comes first, datagrams with it follow after 2 and 4 ms, then every 4 ms. States are repeated after 8 ms. Both get slower while the host stays silent. A controller button that comes back within 1 ms, because press and release arrived together, is held for 17 ms so that a game sees it. Sticks and the analog way of a trigger don't wait for that.
 
 A client uses this only when serverinfo has `InputRepeatVersion`, it sent `rlInputRepeat=1`, and `DESCRIBE` lists both `0x5554` and `a=x-rl-direct-input:1`. All others keep `0x0206` and single-packet datagrams.
+
+### 0x555D running game (5 bytes)
+
+The host says which game of the Steam store runs, so that Steam on the device can use the controller layout of that game. The client asks with `rlRunningGame=1` at launch or resume, and the host confirms by listing `0x555d` in `a=x-rl-control` in `DESCRIBE`. An older host ignores the parameter and never lists it. An older client never asks.
+
+| Offset | Type | Field | Rule |
+| --- | --- | --- | --- |
+| 0 | u8 | version | `1` |
+| 1 | u32 | app | the game's number in the Steam store, below `0x80000000`; `0` while none runs |
+
+It goes out on encrypted, reliable, ordered ENet channel 0 when the control connection starts and after each change. The number comes from the launched app while that runs, and from Steam on the PC (`RunningAppID` on Windows, Steam's own `reaper` process on Linux) for a game started during the stream. A Mac knows only the launched app. The host looks once a second, and only while a stream asked. Games added to Steam by hand have numbers above that range, which mean something on this one PC only: they count as none.
+
+Only the device that streams the desktop or the game hears it: no guest, co-op player, browser, remote monitor or second screen, and no stream that runs beside the PC's own screen. While somebody else has a game of their own on the PC (in the background, a private Gamescope display, a co-op instance or a Windows session of its own), the host names only the stream's own launched game. That holds from the start of their launch until their game ends, also while they are away. A client ignores a message that is too short or has another version, and accepts extra bytes.
 
 ### 0x555F guests changed (1 byte)
 
