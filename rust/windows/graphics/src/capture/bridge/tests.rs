@@ -30,6 +30,25 @@ fn helper_reply_preserves_device_removal_and_accepts_older_errors() {
             .is_none()
     );
 }
+/// A display that moves while the helper opens is captured anew there. The host would take the
+/// helper's end for a PC without this capture and stream with Desktop Duplication.
+#[test]
+fn a_display_moving_before_the_first_picture_does_not_end_the_helper() {
+    use super::worker::unless_moved;
+    use crate::capture::wgc::DisplayMoved;
+    let mut reopened = 0;
+    let moved = Err::<Option<u8>, _>(anyhow::Error::from(DisplayMoved).context("WGC"));
+    let arrived = unless_moved(moved, || {
+        reopened += 1;
+        Ok(())
+    });
+    assert_eq!((arrived.unwrap(), reopened), (None, 1));
+
+    let never = || unreachable!("only a move opens it again");
+    assert_eq!(unless_moved(Ok(Some(7)), never).unwrap(), Some(7));
+    let gone = Err::<Option<u8>, _>(anyhow::anyhow!("the captured display is gone"));
+    assert!(unless_moved(gone, never).is_err());
+}
 use super::*;
 #[test]
 fn positive_mutex_wait_codes_never_grant_access_to_incomplete_pixels() {

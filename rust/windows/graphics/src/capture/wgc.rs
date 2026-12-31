@@ -8,6 +8,16 @@ pub use exact::{ExactWindow, SurfaceLoss};
 
 pub(super) const WGC_FRAME_POOL_CAPACITY: usize = 2;
 
+/// The captured display was moved on the desktop: only a new capture is sure to show it.
+#[derive(Debug)]
+pub(in crate::capture) struct DisplayMoved;
+impl std::fmt::Display for DisplayMoved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the captured display moved on the desktop")
+    }
+}
+impl std::error::Error for DisplayMoved {}
+
 /// Select only within the current pool's capacity so a busy producer cannot
 /// keep capture draining forever. Each acquired frame is validated, including
 /// ones that would be skipped, so resize/access errors still trigger recovery.
@@ -739,7 +749,7 @@ impl Wgc {
         if let Source::Monitor(monitor) = self.source
             && self.place.moved(Instant::now(), || monitor_place(monitor))
         {
-            bail!("the captured display moved on the desktop");
+            return Err(DisplayMoved.into());
         }
         let newest = newest_capture_frame(
             if self.drain_to_newest {
