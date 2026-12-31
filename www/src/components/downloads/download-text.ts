@@ -242,7 +242,7 @@ const en = {
       credit: 'built Rubylight for Mac.',
       get: 'Rubylight for Mac',
       install: 'Open the disk image, drag Rubylight to <b>Applications</b> and open it there. Or use Homebrew.',
-      first: 'If macOS stops Rubylight on first launch, click <b>Done</b>. For a download you trust, go to <b>System Settings → Privacy & Security</b> and click <b>Open Anyway</b>.',
+      first: 'If macOS stops Rubylight on first launch, click <b>Done</b>. For a download you trust, go to <b>System Settings → Privacy & Security</b> and click <b>Open Anyway</b>. Rubylight then opens in your browser, which warns once, because the page comes from your own Mac: in Safari, choose <b>Show Details</b>, then <b>visit this website</b>.',
       updates: 'Choose <b>Check for updates</b> in the menu bar or run <code>brew upgrade --cask --greedy rubylight</code>.',
     },
     linux: {
@@ -575,7 +575,7 @@ const de: DownloadText = {
       credit: 'hat Rubylight für den Mac entwickelt.',
       get: 'Rubylight für den Mac',
       install: 'Öffne das Image, zieh Rubylight in den Ordner <b>Programme</b> und öffne es dort. Oder nutze Homebrew.',
-      first: 'Hält macOS Rubylight beim ersten Start an, klick auf <b>Fertig</b>. Wenn du dem Download vertraust, geh zu <b>Systemeinstellungen → Datenschutz & Sicherheit</b> und klick auf <b>Dennoch öffnen</b>.',
+      first: 'Hält macOS Rubylight beim ersten Start an, klick auf <b>Fertig</b>. Wenn du dem Download vertraust, geh zu <b>Systemeinstellungen → Datenschutz & Sicherheit</b> und klick auf <b>Dennoch öffnen</b>. Danach öffnet sich Rubylight im Browser. Der warnt einmal, weil die Seite von deinem eigenen Mac kommt: Klick in Safari auf <b>Details einblenden</b> und dann auf den Link zur Website.',
       updates: 'Wähl in der Menüleiste <b>Nach Updates suchen</b> oder nutze <code>brew upgrade --cask --greedy rubylight</code>.',
     },
     linux: {
