@@ -810,7 +810,9 @@ pub(super) fn prepare_launch_display(
     };
     // A co-op player streams its game window: no display is prepared.
     if launch.nucleus.is_some() {
-        return crate::nucleus::prepare(h, launch, &stream, &config, crate::nucleus::WINDOW_WAIT);
+        // The request may have waited its turn behind another player's.
+        let left = crate::nucleus::START_WAIT.saturating_sub(launch.timeline.elapsed());
+        return crate::nucleus::prepare(h, launch, &stream, &config, left);
     }
     if launch.role == Role::Stream {
         // Reuse only this client's own retained display; another
