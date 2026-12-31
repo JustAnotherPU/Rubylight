@@ -16,6 +16,7 @@ struct Fake {
     holds: Rc<Cell<usize>>,
     native: RefCell<Vec<OnlineDisplay>>,
     modes: RefCell<BTreeMap<u32, Timing>>,
+    dots: RefCell<BTreeMap<u32, u32>>,
     next_id: Cell<u32>,
     linger: Cell<bool>,
     refused_mode: Cell<Option<Timing>>,
@@ -42,6 +43,7 @@ impl Default for Fake {
             holds: Rc::default(),
             native: RefCell::default(),
             modes: RefCell::default(),
+            dots: RefCell::default(),
             next_id: Cell::new(200),
             linger: Cell::new(false),
             whole_rates: Cell::default(),
@@ -106,7 +108,7 @@ impl Platform for Fake {
         Ok((id, id))
     }
 
-    fn apply(&self, id: &u32, mode: Timing) -> Result<()> {
+    fn apply(&self, id: &u32, mode: Timing, dense: bool) -> Result<()> {
         ensure!(
             self.refused_mode.get() != Some(mode),
             "fake refused the mode"
@@ -117,11 +119,12 @@ impl Platform for Fake {
                 shown.2 = (shown.2 + 500) / 1000 * 1000;
             }
             self.modes.borrow_mut().insert(*id, shown);
+            self.dots.borrow_mut().insert(*id, density(mode, dense));
         }
         Ok(())
     }
 
-    fn pick(&self, id: u32, mode: Timing, until: Instant) -> Result<()> {
+    fn pick(&self, id: u32, mode: Timing, dense: bool, until: Instant) -> Result<()> {
         assert!(self.now() < until);
         self.picked.borrow_mut().push(mode);
         if self.pick_hangs.get() {
@@ -132,6 +135,7 @@ impl Platform for Fake {
         ensure!(self.stuck.get() != Some(id), "stuck on the previous mode");
         ensure!(self.lost_apply.get() != Some(mode), "fake lists no mode");
         self.modes.borrow_mut().insert(id, mode);
+        self.dots.borrow_mut().insert(id, density(mode, dense));
         Ok(())
     }
 
@@ -141,6 +145,10 @@ impl Platform for Fake {
 
     fn shown(&self, id: u32) -> Option<Timing> {
         self.modes.borrow().get(&id).copied()
+    }
+
+    fn dots(&self, id: u32) -> Option<u32> {
+        self.dots.borrow().get(&id).copied()
     }
 
     fn release(&self, id: u32) {
@@ -630,4 +638,45 @@ fn another_rate_or_size_than_the_whole_one_is_still_refused() {
             .unwrap_err();
         assert!(error.to_string().contains("did not show"), "{error:#}");
     }
+}
+
+#[test]
+fn a_dense_display_keeps_its_density_until_the_device_asks_for_another() {
+    let mut owner = Owner::new(Fake::default());
+    let key = identity("tablet");
+    let tablet = (2752, 2064, 120_000);
+    let options = VirtualOptions {
+        dense: true,
+        ..stream_options("tablet")
+    };
+    let first = owner.acquire(key, tablet, &options).unwrap().0;
+    assert_eq!(owner.platform.dots(first.id), Some(2));
+    // Turned, slowed down and laid out again.
+    owner.reshape(key, (2064, 2752), false).unwrap();
+    owner.rate(key, 60_000, true).unwrap();
+    owner.repair_mode(key).unwrap();
+    assert_eq!(owner.platform.dots(first.id), Some(2));
+    // macOS lost the display: the next one is dense as well.
+    owner.platform.unplug(first.id);
+    let second = owner.feed(key).unwrap();
+    assert_ne!(second.id, first.id);
+    assert_eq!(owner.platform.dots(second.id), Some(2));
+    // The device starts again without it, before and after its last stream let go.
+    let plain = stream_options("tablet");
+    let slower = (2064, 2752, 60_000);
+    let next = owner.acquire(key, slower, &plain).unwrap().0;
+    assert_eq!(
+        (next.id, owner.platform.dots(next.id)),
+        (second.id, Some(1))
+    );
+    assert!(owner.set_dense(key, true).is_err(), "shared");
+    owner.release(key);
+    owner.set_dense(key, true).unwrap();
+    assert_eq!(owner.platform.dots(next.id), Some(2));
+    owner.release(key);
+    let again = owner.acquire(key, slower, &plain).unwrap().0;
+    assert_eq!(
+        (again.id, owner.platform.dots(again.id)),
+        (second.id, Some(1))
+    );
 }

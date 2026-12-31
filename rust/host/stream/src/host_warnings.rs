@@ -287,7 +287,6 @@ pub fn visible(directory: &Path, warnings: &Warnings) -> Vec<Warning> {
                     | GAMES_UNCAPPED
                     | crate::updater::DISPLAY_DRIVER
                     | crate::updater::GAMEPAD_DRIVER
-                    | crate::updater::UPDATE_FAILED
             )
         });
     }
@@ -693,6 +692,18 @@ mod tests {
         let again = Warnings::default();
         restore(directory.path(), &again);
         assert!(visible(directory.path(), &again).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_automatic_update_is_told_on_every_system() -> Result<()> {
+        let directory = tempdir()?;
+        let warnings = Warnings::default();
+        warnings.set(crate::updater::UPDATE_FAILED, "It could not be installed.");
+        assert_eq!(visible(directory.path(), &warnings).len(), 1);
+        let shown = problem(directory.path(), &warnings).unwrap();
+        assert_eq!(shown.text, "Needs a look: the automatic update failed");
+        assert_eq!(shown.page, PAGE_UPDATES);
         Ok(())
     }
 

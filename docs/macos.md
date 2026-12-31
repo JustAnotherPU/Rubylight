@@ -9,7 +9,7 @@ Apple silicon Mac running macOS 13 Ventura or later. Sign in to your Mac before 
 | --- | --- |
 | H.264 and HEVC in hardware. AV1 on a Mac that can encode it | PyroWave |
 | 10-bit color, full color (4:4:4) and HDR from an HDR screen over HEVC | HDR on a virtual display |
-| A virtual display in your device's own size and refresh rate, with optional black screens on the Mac | Hiding a physical screen that is itself being streamed |
+| A virtual display in your device's own size and refresh rate, sharp at 200% if you like, with optional black screens on the Mac | Hiding a physical screen that is itself being streamed |
 | System or game sound in stereo, with optional speaker mute | Surround and client microphone |
 | Keyboard, mouse and scrolling, also on the lock screen | Pen and touch as such: they move the mouse |
 | Controllers, with [one more app](#controllers) | Forwarding USB devices, controller speakers |
@@ -75,6 +75,7 @@ Homebrew also keeps **Start at login** when you run `brew reinstall --cask rubyl
 Choose **Check for updates** from the menu, or open **Settings → This Mac → Updates**. Install now
 ends streams. Install when idle waits until streams and apps have stopped. The host checks the
 GitHub download and signing certificate, then restarts. Settings and pairings stay in your profile.
+If an update can't be installed, Home and the menu bar say why.
 To go back, quit Rubylight and replace it with the copy in the **Rubylight Previous** folder beside
 the app. Rubylight keeps the previous version only.
 
@@ -100,8 +101,8 @@ use **Go → Go to Folder** in Finder to open `~/Library/Application Support` an
 
 For HDR10, use an HDR-capable physical display on an Apple silicon Mac with macOS 15 or
 later. Choose that display on the host and enable HDR on your device. The Mac captures
-HDR for that stream and leaves the desktop settings alone. A virtual display has no HDR
-on a Mac: a device that asks for HDR gets 10-bit SDR over HEVC and a notice. H.264 has no
+HDR for that stream and leaves the desktop settings alone. A virtual display and a monitor without HDR
+can't send it: a device that asks for HDR gets 10-bit SDR over HEVC and a notice. H.264 has no
 HDR, so it always carries 8-bit SDR.
 
 For sharp coloured text, choose HEVC with native 4:4:4 if both devices support it.
@@ -117,6 +118,12 @@ field are on it. Your own arrangement returns when the stream ends.
 Sound plays on your device and the Mac is quiet. The Mac can't mute most monitors and TVs: Rubylight
 then moves sound to the Mac's own speakers, muted, and back to the monitor after the stream. To hear it
 in both places, turn on **Keep PC audio playing**.
+
+The virtual display has the size your device asks for. From 3840 pixels wide macOS shows text and
+windows at 200%, below at 100%, where they can look small on a MacBook, tablet or phone. For sharp text
+at the usual size, choose **200%** as the virtual display's scale: in Nightjar under **PC display scaling**
+for this Mac, or in the console, for all devices or on one device's own page. Rubylight remembers it. macOS has
+only 100% and 200%; from 150%, Nightjar's other choices give 200%.
 
 **Game only** sends sound from the launched application. A game that plays sound in a separate
 helper may be silent. Other apps stay out of the stream even while the game starts or exits.
@@ -137,8 +144,11 @@ and files also need their own settings and permissions. Items marked as conceale
 a password manager are skipped. Unmarked passwords look like ordinary text.
 
 Windows keys act as Command, Alt as Option and Ctrl as Control. The Mac types with its own keyboard
-layout: select the input source that matches your device's keyboard. The host also passes relative mouse movement, horizontal
-and vertical scrolling, volume, play/pause and track changes. Touch and pen act as a pointer.
+layout: select the input source that matches your device's keyboard. The British layout follows a British PC
+keyboard, so from a British Mac the key beside the 1 and the one beside the left Shift are swapped. The host also passes relative mouse movement, horizontal
+and vertical scrolling, play/pause and track changes. The volume keys set the Mac’s own speakers, so they do
+nothing while a stream keeps those quiet. Two fingers on a trackpad scroll smoothly and run
+on after a flick. macOS takes no pinch, rotate or three-finger gestures from another program. Touch and pen act as a pointer.
 Mac apps expecting native multitouch contacts or a tablet with pressure need a local device.
 
 ## Power

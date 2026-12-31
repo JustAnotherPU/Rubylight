@@ -8,13 +8,19 @@ struct Failure: LocalizedError {
     var errorDescription: String? { message }
 }
 
-func command(_ executable: String, _ arguments: [String]) throws {
+// hdiutil and spctl can hang. After the limit the update ends as failed and tidies up after itself.
+func command(_ executable: String, _ arguments: [String], limit: TimeInterval = 120) throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: executable)
     process.arguments = arguments
     process.standardOutput = FileHandle.nullDevice
+    let ended = DispatchSemaphore(value: 0)
+    process.terminationHandler = { _ in ended.signal() }
     try process.run()
-    process.waitUntilExit()
+    if ended.wait(timeout: .now() + limit) == .timedOut {
+        process.terminate()
+        throw Failure("\(executable) did not finish")
+    }
     if process.terminationStatus != 0 { throw Failure("\(executable) failed") }
 }
 
@@ -72,7 +78,7 @@ func install(_ image: URL, version: String) throws {
 }
 
 // A busy image must not turn a completed installation into a reported failure.
-func detachUpdate(_ mount: URL, run: (String, [String]) throws -> Void = command,
+func detachUpdate(_ mount: URL, run: (String, [String]) throws -> Void = { try command($0, $1) },
                   pause: () -> Void = { Thread.sleep(forTimeInterval: 1) }) {
     for attempt in 0...3 {
         if attempt > 0 { pause() }
