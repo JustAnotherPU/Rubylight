@@ -68,7 +68,7 @@ impl Interface {
             desktop: client.is_some() && shown(self.windows.desktop, &processes),
             cut: windows.cut,
             game: self.games.running(&processes)
-                || client.is_some() && super::account::game_runs() == Some(true),
+                || client.is_some() && super::account::names_a_game(),
         })
     }
 }
