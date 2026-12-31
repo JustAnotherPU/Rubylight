@@ -18,7 +18,7 @@ pub use coordinates::{Mapping, Picture, Rect, Size, on_display};
 mod keyboard_mouse;
 mod tap;
 use keyboard_mouse::{
-    EXPLICIT_EXTENDED_KEY, is_modifier, keyboard_identity, mapped_keyboard_identity,
+    EXPLICIT_EXTENDED_KEY, is_lock, is_modifier, keyboard_identity, mapped_keyboard_identity,
 };
 
 /// A mapped key is either a set-1 scan code or a virtual key, never both.

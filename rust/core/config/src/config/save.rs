@@ -208,6 +208,11 @@ impl Config {
         let changed = |key: &str| object.contains_key(key) && next.values.contains_key(key);
         catalog_gen::validate_changed(&next, &|key| changed(key) && !linux_encoder(&next, key))?;
         extra_validate(&next, &changed)?;
+        // The default, which 8.2.1 refuses when it is written out: after a way back to it, no Work
+        // session and no game on its own desktop would start.
+        if unquote(next.get("amd_enforce_hrd", "").trim()) == "auto" {
+            next.values.remove("amd_enforce_hrd");
+        }
         *self = next;
         Ok(())
     }

@@ -646,7 +646,7 @@ class PreviousService(unittest.TestCase):
         self.assertEqual(tag('3.2.1'), 'v3.2.0')
         self.assertEqual(tag('2.6.10'), 'v2.6.9')
         self.assertIsNone(tag('2.0.0'))
-        # A release candidate from main's CI ships no windows-x64 zip and is passed over.
+        # An old release candidate ships no windows-x64 zip and is passed over.
         releases.append({'tag_name': 'v3.3.0-rc.2', 'draft': False, 'prerelease': True,
                          'assets': [{'name': 'rubylight-rc-3.3.0-rc.2-x64.zip'}, {'name': 'SHA256SUMS'}]})
         self.assertEqual(tag('3.3.0'), 'v3.3.0-rc.1')
@@ -931,6 +931,8 @@ class Signing(unittest.TestCase):
         signing = re.search(r'(?ms)^  sign-windows:\n(.*?)(?=^  \S)', nightjar)[1]
         self.assertIn('    concurrency:\n      group: simplysign-login\n      cancel-in-progress: false\n      queue: max\n', signing)
         self.assertRegex(signing, r"signing-check\.yml/runs(?s:.*)if \(\$LASTEXITCODE\) \{ throw(?s:.*)if \(\$busy\) \{ throw .*\n"
+                                  r"      - name: The beta can still be published\n        if: github.ref_type == 'tag' && contains\(github.ref_name, '-beta.'\)\n        env:\n"
+                                  r"          GH_TOKEN: .*\n        run: python scripts/beta_ready.py \$env:GITHUB_REF_NAME \$env:GITHUB_SHA\n"
                                   r"      - name: No failed login that nobody cleared\n        if: \$\{\{ env.SIGN == 'true' \}\}\n        env:\n"
                                   r"          GH_TOKEN: .*\n        run: python scripts/signing_logins.py\n      - name: Log in to SimplySign\n")
         for text in (login, self.workflow, check, nightjar):
@@ -1089,15 +1091,12 @@ class Signing(unittest.TestCase):
                                                   'sha256sum * > SHA256SUMS-linux)', 'mv linux/* out/', 'gh release create')]
         self.assertEqual(steps, sorted(steps))
         self.assertIn('/releases/download/$tag/SHA256SUMS-linux"', install)
-        # The virtual display driver's package has a version of its own, and an RC keeps its name.
+        # The virtual display driver's package has a version of its own, which the release and the beta keep.
         driver = 'rubylight-vdisplay-dkms_'
         self.assertIn(f'-t "$out/{driver}$version-${{release}}_all.deb"', read('packaging/dkms/package-deb.sh'))
         self.assertIn('packaging/dkms/package-deb.sh "$work/nfpm" "$out"\n', package)
         for text in (publish, read('.github/workflows/beta.yml')):
             self.assertLess(text.index(f'test -s linux/{driver}*_all.deb'), text.index('sha256sum * > SHA256SUMS-linux)'))
-        self.assertLess(jobs['rc'].index(f'linux/{driver}*_all.deb out/'), jobs['rc'].index('for file in linux/*'))
-        # A host takes no release candidate for a release: its files have other names.
-        self.assertIn('"out/rubylight-rc-$VERSION-linux-x86_64.${file#*-linux-x86_64.}"', jobs['rc'])
 
     def test_the_release_attaches_gamescope_packages_after_publishing(self):
         gamescope = (ROOT / '.github/workflows/linux-gamescope.yml').read_text(encoding='utf-8')
@@ -2301,7 +2300,7 @@ if (Test-Path -LiteralPath (Join-Path $Locks 'PRIORITY')) { 'left' } else { 'gon
 """
 
 
-@unittest.skipUnless(shutil.which('pwsh'), 'PowerShell 7')
+@unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'PowerShell 7 on Windows, whose processes the locks ask for')
 class CheckStreams(unittest.TestCase):
     """check.ps1's per-stream locks, quiet-CPU budget, retry and hang exit (check_streams.ps1)."""
 
@@ -2637,12 +2636,8 @@ try { throw 'synthetic check failure' } finally { Lock-Release $CheckRunLock $wr
         enter_stream = streams_ps1[streams_ps1.index('function Enter-StreamLocks'):streams_ps1.index('function Exit-CheckLocks')]
         self.assertIn('Wait-CheckStages', enter_stream)
 
-    def test_elevated_rc_installer_and_validation_accept_plain_rc_version_only(self):
-        task = (ROOT / 'rust/release/elevated-task.ps1').read_text(encoding='utf-8')
-        elev = (ROOT / 'rust/release/elevated.ps1').read_text(encoding='utf-8')
-        self.assertIn('rubylight-rc-setup-$version.exe', task)
-        self.assertIn("rubylight-rc-setup-*", elev)
-        work = self.root / 'rc-val'
+    def test_validation_wants_the_beta_to_report_its_own_version(self):
+        work = self.root / 'beta-val'
         pkg = work / 'pkg'
         pkg.mkdir(parents=True)
         (pkg / 'butterpollo.exe').write_bytes(b'host')
@@ -2673,23 +2668,23 @@ try { throw 'synthetic check failure' } finally { Lock-Release $CheckRunLock $wr
         }}), encoding='utf-8')
         (work / 'elevated').mkdir()
         (work / 'elevated' / 'installed.json').write_text(json.dumps({
-            'setup': 'rubylight-rc-setup-6.4.1-rc.5.exe --quiet over the running host',
-            'setup_exit': 0, 'reported_version': '6.4.1', 'host_sha256': host_sha,
+            'setup': 'rubylight-setup-6.4.1-beta.5.exe --quiet over the running host',
+            'setup_exit': 0, 'reported_version': '6.4.1-beta.5', 'host_sha256': host_sha,
         }), encoding='utf-8')
         out = work / 'out.json'
         ok = subprocess.run([sys.executable, str(ROOT / 'rust/release/validation.py'),
-                             '--version', '6.4.1-rc.5', '--package', str(pkg), '--work', str(work),
+                             '--version', '6.4.1-beta.5', '--package', str(pkg), '--work', str(work),
                              '--out', str(out), '--installed'], capture_output=True, text=True)
         self.assertEqual(ok.returncode, 0, ok.stderr)
         scope = json.loads(out.read_text(encoding='utf-8'))['end_to_end']['scope']
         self.assertIn('virtual display for pyrowave-hdr-444', scope)
         self.assertIn('physical desktop', scope)
         (work / 'elevated' / 'installed.json').write_text(json.dumps({
-            'setup': 'rubylight-setup-6.4.1-rc.5.exe --quiet over the running host',
+            'setup': 'rubylight-setup-6.4.1-beta.5.exe --quiet over the running host',
             'setup_exit': 0, 'reported_version': '6.4.1', 'host_sha256': host_sha,
         }), encoding='utf-8')
         bad = subprocess.run([sys.executable, str(ROOT / 'rust/release/validation.py'),
-                              '--version', '6.4.1-rc.5', '--package', str(pkg), '--work', str(work),
+                              '--version', '6.4.1-beta.5', '--package', str(pkg), '--work', str(work),
                               '--out', str(out), '--installed'], capture_output=True, text=True)
         self.assertNotEqual(bad.returncode, 0)
 

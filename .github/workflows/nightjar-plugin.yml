@@ -5,6 +5,10 @@ on:
     paths:
       - 'client/plugins/*/**'
 
+concurrency:
+  group: nightjar-plugin-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
