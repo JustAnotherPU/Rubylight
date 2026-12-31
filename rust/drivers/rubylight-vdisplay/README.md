@@ -123,6 +123,13 @@ The mode callbacks append 60 Hz 4:3 sizes that fit, including a full-height size
 the height is divisible by six. These sizes leave the preferred desktop and history
 unchanged. The existing picture and input mappings share the same pillarbox rectangle.
 
+A driver with `CAP_OWN_SIZES` also takes `IOCTL_ADD_SIZES` (`0xB11`): the paired request with
+up to eight sizes behind it, which the player adds in the console. They follow every other
+size, one entry each. A size larger than the preferred mode, or listed already, is left out,
+and a rate above both the stream's and 60 Hz comes down to the faster of them. The monitor
+keeps them for its lifetime, also after `IOCTL_UPDATE_MODES`; its history never holds them. A
+host sends the request only when the player has added sizes, so nothing else changes for it.
+
 The lifecycle and restart-selection policies have ordinary tests. Real sleep, hibernation,
 PnP restart and multi-session capture still require separate hardware validation of the
 installed driver; compiling the DLL does not perform those transitions.

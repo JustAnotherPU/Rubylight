@@ -14,7 +14,7 @@ For a first stream, [install the host](getting-started.md#install-or-run-portabl
 
 | I want to | Read |
 | --- | --- |
-| Stream from a Linux PC | [Install](linux-install.md) · [First stream, display capture and Gamescope](linux.md) |
+| Stream from a Linux PC | [Install](linux-install.md) · [NixOS](linux-nixos.md) · [First stream, display capture and Gamescope](linux.md) |
 | Manage the Linux host from a Steam Deck's or handheld's Quick Access menu | [Decky Loader plugin](linux-install.md#decky-loader-plugin) |
 | Stream from a Mac | [Build, permissions, sound and controllers](macos.md) |
 | Install Rubylight on Windows, or run it without installing | [Install or run portable](getting-started.md#install-or-run-portable) |

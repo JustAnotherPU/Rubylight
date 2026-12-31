@@ -12,6 +12,7 @@ import {
   NVIDIA_ENHANCEMENTS,
   NVIDIA_REASONS,
   VIRTUAL_DISPLAY_OS,
+  VIRTUAL_DISPLAY_SIZES,
   componentGate,
   type Aliases,
   type Setting,
@@ -19,6 +20,7 @@ import {
 import { covered } from '../../lib/stream-presets';
 import { percent } from '../../lib/i18n';
 import { posixHost } from '../../lib/platform';
+import { storedSizes } from '../../lib/display-sizes';
 import { readFolders, storedFolders } from '../../lib/shared-folders';
 import { readRomProfiles, storedRomProfiles } from '../../lib/rom-profiles';
 
@@ -284,6 +286,7 @@ export function normalise(setting: Setting, value: ConfigValue | undefined): Con
     case 'number':
       return toNumber(value);
     case 'list':
+    case 'display-sizes':
       return toList(value);
     case 'flags':
       return setting.key === 'couch_menu_open_with' ? couchTriggers(value) : toList(value);
@@ -313,7 +316,7 @@ export const automaticNumbers: ReadonlySet<string> = new Set(['fec_percentage', 
 // Explicit choices can pin a preset value, disable wired FEC or lost-connection
 // adjustments, or require a driver property even when the displayed value matches.
 export const explicitSettings: ReadonlySet<string> = new Set([
-  ...covered, ...automaticNumbers, 'amd_rc', 'amd_enforce_hrd',
+  ...covered, ...automaticNumbers, 'amd_rc',
 ]);
 
 /** The edited value, else the stored one, else the default. */
@@ -368,6 +371,8 @@ export function withHostGates(values: Record<string, ConfigValue>, metadata: Met
   values[NVIDIA_REASONS] = metadata?.nvidia_enhancements?.errors ?? {};
   const os = metadata?.features?.virtual_display_os;
   if (typeof os === 'boolean') values[VIRTUAL_DISPLAY_OS] = os;
+  const sizes = metadata?.features?.virtual_display_sizes;
+  if (typeof sizes === 'boolean') values[VIRTUAL_DISPLAY_SIZES] = sizes;
   return values;
 }
 
@@ -470,6 +475,8 @@ export function describeDefault(setting: Setting): DefaultText {
       const n = readRomProfiles(value).profiles.length;
       return word(n === 0 ? 'None' : n === 1 ? '1 profile' : `${n} profiles`);
     }
+    case 'display-sizes':
+      return literal(toList(value).join(', '), 'None');
     case 'json':
       if (value === null || value === '') return word('Not set');
       if (Array.isArray(value)) return word(value.length ? `${value.length} entries` : 'None');
@@ -549,6 +556,8 @@ export function patchValue(setting: Setting | undefined, value: ConfigValue | un
           .filter((command) => command.name || command.cmd),
         setting.default,
       );
+    case 'display-sizes':
+      return listValue(storedSizes(toList(value)), setting.default);
     case 'folders':
       return listValue(storedFolders(readFolders(value).folders), setting.default);
     case 'rom-profiles':

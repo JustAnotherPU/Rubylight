@@ -2,6 +2,7 @@
   import { showField, storeField } from '../../lib/stream-units';
   import { tick, untrack } from 'svelte';
   import PathPicker from '../PathPicker.svelte';
+  import DisplaySizesControl from './DisplaySizesControl.svelte';
   import FoldersControl from './FoldersControl.svelte';
   import RomProfilesControl from './RomProfilesControl.svelte';
   import KeyBindings from './KeyBindings.svelte';
@@ -328,6 +329,8 @@
   <ListControl {setting} {id} {value} {onchange} {describedby} />
 {:else if control.kind === 'folders'}
   <FoldersControl {id} {value} {onchange} {oninvalid} />
+{:else if control.kind === 'display-sizes'}
+  <DisplaySizesControl {id} {value} {onchange} {oninvalid} />
 {:else if control.kind === 'rom-profiles'}
   <RomProfilesControl {id} {value} {onchange} {oninvalid} />
 {:else if setting.key === 'keybindings'}

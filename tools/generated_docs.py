@@ -222,7 +222,8 @@ def render_rust_catalog(cat, _existing):
         'use super::{',
         '    BitrateAdaptation, Config, DisplayAdjust, MAX_STREAM_RESOLUTION, PrivacyCurtainMode,',
         '    QuickSuspendMode, RemoteTakeoverConfirm, RemoveRemoteMonitor, SwapChainChoice, TouchMode,',
-        '    UpdatesMode, invalid, parse_boolean, parse_integer, parse_max_stream_resolution, unquote,',
+        '    UpdatesMode, invalid, parse_boolean, parse_display_sizes, parse_integer,',
+        '    parse_max_stream_resolution, unquote,',
         '};',
         'use anyhow::{Result, bail};',
         'use std::path::PathBuf;',
@@ -339,6 +340,12 @@ def render_rust_catalog(cat, _existing):
                 f'        && SwapChainChoice::parse(&next.values[{rs_str(key)}]).is_none()',
                 '    {',
                 f'        bail!("{key} must be auto, enable, enabled or disabled");',
+                '    }',
+            ])
+        elif kind == 'display_sizes':
+            lines.extend([
+                f'    if changed({rs_str(key)}) {{',
+                f'        parse_display_sizes(&next.list({rs_str(key)}))?;',
                 '    }',
             ])
         elif kind == 'max_stream_resolution':
@@ -613,7 +620,7 @@ def render_web_rules(cat, _existing):
     lines = [
         '// Generated from rust/core/config/settings.toml by tools/generated_docs.py; do not edit by hand.',
         "import type { ConfigValue } from '../api';",
-        "import { NATIVE_ENCODERS, VIRTUAL_DISPLAY_OS, offersEnhancement, type Aliases, type Option } from '../settings-types';",
+        "import { NATIVE_ENCODERS, VIRTUAL_DISPLAY_OS, VIRTUAL_DISPLAY_SIZES, offersEnhancement, type Aliases, type Option } from '../settings-types';",
         "import { couchTriggers, toList } from '../../components/settings/values';",
         '',
         'export type Values = Record<string, ConfigValue>;',
@@ -686,6 +693,12 @@ def render_web_rules(cat, _existing):
         "export const rtxHdr = (values: Values): boolean => offersEnhancement(values, 'rtx_hdr');",
         'export const virtualDisplayOs = (values: Values): boolean => values[VIRTUAL_DISPLAY_OS] !== false;',
         "export const VIRTUAL_DISPLAY_OS_GATE = (): string => 'Needs Windows 11 23H2 or later';",
+        '',
+        'export function ownSizesCaution(values: Values): string | undefined {',
+        '  return values[VIRTUAL_DISPLAY_SIZES] === false && toList(values.virtual_display_sizes).length > 0',
+        "    ? 'Games will see these sizes once the virtual display driver on this PC is updated. Run the installer of your Rubylight version to update it. Until then, streams work as before.'",
+        '    : undefined;',
+        '}',
         '',
         'export function rtxVideoZeroIntensityCaution(values: Values): string | undefined {',
         '  const raw = values.rtx_video_intensity;',

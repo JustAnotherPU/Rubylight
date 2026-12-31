@@ -154,6 +154,7 @@ impl VirtualDisplay {
                         swap_chain.asks(),
                     ),
                     options.other_screen((width, height)),
+                    &options.own_sizes,
                 )?;
                 Ok((result, protection))
             },
@@ -771,6 +772,7 @@ impl VirtualDisplay {
                         swap_chain.asks(),
                     ),
                     self.options.other_screen((recreated.0, recreated.1)),
+                    &self.options.own_sizes,
                 )
             },
             DEPARTURE_WAIT,

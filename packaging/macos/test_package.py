@@ -4,6 +4,7 @@ import plistlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import uuid
 from unittest.mock import patch
@@ -80,6 +81,13 @@ for busy in [0, 2, 4, 5] {
     }, pause: { pauses += 1 })
     precondition(calls == min(5, busy + 1) && pauses == min(3, busy))
 }
+try command("/usr/bin/true", [])
+for (tool, args) in [("/usr/bin/false", []), ("/bin/sleep", ["30"])] {
+    let began = Date()
+    var failed = false
+    do { try command(tool, args, limit: 1) } catch { failed = true }
+    precondition(failed && Date().timeIntervalSince(began) < 5)
+}
 let app = root.appendingPathComponent("Rubylight.app")
 let latest = root.appendingPathComponent(CommandLine.arguments[2])
 keepLatest(latest, for: app, identifier: "test.host")
@@ -121,6 +129,124 @@ precondition(recoveryAdvice(for: app, identifier: "test.host").contains("Rubylig
             subprocess.run([binary, root, latest.name], check=True)
             self.assertTrue((plain / "notes").exists())
             self.assertTrue(latest.exists())
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Swift on macOS")
+    def test_restart_is_a_new_process(self):
+        # The menu bar refuses the icon of an app that keeps its process ID over a restart (#498).
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            contents = root / "Restart Test.app/Contents"
+            (contents / "MacOS").mkdir(parents=True)
+            (contents / "Info.plist").write_bytes(plistlib.dumps({
+                "CFBundleExecutable": "test", "CFBundlePackageType": "APPL", "LSUIElement": True,
+                "CFBundleIdentifier": f"io.github.ramazankara.rubylight.restart-{uuid.uuid4()}"}))
+            main = root / "main.swift"
+            main.write_text("""
+import AppKit
+let runs = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("runs")
+let earlier = (try? String(contentsOf: runs, encoding: .utf8)) ?? ""
+let line = "\\(getpid()) \\(CommandLine.arguments.dropFirst().joined(separator: " "))\\n"
+try (earlier + line).write(to: runs, atomically: true, encoding: .utf8)
+if !earlier.isEmpty { exit(0) }
+relaunch(Bundle.main.bundleURL) { error in exit(error == nil ? 0 : 1) }
+RunLoop.main.run()
+""")
+            subprocess.run(["xcrun", "swiftc", Path(__file__).with_name("Restart.swift"), main,
+                            "-o", contents / "MacOS/test"], check=True)
+            subprocess.run(["codesign", "--force", "--sign", "-", contents.parent], check=True)
+            subprocess.run(["open", "-gn", contents.parent, "--args", "first"], check=True)
+            for _ in range(100):
+                runs = (root / "runs").read_text().splitlines() if (root / "runs").exists() else []
+                if len(runs) == 2:
+                    break
+                time.sleep(0.1)
+            self.assertEqual([run.split()[1:] for run in runs], [["first"], ["--background"]])
+            self.assertNotEqual(runs[0].split()[0], runs[1].split()[0])
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Swift on macOS")
+    def test_a_new_program_tells_what_is_allowed(self):
+        # The menu app itself keeps the answer it got when it started.
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            program = root / "program"
+            program.write_text('#!/bin/sh\n[ "$1 $2" = "--preflight Privacy_ScreenCapture" ]\n')
+            program.chmod(0o755)
+            main = root / "main.swift"
+            main.write_text("""
+import AppKit
+final class Menu {
+    var checking: Timer?
+    var inputEnabled = true
+    var send: (String) -> Void = { _ in }
+}
+let bundle = Bundle.main
+let executable = URL(fileURLWithPath: CommandLine.arguments[1])
+allowed(.screen, by: executable) { screen in
+    allowed(.control, by: executable) { control in
+        print(screen, control)
+        exit(0)
+    }
+}
+RunLoop.main.run()
+""")
+            binary = root / "test"
+            subprocess.run(["xcrun", "swiftc", Path(__file__).with_name("Permissions.swift"), main, "-o", binary],
+                           check=True)
+            self.assertEqual(subprocess.check_output([binary, program], text=True), "true false\n")
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Swift on macOS")
+    def test_review_asks_for_all_and_restarts_once(self):
+        # (allowed at the start, allowed now, what the player allows): what is asked, a restart
+        cases = [("sc", "sc", ""), ("s", "sc", ""), ("c", "sc", ""), ("", "s", "c"), ("", "", "sc"),
+                 ("", "s", ""), ("s", "s", ""), ("", "", ""), ("", "c", "")]
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            main = root / "main.swift"
+            main.write_text("""
+import AppKit
+final class Menu {
+    var checking: Timer?
+    var inputEnabled = true
+    var send: (String) -> Void = { _ in }
+}
+let bundle = Bundle.main
+let executable = URL(fileURLWithPath: "/")
+func has(_ letters: String, _ permission: Permission) -> Bool { letters.contains(permission == .screen ? "s" : "c") }
+for line in CommandLine.arguments.dropFirst() {
+    let part = line.components(separatedBy: ",")
+    var log = ""
+    Review(held: { has(part[0], $0) }, allowed: { $1(has(part[1], $0)) }, ask: {
+        log += $0 == .screen ? "s" : "c"
+        $1(has(part[2], $0))
+    }).run([.screen, .control]) { new, asked in log += (new ? " restart" : "") + (asked ? " asked" : "") }
+    print(log)
+}
+""")
+            binary = root / "test"
+            subprocess.run(["xcrun", "swiftc", Path(__file__).with_name("Permissions.swift"), main, "-o", binary],
+                           check=True)
+            shown = subprocess.check_output([binary, *map(",".join, cases)], text=True).splitlines()
+            self.assertEqual(shown, ["", " restart", " restart", "c restart asked", "sc restart asked",
+                                     "c restart asked", "c asked", "s asked", "s restart asked"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Swift on macOS")
+    def test_a_keyboard_layout_is_noticed_behind_other_apps(self):
+        with tempfile.TemporaryDirectory() as work:
+            main = Path(work) / "main.swift"
+            main.write_text("""
+import AppKit
+import Carbon
+let center = DistributedNotificationCenter.default()
+center.suspended = true // As macOS does for an app that is not in front.
+let facts = Facts()
+facts.send = { if $0.hasPrefix("keys ") { print("told"); exit(0) } }
+center.post(name: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil)
+RunLoop.main.run(until: Date().addingTimeInterval(5))
+print("nothing")
+""")
+            binary = Path(work) / "test"
+            subprocess.run(["xcrun", "swiftc", Path(__file__).with_name("Facts.swift"), main, "-o", binary], check=True)
+            self.assertEqual(subprocess.check_output([binary], text=True), "told\n")
 
     def test_library_paths_and_os_floor(self):
         with patch.object(package, "run"), patch.object(package.desktop, "minimum_version") as minimum, \

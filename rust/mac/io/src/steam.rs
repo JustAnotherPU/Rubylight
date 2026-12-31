@@ -2,6 +2,16 @@
 use std::path::{Path, PathBuf};
 
 pub mod account;
+/// Which of its two interfaces Steam shows is not read on macOS: a stream of it ends by hand.
+pub mod interface {
+    #[derive(Default)]
+    pub struct Interface;
+    impl Interface {
+        pub fn look(&mut self) -> Option<butterpollo_session::steam_big_picture::entry::Look> {
+            None
+        }
+    }
+}
 
 /// The names of the client's process and of those that show its pages.
 const CLIENT: &str = "steam_osx";

@@ -102,9 +102,9 @@ final class Menu: NSObject, NSMenuDelegate {
     }
     func receive(_ message: [String: Any]) {
         if let hide = message["hidden"] as? Bool { hidden = hide }
+        if let input = message["input"] as? Bool { inputEnabled = input }
         if message["port"] != nil {
             state = "Rubylight is ready"
-            inputEnabled = message["input"] as? Bool ?? false
             if !started, let signer = Signer(bundle.bundleURL) {
                 let key = "ProjectSignedInstallation"
                 let defaults = UserDefaults.standard

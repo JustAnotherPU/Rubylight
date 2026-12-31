@@ -358,7 +358,8 @@ A desktop with a system tray can also open the console from the Rubylight icon.
 
 For kernel input, the active local graphical session on the primary seat needs access to
 `/dev/uinput` and `/dev/uhid`. The package installs and reapplies udev rules. See
-[input access](linux-install.md#first-launch) if a controller is missing. Switching users revokes virtual input and ends the session. A compositor
+[input access](linux-install.md#first-launch) if a controller is missing, and
+[private games before sign-in](linux-install.md#private-games-before-sign-in) for controllers without a login. Switching users revokes virtual input and ends the session. A compositor
 can also handle input scoped to its own display. While Plasma assigns a touch screen or
 pen to the streamed display, Rubylight maps contacts across the desktop and keeps
 processing other input.

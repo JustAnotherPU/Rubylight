@@ -6,6 +6,7 @@
 mod addresses;
 pub mod boot;
 mod control;
+pub(crate) mod early_controllers;
 mod inspect;
 mod job;
 mod seat;

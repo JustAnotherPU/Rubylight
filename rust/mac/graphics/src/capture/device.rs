@@ -76,6 +76,13 @@ impl Device {
         })
     }
 
+    /// A Mac's virtual display has no HDR, and an ordinary monitor shows nothing above white. One
+    /// nobody told of counts as able, as without the menu bar app.
+    pub(super) fn shows_hdr(&self) -> bool {
+        use rubylight_mac_display::display::headroom;
+        !self.virtual_display && headroom::shows_hdr(self.display_id) != Some(false)
+    }
+
     pub fn for_display(name: &str, adapter_name: &str, pnp_id: &str) -> Result<Self> {
         // Bind size, identity and refresh to the same topology snapshot during a mode change.
         let monitors = rubylight_mac_display::display::monitors()?;
@@ -204,4 +211,21 @@ impl Mode {
             rotation: CGDisplayRotation(display).round() as i32,
         })
     }
+}
+
+#[test]
+fn hdr_needs_a_display_that_shows_it() {
+    let shows = |display_id, virtual_display| {
+        Device {
+            display_id,
+            virtual_display,
+            ..Device::none()
+        }
+        .shows_hdr()
+    };
+    rubylight_mac_display::display::headroom::told("1=2.0 5=1.0 7=2.0");
+    assert!(shows(1, false));
+    assert!(!shows(5, false), "an ordinary monitor");
+    assert!(!shows(7, true), "a virtual display");
+    assert!(shows(9, false), "nobody told of it");
 }

@@ -195,6 +195,7 @@ pub(super) fn handle(h: &Shared, method: &str, path: &str, data: &Value) -> anyh
             refresh_permissions(h);
             h.packed_settings_saved(&before);
             butterpollo_stream::stream_tips::settings_saved(h);
+            butterpollo_stream::maintenance::settings_saved(h, &before);
             // Stream DVR turned on during a stream arms it now.
             butterpollo_stream::stream::dvr::arm_owner(h);
             h.metadata.lock().unwrap().take();
@@ -373,6 +374,8 @@ fn refresh_permissions(h: &Shared) {
     if !h.config.read().unwrap().usb_forwarding() {
         h.usb.disable();
     }
+    #[cfg(target_os = "macos")]
+    butterpollo_win_io::tray::settings_saved(&h.config.read().unwrap());
 }
 
 const METADATA_TTL: Duration = Duration::from_secs(30);
@@ -553,6 +556,11 @@ fn metadata(
     let enhancements = butterpollo_stream::nvidia_enhance::status(shared);
     butterpollo_stream::host_warnings::automatic_gpu(&shared.warnings, &config);
     let virtual_display_os = butterpollo_win_display::display::virtual_display_os();
+    #[cfg(windows)]
+    let own_sizes = butterpollo_win_display::display::rubylight_vdd::own_sizes_supported();
+    // The console offers the setting on Windows only.
+    #[cfg(not(windows))]
+    let own_sizes = None::<bool>;
     let capture_status = json!({
         "configured_backend": config.get("capture", "auto"),
         "virtual_display_configured": config.virtual_display_mode(virtual_display_os) != "disabled",
@@ -562,9 +570,11 @@ fn metadata(
         "game_mode": game_mode,
     });
     #[cfg(target_os = "macos")]
+    let allowed = butterpollo_win_io::permission::Allowed::now(metadata_streaming(shared));
+    #[cfg(target_os = "macos")]
     let capture_status = {
         let mut status = capture_status;
-        status["permission"] = json!(butterpollo_win_io::permission::missing());
+        status["permission"] = json!(allowed.missing());
         status
     };
     // A Mac can capture HDR on a physical screen from macOS 15, but it
@@ -614,6 +624,7 @@ fn metadata(
             "pyrowave": codecs & 0x800000 != 0,
             "virtual_display": capable,
             "virtual_display_os": virtual_display_os,
+            "virtual_display_sizes": own_sizes,
             "rtx_hdr": enhancements["rtx_hdr"] == true,
             "rtx_video": enhancements["rtx_video"] == true,
         },
@@ -626,7 +637,7 @@ fn metadata(
         use butterpollo_win_io::permission;
         let mut metadata = metadata;
         metadata["capture_status"]["input_denied"] =
-            json!(permission::needs_input(&config) && !permission::post_events());
+            json!(permission::needs_input(&config) && !allowed.input);
         metadata
     };
     Ok(metadata)
