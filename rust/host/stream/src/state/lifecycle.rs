@@ -416,8 +416,9 @@ impl Host {
     pub(super) fn reap_idle_audio_at(&self, now: Instant) {
         // With `hold_sink_while_paused` (on by default, nightjar#7) a game left
         // running keeps the virtual speakers as the default until a device
-        // returns, End session or the game stops, avoiding Windows endpoint
-        // churn across reconnects and keeping PC speakers silent meanwhile.
+        // returns, somebody uses the PC itself, End session or the game stops,
+        // avoiding Windows endpoint churn across reconnects and keeping PC
+        // speakers silent while nobody is there.
         // When not held, wait out `dd_config_revert_delay` before tearing down
         // so a rapid disconnect/reconnect reuses the active route in <1 ms.
         // Desktop never stops, so it holds them only for a program that plays
@@ -430,14 +431,14 @@ impl Host {
             )
         };
         let app = self.current_app.lock().unwrap();
-        let held_for_game = hold && app.as_ref().is_some_and(|app| !app.is_desktop());
-        let on_desktop = hold && app.is_some() && !held_for_game;
+        let held_for_app = hold && app.is_some();
+        let on_desktop = app.as_ref().is_some_and(|app| app.is_desktop());
         drop(app);
         let idle = {
             let audio = self.app_audio.lock().unwrap();
             let mut idle_since = self.app_audio_idle_since.lock().unwrap();
             match audio.as_ref() {
-                Some(route) if !held_for_game && Arc::strong_count(route) == 1 => {
+                Some(route) if Arc::strong_count(route) == 1 => {
                     let started = match idle_since.as_ref() {
                         Some((prev, since))
                             if prev.strong_count() > 0
@@ -467,10 +468,10 @@ impl Host {
             drop(ended);
             return;
         };
-        if on_desktop && sound.person(&*self.lost_connections.pc()) {
+        if held_for_app && sound.person(&*self.lost_connections.pc()) {
             tracing::info!("somebody uses the PC; it gets its own speakers back");
         } else {
-            let held = on_desktop && sound.holds(now, idle, revert_delay);
+            let held = held_for_app && (!on_desktop || sound.holds(now, idle, revert_delay));
             if held || idle < revert_delay {
                 return;
             }

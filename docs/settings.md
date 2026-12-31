@@ -214,8 +214,8 @@ Every setting in the console, with its key and the default an unset key uses, in
 | USB devices: Max USB devices | `usb_max_devices` | `8` | Maximum number of forwarded USB devices connected to this PC at the same time. |
 | USB devices: Allow USB network adapters | `usb_network_adapters` | `false` | A network adapter from another device can redirect this PC's whole internet traffic. Leave it off unless you need one here. |
 | Virtual speakers: Keep virtual speakers default | `keep_sink_default` | `true` | Switch back to virtual speakers if Windows or another app changes the default audio device mid-stream. |
-| Virtual speakers: Keep virtual speakers while paused | `hold_sink_while_paused` | `true` | Keep virtual speakers active when you disconnect mid-game so audio does not burst out of your PC speakers and games keep sound on reconnect. |
-| Virtual speakers: Auto-install Steam audio drivers | `install_steam_audio_drivers` | `true` | Automatically install Steam Streaming Speakers and Microphone when Steam is present and a stream needs them. |
+| Virtual speakers: Keep virtual speakers while paused | `hold_sink_while_paused` | `true` | If you disconnect during a game, the virtual speakers stay and your PC is silent. Its own speakers come back as soon as someone uses its keyboard, mouse or touchscreen. |
+| Virtual speakers: Auto-install Steam audio drivers | `install_steam_audio_drivers` | `true` | With Steam installed, Rubylight adds Steam Streaming Speakers when it starts, so your first stream has sound. Steam Streaming Microphone follows once a device sends its microphone. |
 | Key remapping: Key remapping | `keybindings` | none | Remap incoming keys using paired Windows virtual-key codes in JSON, such as ["0x10", "0xA0"]. |
 
 ### Games
