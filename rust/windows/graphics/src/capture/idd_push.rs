@@ -27,8 +27,8 @@ use butterpollo_media_policy::virtual_output::{PushedFrame, PushedFrames};
 #[cfg(test)]
 use rubylight_vdisplay_proto::control::MonitorStatus;
 use rubylight_vdisplay_proto::control::{
-    CAP_DIRECT_RGB, CAP_FENCE_RING, CAP_SCOPED_CLEAR, SetDirectRingRequest, SetFenceRingRequest,
-    SetFrameRingRequest,
+    CAP_DIRECT_RGB, CAP_FENCE_RING, CAP_LAST_PICTURE, CAP_SCOPED_CLEAR, SetDirectRingRequest,
+    SetFenceRingRequest, SetFrameRingRequest,
 };
 #[cfg(test)]
 use rubylight_vdisplay_proto::ring::Header;
@@ -97,8 +97,6 @@ pub struct Session {
     copy_times: copy_times::Sampler,
     claim_grid: Option<Arc<Mutex<ClaimGrid>>>,
     last_stream_rate_mhz: u32,
-    /// `W_ACQUIRED` count for which a direct-cadence settle redraw was already nudged.
-    settled_acquired: u64,
     /// Released after `Drop` cleared the ring.
     _exclusive: Exclusive,
 }
@@ -261,7 +259,6 @@ impl Session {
             copy_times,
             claim_grid: None,
             last_stream_rate_mhz: 0,
-            settled_acquired: 0,
             _exclusive: exclusive,
         };
         // Always arm hardware cursor separation before `session.deliver()` whenever the driver
@@ -320,7 +317,6 @@ impl Session {
             .is_some()
             || self.cursor.as_ref().is_some_and(CursorChannel::pending)
             || self.direct_refused()
-            || self.direct_settle_due()
     }
 
     pub(super) fn carry_pointer(&self) -> Option<crate::cursor::Carried> {
@@ -416,11 +412,6 @@ impl Session {
                 self.last_desktop = None;
             }
             return Ok(Some(image));
-        }
-
-        if self.direct_settle_due() {
-            self.settled_acquired = self.ring.section.header().counters().acquired;
-            super::window::redraw_all();
         }
 
         // Static desktop: re-publish the cached desktop when hardware cursor visibility,

@@ -1,5 +1,7 @@
 use super::*;
-use rubylight_vdisplay_proto::control::{CAP_COMPUTE_COPY, MONITOR_D3D12, MONITOR_SWAP_CHAIN};
+use rubylight_vdisplay_proto::control::{
+    CAP_COMPUTE_COPY, CAP_OWN_SIZES, MONITOR_D3D12, MONITOR_SWAP_CHAIN,
+};
 
 pub(super) fn conversion(hdr: bool) -> (Layout, DirectRgb) {
     let mode = u32::from(hdr);
@@ -48,6 +50,19 @@ fn automatic_and_direct_let_a_capable_driver_convert() {
         let state = State::at_start(Choice::of(&config).converts(), offer);
         assert_eq!(state == State::Ready && state.allows(), chosen, "{word:?}");
     }
+}
+
+#[test]
+fn only_a_driver_that_delivers_the_last_picture_itself_may_skip_pictures() {
+    // Issue #500: a driver up to 8.3.0 asks for a repaint of every window after a skipped picture,
+    // beside a running game many times a second. Without the stream's rate it skips none.
+    let before = CAP_DIRECT_RGB | CAP_COMPUTE_COPY | CAP_FENCE_RING | CAP_OWN_SIZES;
+    let hint = transport::rate_hint;
+    assert_eq!(hint(120_000, true, before), 0);
+    assert_eq!(hint(120_000, true, before | CAP_LAST_PICTURE), 120_000);
+    // Plain copies skip nothing, so the rate stays there for every driver.
+    assert_eq!(hint(120_000, false, before), 120_000);
+    assert_eq!(hint(0, true, before | CAP_LAST_PICTURE), 0);
 }
 
 #[test]
