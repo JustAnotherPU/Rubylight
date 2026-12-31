@@ -1,8 +1,9 @@
 name: Nightjar webOS
 
-# Compiles and packs Nightjar for LG TVs, one package for all of them, as the release does
-# (client/.github/actions/webos-package). The desktop job of nightjar-android.yml runs the TV app's
-# tests on Linux; only this job meets the TV's 32-bit ARM compiler, its glibc and the bundled libraries.
+# Compiles and packs Nightjar for LG TVs, one package for all of them and Nightjar Root for rooted
+# ones, as the release does (client/.github/actions/webos-package). The desktop job of
+# nightjar-android.yml runs the TV app's tests on Linux; only this job meets the TV's 32-bit ARM
+# compiler, its glibc and the bundled libraries.
 on:
   push:
     # wip/** branches are a CI lane for work not yet on main (tools\dev.ps1 ci).

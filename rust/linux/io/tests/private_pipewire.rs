@@ -186,7 +186,8 @@ fn delivering(sink: &str) -> Loopback {
 /// The thread's number, its policy and its priority.
 fn data_thread() -> (i32, (i32, i32)) {
     let thread = threads()
-        .find(|(_, name)| name.starts_with("data-loop"))
+        // `data-loop.0`, and `pw-data-loop` before PipeWire 1.2.
+        .find(|(_, name)| name.contains("data-loop"))
         .expect("PipeWire's data thread")
         .0;
     let mut param = libc::sched_param { sched_priority: 0 };

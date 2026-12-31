@@ -381,13 +381,13 @@
   </section>
   </details>
 
-  {#if !macHost}
   <details class="override" bind:open={displayOpen}><summary>Display for this device {#if modeInvalid}<Badge tone="danger">Needs fixing</Badge>{/if}</summary>
   <section>
     <DeviceDisplayOverrides {uid} bind:draft {displays} {displaysError} {hostLayout} {modeInvalid} onarrange={applyDisplayArrangement} />
   </section>
   </details>
 
+  {#if !macHost}
   <details class="override" bind:open={streamOpen}><summary>Stream settings {#if cascadeInvalid}<Badge tone="danger">Needs fixing</Badge>{/if}</summary>
   <section>
     <p class="note">A game’s custom setting takes priority. Choose “Use default” to follow the PC.</p>

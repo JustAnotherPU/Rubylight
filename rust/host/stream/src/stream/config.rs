@@ -838,6 +838,17 @@ pub(super) fn audio_capture_mode_setting(config: &Config) -> &str {
     config.get("audio_capture_mode", "system")
 }
 
+/// Whether the stream sets where the PC itself plays its sound: always for system audio. On a Mac
+/// "Game only" does too, whose game keeps the Mac's own output and is to be as quiet there; not
+/// for a background stream, beside which somebody uses the Mac.
+pub(crate) fn routes_pc_sound(config: &Config, launch: &Launch) -> bool {
+    match audio_capture_mode_setting(config) {
+        "system" => true,
+        "game" => cfg!(target_os = "macos") && launch.background != Some(true),
+        _ => false,
+    }
+}
+
 /// Whether the stream carries sound at all (`stream_audio`).
 pub(super) fn audio_stream_enabled(config: &Config) -> bool {
     config.boolean("stream_audio", true)
@@ -1174,9 +1185,16 @@ mod tests {
         assert!(app_cfg.boolean("play_audio_on_pc", false));
         assert!(plays_host_audio(&app_cfg, &launch));
 
+        // "Game only" keeps a Mac's speakers as quiet as system audio does, except beside
+        // somebody who uses it.
+        let game = Config::parse("audio_capture_mode=game").unwrap();
+        assert!(routes_pc_sound(&base, &launch));
+        assert_eq!(routes_pc_sound(&game, &launch), cfg!(target_os = "macos"));
+
         // Background streams keep sound off the PC even when play_audio_on_pc is enabled.
         launch.background = Some(true);
         assert!(!plays_host_audio(&app_cfg, &launch));
+        assert!(!routes_pc_sound(&game, &launch) && routes_pc_sound(&base, &launch));
 
         // Client-requested host_audio still works when play_audio_on_pc is false.
         launch.background = None;

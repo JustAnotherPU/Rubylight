@@ -56,6 +56,7 @@ impl<P: Platform> Owner<P> {
         key: Identity,
         client: Option<Identity>,
         mode: Timing,
+        dense: bool,
     ) -> Option<View> {
         let idle = self.idle.take()?;
         let View { id, serial, .. } = idle.view;
@@ -69,7 +70,7 @@ impl<P: Platform> Owner<P> {
                     .any(|d| d.id == id && d.vendor == VENDOR && d.serial == serial)
             })
             && self.platform.visible(id)
-            && self.shows(id, idle.view.mode);
+            && self.shows(id, idle.view.mode, idle.view.dense);
         let Some(hold) = reusable.then(|| self.platform.hold().ok()).flatten() else {
             idle.retire(self);
             return None;
@@ -83,11 +84,11 @@ impl<P: Platform> Owner<P> {
         // The descriptor is fixed. apply replaces the sole timing and HiDPI setting,
         // exactly as it does on a new panel.
         let until = self.platform.now() + RESIZE;
-        if mode != idle.view.mode
+        if (mode, dense) != (idle.view.mode, idle.view.dense)
             && let Err(error) = self
                 .platform
-                .apply(&native.display, mode)
-                .and_then(|()| self.await_mode(&native, mode, until))
+                .apply(&native.display, mode, dense)
+                .and_then(|()| self.await_mode(&native, mode, dense, until))
         {
             tracing::warn!(%error, "recreating the virtual display after a refused mode change");
             self.retire(key, native);
@@ -95,6 +96,7 @@ impl<P: Platform> Owner<P> {
         }
         let view = View {
             mode,
+            dense,
             users: 1,
             ..idle.view
         };

@@ -68,6 +68,15 @@ pub(super) fn set_mode(id: &str, mode: Timing) -> Result<()> {
     call(&owner()?, move |owner| owner.set_mode(key, mode))
 }
 
+pub(super) fn set_dense(id: &str, dense: bool) -> Result<()> {
+    let key = lock(&LIVE)
+        .keys()
+        .copied()
+        .find(|&key| device_id(key) == id)
+        .context("the virtual display is gone")?;
+    call(&owner()?, move |owner| owner.set_dense(key, dense))
+}
+
 pub(crate) fn owned_device_id(id: u32, serial: u32) -> Option<String> {
     lock(&LIVE)
         .iter()
@@ -82,6 +91,8 @@ pub struct VirtualOptions {
     pub render_adapter: Option<RenderAdapter>,
     pub render_resolver: Option<RenderResolver>,
     pub joins: bool,
+    /// Two pixels per point, as on a Retina screen, instead of what macOS picks for the size.
+    pub dense: bool,
     pub mode_list_mhz: u32,
     pub relaunch_client: Option<String>,
     pub skip_hotplug_settle: bool,
@@ -96,6 +107,7 @@ impl Default for VirtualOptions {
             render_adapter: None,
             render_resolver: None,
             joins: false,
+            dense: false,
             mode_list_mhz: 0,
             relaunch_client: None,
             skip_hotplug_settle: false,
@@ -490,6 +502,108 @@ fn live_virtual_display_create_resize_release() -> Result<()> {
     );
     drop(awake);
     checked
+}
+
+/// A tablet's display at two pixels a point: the picture has every pixel asked for, input the
+/// points, and the scale and the size change on the same display.
+#[test]
+#[ignore = "requires permission to wake the Mac's output and change its live display topology"]
+#[allow(clippy::print_stdout)]
+fn live_virtual_display_two_pixels_a_point() -> Result<()> {
+    use crate::display::{find_monitor, geometry, output_scale};
+
+    let awake = crate::awake::Hold::new()?;
+    crate::display::monitors()?;
+    let options = VirtualOptions {
+        dense: true,
+        ..VirtualOptions::default()
+    };
+    let started = Instant::now();
+    let display =
+        VirtualDisplay::create_options("rubylight-live-dense", 2752, 2064, 120_000, options)?;
+    println!("created at two pixels a point in {:?}", started.elapsed());
+    let shows = |pixels: (u32, u32), scale: u32| -> Result<()> {
+        let monitor = find_monitor(&display.device_id())?;
+        let geometry = geometry(&monitor).context("the display has no geometry")?;
+        let points = objc2_core_graphics::CGDisplayBounds(display.id).size;
+        let got = (
+            monitor.core_graphics_id(),
+            monitor.pixel_size(),
+            (geometry.width, geometry.height),
+            (points.width as u32, points.height as u32),
+            output_scale(&display.name)?,
+        );
+        let points = (pixels.0 * 100 / scale, pixels.1 * 100 / scale);
+        let wanted = (display.id, pixels, pixels, points, scale);
+        anyhow::ensure!(got == wanted, "{got:?} instead of {wanted:?}");
+        Ok(())
+    };
+    let checked = (|| -> Result<()> {
+        shows((2752, 2064), 200)?;
+        display.request(|owner, key| owner.set_mode(key, (2560, 1664, 60_000)))?;
+        shows((2560, 1664), 200)?;
+        set_dense(&display.device_id(), false)?;
+        shows((2560, 1664), 100)?;
+        set_dense(&display.device_id(), true)?;
+        shows((2560, 1664), 200)
+    })();
+    drop(display);
+    let removed = shutdown_virtual_displays();
+    drop(awake);
+    checked?;
+    anyhow::ensure!(removed, "the display was not removed");
+    Ok(())
+}
+
+/// Phones held upright, and one turned during its stream, at two pixels a point.
+#[test]
+#[ignore = "requires permission to wake the Mac's output and change its live display topology"]
+#[allow(clippy::print_stdout)]
+fn live_upright_virtual_display_two_pixels_a_point() -> Result<()> {
+    use crate::display::{find_monitor, output_scale};
+
+    let awake = crate::awake::Hold::new()?;
+    crate::display::monitors()?;
+    let mut failed = Vec::new();
+    for (width, height) in [(1170, 2532), (1080, 2400), (1440, 3088), (2160, 3840)] {
+        let options = VirtualOptions {
+            dense: true,
+            ..VirtualOptions::default()
+        };
+        let checked = (|| -> Result<()> {
+            let display = VirtualDisplay::create_options(
+                "rubylight-live-upright",
+                width,
+                height,
+                60_000,
+                options,
+            )?;
+            for (width, height) in [(width, height), (height, width), (width, height)] {
+                display.request(move |owner, key| owner.set_mode(key, (width, height, 60_000)))?;
+                let monitor = find_monitor(&display.device_id())?;
+                let points = objc2_core_graphics::CGDisplayBounds(display.id).size;
+                let points = (points.width as u32, points.height as u32);
+                println!(
+                    "{width}x{height}: pixels {:?} points {points:?}",
+                    monitor.pixel_size()
+                );
+                anyhow::ensure!(
+                    monitor.pixel_size() == (width, height)
+                        && points == (width / 2, height / 2)
+                        && output_scale(&display.name)? == 200,
+                    "not at two pixels a point"
+                );
+            }
+            Ok(())
+        })();
+        if let Err(error) = checked {
+            failed.push(format!("{width}x{height}: {error:#}"));
+        }
+    }
+    let removed = shutdown_virtual_displays();
+    drop(awake);
+    anyhow::ensure!(removed && failed.is_empty(), "{removed} {failed:?}");
+    Ok(())
 }
 
 /// Each size and refresh a Nightjar or Moonlight client commonly asks for, one display at a time.

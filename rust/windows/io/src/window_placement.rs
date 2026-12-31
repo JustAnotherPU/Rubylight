@@ -404,6 +404,13 @@ impl Displaced {
     /// can still take them away again ([`Returned::look`]).
     pub fn restore(self, pids: &BTreeSet<u32>, target: Rect) -> Returned {
         let mut returned = Returned::default();
+        if !crate::wake::unchanged_since(self.input) {
+            tracing::info!(
+                windows = self.windows.len(),
+                "left the game's windows where they are: somebody used the PC since the stream's display went away"
+            );
+            return returned;
+        }
         // From here on: a press before the return moved nothing off the stream.
         snap_keys();
         for ((handle, pid), (rect, monitor)) in self.windows {
