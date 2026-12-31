@@ -262,6 +262,18 @@ print("nothing")
             with self.assertRaisesRegex(ValueError, "outside"):
                 package.check_binary(Path("Rubylight"))
 
+    @unittest.skipUnless(sys.platform == "darwin", "Needs lipo and otool")
+    def test_a_real_program_passes_the_check(self):
+        with tempfile.TemporaryDirectory() as work:
+            main, binary = Path(work) / "main.swift", Path(work) / "test"
+            main.write_text("print(1)\n")
+            for arch in ("arm64", "x86_64"):
+                subprocess.run(["xcrun", "swiftc", "-target", f"{arch}-apple-macosx{package.MINIMUM}", main, "-o", binary], check=True)
+                if arch == "arm64":
+                    package.check_binary(binary)
+                else:
+                    self.assertRaises(subprocess.CalledProcessError, package.check_binary, binary)
+
     def test_signing_requires_runtime_and_timestamp_without_exceptions(self):
         target = Path("Rubylight.app")
         self.assertEqual(package.sign_command("-", target), ["codesign", "--force", "--sign", "-", str(target)])
