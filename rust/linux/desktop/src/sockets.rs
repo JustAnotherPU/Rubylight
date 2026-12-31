@@ -7,7 +7,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn open(path: &Path) -> io::Result<UnixStream> {
+/// Connects without ever waiting for a stalled compositor.
+pub fn open(path: &Path) -> io::Result<UnixStream> {
     let socket = Socket::new(Domain::UNIX, Type::STREAM, None)?;
     // A stalled compositor can have a full backlog. Never wait for a slot.
     socket.set_nonblocking(true)?;
@@ -41,7 +42,8 @@ pub(super) fn resolve(
     live.next().is_none().then_some(first)
 }
 
-pub(super) fn entries(dir: &Path) -> impl Iterator<Item = PathBuf> {
+/// What is in a directory of sockets; nothing where there is none.
+pub fn entries(dir: &Path) -> impl Iterator<Item = PathBuf> {
     std::fs::read_dir(dir)
         .into_iter()
         .flatten()

@@ -22,7 +22,10 @@ fn active() -> MutexGuard<'static, Option<Arc<str>>> {
 }
 
 fn video_driver() -> Option<&'static str> {
-    if !rubylight_linux_desktop::game_mode::active() && rubylight_linux_desktop::is_wayland() {
+    if crate::process::boot::private_only() {
+        None
+    } else if !rubylight_linux_desktop::game_mode::active() && rubylight_linux_desktop::is_wayland()
+    {
         Some("wayland")
     } else if env::var("DISPLAY").is_ok_and(|s| s.starts_with(':') || s.starts_with("unix:")) {
         Some("x11")
