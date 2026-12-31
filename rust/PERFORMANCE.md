@@ -338,6 +338,12 @@ the padding off. At a variable rate the encoder does not keep to its buffer of
 one picture: the first moving picture after a still scene took 12 times its
 share (#511). H.264 and AV1 stay at a variable rate.
 
+Measured by the reporter of #511 on an RX 9060 XT (VCN 5, Mesa 26.3.3), 1080p60
+in 4:4:4 at 85 Mbps, ten times from still to moving: that picture shrank from
+3.79 to 3.06 MB after a cut and from 2.25 to 1.66 MB in a pan, so it is smaller
+but still far over its share. Encoding a moving picture takes 4.3 ms instead of
+7.9, and a still screen stays at 1.6 Mbps.
+
 ## December 22, each game frame once, as it arrives
 
 Two things held back the frames of a game that runs at or below the
