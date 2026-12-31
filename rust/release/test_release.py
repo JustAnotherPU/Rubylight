@@ -2969,7 +2969,7 @@ class SmokeDefaults(unittest.TestCase):
         params = re.search(r'(?ms)^param\((.*?)^\)', script)[1]
         default = lambda name: re.search(r'\$%s = (\S+?),?$' % name, params, re.M)[1]
         self.assertGreaterEqual(int(default('Seconds')), 60)
-        self.assertEqual(default('Server'), "'192.168.4.69'")
+        self.assertEqual(default('Server'), "'192.168.6.69'")
         readme = (ROOT / 'rust/release/README.md').read_text(encoding='utf-8')
         self.assertIn('for %s seconds per codec' % default('Seconds'), readme)
 

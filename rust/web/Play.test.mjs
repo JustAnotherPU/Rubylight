@@ -5,7 +5,7 @@ import { createTestServer } from './test-server.mjs';
 import { WebIdlGamepad } from './test-gamepad.mjs';
 
 // The play page (docs/webrtc.md, "Play in a TV browser"): its sign-in, saved device and navigation.
-globalThis.location = new URL('https://192.168.4.69:47991/play/');
+globalThis.location = new URL('https://192.168.6.69:47991/play/');
 globalThis.window = new EventTarget();
 const server = await createTestServer();
 const play = await server.ssrLoadModule('/src/lib/webrtc/play.ts');
@@ -46,7 +46,7 @@ test('the proof is the TV protocol’s HMAC of the nonce, and the socket is the 
   // The vector of rust/host/src/webrtc/clients.rs.
   assert.equal(await play.proof(SECRET, NONCE), '6cc53d0e9647fd7c04a198c1c2f1bbb425ecf7957567b61208033dfd029c9a63');
   await assert.rejects(play.proof(SECRET, NONCE, null), /https:\/\//);
-  assert.equal(play.playSignalUrl(location), 'wss://192.168.4.69:47991/play/signal');
+  assert.equal(play.playSignalUrl(location), 'wss://192.168.6.69:47991/play/signal');
   assert.equal(play.PLAY_PROTOCOL, 'rubylight.play.v2');
 });
 

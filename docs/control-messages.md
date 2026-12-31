@@ -281,7 +281,7 @@ The client sends one every second while `0x5539` is offered, from its first vide
 
 ### 0x553A USB forwarding
 
-Every message starts with an 8-byte header: `0 version u8` (2; 1 from peers before 8.3.2), `1 kind u8`, `2 reserved u16`, `4 request_id u32`. The client picks a non-zero `request_id`, unique per attachment in the stream, and every later message about that device carries it.
+Every message starts with an 8-byte header: `0 version u8` (2; 1 from peers before 8.3.1), `1 kind u8`, `2 reserved u16`, `4 request_id u32`. The client picks a non-zero `request_id`, unique per attachment in the stream, and every later message about that device carries it.
 
 | Kind | Direction | Body after the header | Size |
 | --- | --- | --- | --- |

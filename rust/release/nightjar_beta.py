@@ -9,7 +9,7 @@ says which. None from before Nightjar's last beta. On top of it, outside any bra
 release text. The tag starts nightjar's release.yml, which builds, signs and publishes it like any release, and clears it
 away if that fails. There is none while a release is under way or when the app didn't change since its last beta. Before the
 tag it deletes what the new beta makes superfluous: betas older than the newest full release, of the newer ones all but the
-newest seven, betas that were never published, and the release candidates of before 8.3.2.
+newest seven, betas that were never published, and the release candidates (8.3.1-rc.N).
 
 `folder` is a clone of nightjar with its whole history. Without --rehearse, which only prints the text, the token in GH_TOKEN
 must be allowed to write there.

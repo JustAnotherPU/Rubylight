@@ -260,7 +260,7 @@ fn a_tunnelled_peers_packet_size_is_capped_to_fit_the_outer_wire() {
     // Nightjar Auto (1024) already fits and is unchanged, capped or not.
     assert_eq!(tunnel_capped_packet_size(1024, true, tunnel), 1024);
     // A LAN peer keeps its negotiated size.
-    let lan: std::net::IpAddr = "192.168.4.20".parse().unwrap();
+    let lan: std::net::IpAddr = "192.168.6.20".parse().unwrap();
     assert_eq!(tunnel_capped_packet_size(1392, true, lan), 1392);
     assert_eq!(tunnel_capped_packet_size(8192, true, lan), 8192);
     // The capped encrypted datagram plus sealing and outer headers fits 1400.
@@ -268,7 +268,7 @@ fn a_tunnelled_peers_packet_size_is_capped_to_fit_the_outer_wire() {
     // Shared-address (bind_address) mode: the tunnel source registers the
     // service IP with an ephemeral port, so a port-0 lookup missed it. Any
     // registered entry with this IP caps the size.
-    let shared: std::net::IpAddr = "192.168.4.20".parse().unwrap();
+    let shared: std::net::IpAddr = "192.168.6.20".parse().unwrap();
     let mark =
         rubylight_traverse::peers::register(std::net::SocketAddr::new(shared, 50011), "phone");
     assert_eq!(tunnel_capped_packet_size(1392, true, shared), 1280);
