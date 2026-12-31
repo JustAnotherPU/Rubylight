@@ -70,8 +70,11 @@ const actuator = (controllerId: number): Actuator =>
 /** How long one effect plays, and how soon it is played again while the rumble goes on. */
 const EFFECT_MS = 1000;
 const EFFECT_AGAIN_MS = 800;
-/** The pads that rumble now, by controller id: when each effect is due again, and how it is played. */
-const rumbling = new Map<number, { timer: ReturnType<typeof setTimeout>; play: () => void }>();
+/**
+ * The pads the host wants to rumble, by controller id: when each effect is due again (no timer
+ * runs while paused), and how it is played.
+ */
+const rumbling = new Map<number, { timer?: ReturnType<typeof setTimeout>; play: (back?: boolean) => void }>();
 /** The player is not in the game: its menu is open, or the page is hidden or behind another window. */
 let paused = false;
 
@@ -94,10 +97,10 @@ export function pauseRumble(pause: boolean) {
   paused = pause;
   for (const [controllerId, { timer, play }] of [...rumbling]) {
     if (pause) {
+      clearTimeout(timer);
       void actuator(controllerId)?.reset?.().catch(() => {});
     } else {
-      clearTimeout(timer);
-      play();
+      play(true);
     }
   }
 }
@@ -123,13 +126,15 @@ export function rumble(text: string, connected: () => boolean = () => true) {
     void actuator(controllerId)?.reset?.().catch(() => {});
     return;
   }
-  const play = () => {
+  const play = (back = false) => {
     const motors = actuator(controllerId);
-    if (!motors) return hush(controllerId);
-    rumbling.set(controllerId, { timer: setTimeout(play, EFFECT_AGAIN_MS), play });
-    if (connected() && !paused) void motors.playEffect('dual-rumble', { duration: EFFECT_MS, strongMagnitude, weakMagnitude }).catch(() => {});
+    // A tab that was hidden may not list its pads at once: then it looks again with the next effect.
+    if (!motors && !back) return hush(controllerId);
+    rumbling.set(controllerId, { timer: setTimeout(() => play(), EFFECT_AGAIN_MS), play });
+    if (connected()) void motors?.playEffect('dual-rumble', { duration: EFFECT_MS, strongMagnitude, weakMagnitude }).catch(() => {});
   };
-  play();
+  if (paused) rumbling.set(controllerId, { play });
+  else play();
 }
 
 type KnownPad = {

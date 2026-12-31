@@ -194,6 +194,32 @@ test('a rumble lasts until the host changes it, the pad goes or the stream ends'
   assert.deepEqual([first.played, second.played.map(([strong]) => strong)], [[], [0.75]]);
   pass(t, 2000);
   assert.ok(second.played.length > 2);
+
+  // A hidden tab lists no pads, also for a moment after the return. The newest level counts, and no timer runs.
+  const listed = pads.splice(0);
+  gamepad.pauseRumble(true);
+  say(1, 0.5);
+  say(1, 0.25);
+  second.played.length = 0;
+  let timers = 0;
+  const { setTimeout: mocked } = globalThis;
+  globalThis.setTimeout = (...args) => (timers++, mocked(...args));
+  pass(t, 60_000);
+  globalThis.setTimeout = mocked;
+  assert.equal(timers, 0);
+  gamepad.pauseRumble(false);
+  pads.push(...listed);
+  pass(t, 1000);
+  assert.ok(second.played.length > 0);
+  assert.ok(second.played.every(([strong]) => strong === 0.25));
+
+  // A pad that stays away is forgotten.
+  pads.length = 0;
+  pass(t, 1000);
+  pads.push(...listed);
+  second.played.length = 0;
+  pass(t, 3000);
+  assert.deepEqual(second.played, []);
   gamepad.stopRumble();
 });
 
