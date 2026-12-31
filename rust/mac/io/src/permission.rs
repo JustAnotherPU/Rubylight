@@ -6,7 +6,7 @@ use objc2_core_graphics::{
     CGPreflightPostEventAccess, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess,
 };
 use std::{
-    sync::Once,
+    sync::{Mutex, Once, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -29,9 +29,28 @@ pub struct Allowed {
 }
 impl Allowed {
     /// macOS answers a running program with what held when it started, so a new one is asked too:
-    /// what was taken away is gone at once, and what was given needs a restart.
-    pub fn now() -> Self {
-        Self::started_with().and(ask_afresh())
+    /// what was taken away is gone at once, and what was given needs a restart. Nothing is started
+    /// while a device `streams`; a stream notices by itself.
+    pub fn now(streams: bool) -> Self {
+        static LAST: Mutex<Option<Answer>> = Mutex::new(None);
+        let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+        Self::started_with().looked(&mut last, streams, Instant::now(), ask_afresh)
+    }
+    fn looked(
+        self,
+        last: &mut Option<Answer>,
+        streams: bool,
+        now: Instant,
+        ask: impl FnOnce() -> Option<i32>,
+    ) -> Self {
+        if !self.screen && !self.input {
+            return self; // Nothing left to take away.
+        }
+        let known = last.filter(|(at, _)| streams || now.duration_since(*at) < FRESH);
+        if known.is_none() && !streams {
+            *last = Some((now, ask()));
+        }
+        self.and(last.and_then(|(_, answer)| answer))
     }
     fn started_with() -> Self {
         Self {
@@ -53,6 +72,11 @@ impl Allowed {
         (!self.screen).then_some(SCREEN_RECORDING)
     }
 }
+
+/// When a new program was asked, and its exit code.
+type Answer = (Instant, Option<i32>);
+/// How long an answer counts. The console asks for it with every look at Home.
+const FRESH: Duration = Duration::from_secs(10);
 
 /// Tells the exit code of an answer from those of a program that failed.
 const ANSWER: i32 = 0x40;
@@ -125,6 +149,37 @@ mod tests {
         for no_answer in [None, Some(0), Some(1), Some(101)] {
             assert_eq!(both.and(no_answer), both);
         }
+    }
+    #[test]
+    fn a_new_program_is_asked_seldom_and_never_beside_a_stream() {
+        let start = Instant::now();
+        let (both, neither) = (
+            Allowed {
+                screen: true,
+                input: true,
+            },
+            Allowed {
+                screen: false,
+                input: false,
+            },
+        );
+        let mut last = None;
+        let mut look = |allowed: Allowed, streams, seconds, answer| {
+            let mut asked = false;
+            let now = start + Duration::from_secs(seconds);
+            let shown = allowed.looked(&mut last, streams, now, || {
+                asked = true;
+                Some(ANSWER | answer)
+            });
+            (shown.screen, asked)
+        };
+        assert_eq!(look(neither, false, 0, 3), (false, false));
+        assert_eq!(look(both, true, 0, 0), (true, false));
+        assert_eq!(look(both, false, 0, 3), (true, true));
+        assert_eq!(look(both, false, 9, 0), (true, false));
+        assert_eq!(look(both, true, 60, 0), (true, false));
+        assert_eq!(look(both, false, 60, 0), (false, true));
+        assert_eq!(look(both, true, 120, 3), (false, false));
     }
     #[test]
     fn controllers_alone_do_not_require_accessibility() {

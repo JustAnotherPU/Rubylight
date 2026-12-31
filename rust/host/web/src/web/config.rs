@@ -564,7 +564,7 @@ fn metadata(
         "game_mode": game_mode,
     });
     #[cfg(target_os = "macos")]
-    let allowed = butterpollo_win_io::permission::Allowed::now();
+    let allowed = butterpollo_win_io::permission::Allowed::now(metadata_streaming(shared));
     #[cfg(target_os = "macos")]
     let capture_status = {
         let mut status = capture_status;
