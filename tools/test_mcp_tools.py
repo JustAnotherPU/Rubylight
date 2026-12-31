@@ -392,8 +392,9 @@ for line in sys.stdin:
 
     def test_call_rejects_bad_protocol_frames_and_invalid_cli_flags(self):
         # Write raw CRLF bytes via stdout.buffer so Windows text-mode translation does not emit \r\r\n.
-        neg_len_cmd = [sys.executable, '-u', '-c', 'import sys; sys.stdout.buffer.write(b"Content-Length: -1\\r\\n\\r\\n"); sys.stdout.buffer.flush()']
-        non_dict_cmd = [sys.executable, '-u', '-c', 'import sys; sys.stdout.buffer.write(b"[]\\n"); sys.stdout.buffer.flush()']
+        # Both take the request first: a server that is gone before it was written fails there instead.
+        neg_len_cmd = [sys.executable, '-u', '-c', 'import sys; sys.stdin.readline(); sys.stdout.buffer.write(b"Content-Length: -1\\r\\n\\r\\n"); sys.stdout.buffer.flush()']
+        non_dict_cmd = [sys.executable, '-u', '-c', 'import sys; sys.stdin.readline(); sys.stdout.buffer.write(b"[]\\n"); sys.stdout.buffer.flush()']
         with mock.patch.object(mcp, '_resolve_rpc_command', return_value=neg_len_cmd):
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
