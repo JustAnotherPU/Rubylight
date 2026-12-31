@@ -705,17 +705,14 @@ pub(crate) fn read_leb128(data: &[u8], at: &mut usize) -> Option<u64> {
     None
 }
 
-/// Smooths the statistics over time so dynamic metadata does not step at every analysis
+/// Limits how fast the statistics move, so dynamic metadata does not step at every analysis
 /// sample and make the picture pump, and snaps to a new scene at a cut. One per stream:
 /// a new stream starts fresh.
 ///
-/// It goes by time, not by sample, so 30 and 240 samples a second behave alike. Within a
-/// scene the values a small light can move alone (the peak, the 99th percentile that
-/// HDR10+ takes as its peak, and the mean in linear light) rise soon, stay, and come down
-/// slowly: a light that pulses would otherwise dim and brighten the whole picture with it
-/// (Nightjar #521). Smoothing alone, as in libplacebo's peak detection, still lets pulses
-/// of 0.5 to 3 Hz through, so the peak is also held. The times come from the replay in
-/// `tests/pulsing_light.rs`.
+/// Within a scene every level goes straight to what was measured, quickly up and slowly
+/// down. The levels a small light can move alone ([`peaks`]) also stay for a while before
+/// they come down: a light that pulses would otherwise dim and brighten the whole picture
+/// with it (Nightjar #521). The speeds come from the replay in `tests/pulsing_light.rs`.
 #[derive(Clone, Debug, Default)]
 pub struct StatsSmoother {
     last: Option<Last>,
@@ -731,8 +728,8 @@ struct Last {
     raw: FrameStats,
     smoothed: FrameStats,
     at: Instant,
-    /// When the peak, the 99th percentile and the linear mean last reached their value.
-    reached: [Instant; 3],
+    /// [`peaks`] as sent, and when a sample last reached each.
+    peaks: [(f32, Instant); 3],
 }
 
 /// What [`StatsSmoother::update`] returns.
@@ -744,16 +741,14 @@ pub struct Smoothed {
 }
 
 impl StatsSmoother {
-    /// Time constant of everything but the peaks: calm, and at most about 0.2 s behind
-    /// a fade.
-    pub const FOLLOW: Duration = Duration::from_millis(200);
-    /// Time constant of a rising peak, so a new highlight is not clipped, and of
-    /// everything after a jump that was not snapped to ([`Self::CUT_GAP`]).
-    pub const RISE: Duration = Duration::from_millis(50);
-    /// How long a peak stays before it comes down: one period of a light pulsing at 0.5 Hz.
+    /// How far a level may rise in a second, in PQ (0..=1), so a new highlight is not
+    /// clipped. After a jump that was not snapped to ([`Self::CUT_GAP`]) levels also fall
+    /// this fast: they belong to another scene.
+    pub const RISE: f32 = 4.;
+    /// How far a level may fall in a second.
+    pub const FALL: f32 = 0.4;
+    /// How long a peak stays before it falls: one period of a light pulsing at 0.5 Hz.
     pub const HOLD: Duration = Duration::from_secs(2);
-    /// Time constant of a peak coming down after [`Self::HOLD`].
-    pub const FALL: Duration = Duration::from_secs(1);
 
     /// How long after a cut another jump is smoothed instead of snapped to. A picture that
     /// keeps jumping would otherwise step the display's tone mapping with every jump, which
@@ -784,21 +779,19 @@ impl StatsSmoother {
             self.last_cut = Some(now);
             self.last_held = None;
         }
-        let (scene_cut, smoothed, reached) = match self.last {
-            Some(last) if held || !jump => {
-                let (smoothed, reached) = last.follow(raw, now, within(self.last_held));
-                (false, smoothed, reached)
-            }
-            _ => (true, *raw, [now; 3]),
+        let next = match self.last {
+            Some(last) if held || !jump => last.follow(raw, now, within(self.last_held)),
+            _ => Last {
+                raw: *raw,
+                smoothed: *raw,
+                at: now,
+                peaks: peaks(raw).map(|peak| (peak, now)),
+            },
         };
-        self.last = Some(Last {
-            raw: *raw,
-            smoothed,
-            at: now,
-            reached,
-        });
+        let scene_cut = self.last.is_none() || (jump && !held);
+        self.last = Some(next);
         Some(Smoothed {
-            stats: smoothed,
+            stats: next.smoothed,
             scene_cut,
         })
     }
@@ -832,46 +825,48 @@ fn is_scene_cut(previous: &FrameStats, current: &FrameStats) -> bool {
         || (mean >= 0.06 && spread >= 0.06)
 }
 
-/// The way from `old` to `new` after `passed`, for a time constant.
-fn approach(old: f32, new: f32, passed: Duration, constant: Duration) -> f32 {
-    old + (1. - (-passed.as_secs_f32() / constant.as_secs_f32()).exp()) * (new - old)
+/// The levels a small light can move alone, in PQ: the peak, the 99th percentile that
+/// HDR10+ takes as its peak, and the mean in linear light.
+fn peaks(stats: &FrameStats) -> [f32; 3] {
+    [
+        stats.max_pq,
+        stats.percentiles_pq[P99],
+        nits_to_pq(stats.mean_nits),
+    ]
 }
 
 impl Last {
-    /// The smoothed statistics at `now` and when their peaks were last reached. After a
-    /// jump that was not snapped to (`jumped`), everything follows at once: the old peaks
-    /// belong to another scene.
-    fn follow(&self, raw: &FrameStats, now: Instant, jumped: bool) -> (FrameStats, [Instant; 3]) {
+    /// The next state after `raw`; `jumped` lets go of the old scene at once.
+    fn follow(mut self, raw: &FrameStats, now: Instant, jumped: bool) -> Self {
         use StatsSmoother as S;
-        let old = &self.smoothed;
         let passed = now.duration_since(self.at);
-        let constant = if jumped { S::RISE } else { S::FOLLOW };
-        let mix = |old, new| approach(old, new, passed, constant);
-        let mut reached = self.reached;
-        let mut peak = |index: usize, old: f32, new: f32| {
-            if new >= old {
-                reached[index] = now;
-            }
-            if new >= old || jumped {
-                return approach(old, new, passed, S::RISE);
-            }
-            let past_hold = now.duration_since(reached[index]).saturating_sub(S::HOLD);
-            approach(old, new, passed.min(past_hold), S::FALL)
+        let fall = if jumped { S::RISE } else { S::FALL };
+        let level = |old: f32, new: f32, falling: Duration| {
+            new.clamp(
+                old - fall * falling.as_secs_f32(),
+                old + S::RISE * passed.as_secs_f32(),
+            )
         };
-        let max_pq = peak(0, old.max_pq, raw.max_pq);
-        let p99 = peak(1, old.percentiles_pq[P99], raw.percentiles_pq[P99]);
-        let mean_nits = peak(2, old.mean_nits, raw.mean_nits);
-        let mut percentiles_pq =
-            std::array::from_fn(|slot| mix(old.percentiles_pq[slot], raw.percentiles_pq[slot]));
-        percentiles_pq[P99] = p99;
-        let stats = FrameStats {
-            min_pq: mix(old.min_pq, raw.min_pq),
-            mean_pq: mix(old.mean_pq, raw.mean_pq),
-            max_pq,
-            mean_nits,
-            percentiles_pq,
-        };
-        (stats, reached)
+        for ((old, reached), new) in self.peaks.iter_mut().zip(peaks(raw)) {
+            if new >= *old {
+                *reached = now;
+            }
+            let held = if jumped { Duration::ZERO } else { S::HOLD };
+            let falling = now.duration_since(*reached).saturating_sub(held);
+            *old = level(*old, new, passed.min(falling));
+        }
+        let sent = &mut self.smoothed;
+        sent.min_pq = level(sent.min_pq, raw.min_pq, passed);
+        sent.mean_pq = level(sent.mean_pq, raw.mean_pq, passed);
+        for (old, &new) in sent.percentiles_pq.iter_mut().zip(&raw.percentiles_pq) {
+            *old = level(*old, new, passed);
+        }
+        sent.max_pq = self.peaks[0].0;
+        sent.percentiles_pq[P99] = self.peaks[1].0;
+        sent.mean_nits = pq_to_nits(self.peaks[2].0);
+        self.raw = *raw;
+        self.at = now;
+        self
     }
 }
 

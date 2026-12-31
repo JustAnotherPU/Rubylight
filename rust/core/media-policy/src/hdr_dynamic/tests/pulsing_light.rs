@@ -100,20 +100,21 @@ fn a_pulsing_light_leaves_the_whole_picture_alone() {
                 });
                 let view = &sent[4 * rate as usize..];
                 let l1 = movement(view, rate, |s| s.l1.max_pq);
-                let l1_mean = movement(view, rate, |s| s.l1.avg_pq);
+                let mean = movement(view, rate, |s| s.vivid.average_maxrgb);
                 let vivid = movement(view, rate, |s| s.vivid.maximum_maxrgb);
                 let plus = movement(view, rate, |s| linear_code(s.hdr10_plus.maxscl));
                 let plus_mean = movement(view, rate, |s| linear_code(s.hdr10_plus.average_maxrgb));
                 println!(
                     "{hz} Hz, {:.2}% of the picture, {rate}/s: within a second (and a picture) \
-                     L1 max {l1:?} mean {l1_mean:?}, Vivid max {vivid:?}, HDR10+ maxSCL {plus:?} mean {plus_mean:?}",
+                     L1 max {l1:?}, Vivid max {vivid:?} mean {mean:?}, HDR10+ maxSCL {plus:?} mean {plus_mean:?}",
                     share * 100.
                 );
                 assert!(view.iter().all(|s| !s.cut));
                 if [l1, vivid, plus, plus_mean]
                     .iter()
-                    .any(|&(second, _)| second > 12)
-                    || l1_mean.0 > 20
+                    .any(|&(second, _)| second > 10)
+                    // The mean's own small change is real and stays.
+                    || mean.0 > 15
                 {
                     failed.push((hz, share, rate));
                 }
@@ -163,28 +164,28 @@ fn scenes_flashes_and_menus_are_still_followed() {
             Box::new(fade(1.5, 150.)),
             5.,
             day,
-            0.3,
+            0.1,
         ),
         (
             "day to dark in 2 s",
             Box::new(fade(150., 1.5)),
             5.,
             dark,
-            1.,
+            0.5,
         ),
         (
             "flash of 0.1 s",
             step(dark, room(800.), 3., 3.1),
             3.1,
             dark,
-            0.3,
+            0.15,
         ),
         (
             "explosion of 0.6 s",
             step(dark, room(800.), 3., 3.6),
             3.6,
             dark,
-            0.3,
+            0.15,
         ),
         ("menu opens", step(dark, menu, 3., 99.), 3., menu, 0.),
         (
@@ -192,9 +193,9 @@ fn scenes_flashes_and_menus_are_still_followed() {
             step(dark, menu, 3., 3.5),
             3.5,
             dark,
-            0.3,
+            0.15,
         ),
-        ("light leaves", step(dark, light, 1., 5.), 5., dark, 3.5),
+        ("light leaves", step(dark, light, 1., 5.), 5., dark, 3.),
     ];
     let mut failed = Vec::new();
     for (name, scene, over, end, limit) in &cases {
