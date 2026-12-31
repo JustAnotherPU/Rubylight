@@ -145,6 +145,7 @@ fn helper_receives_only_capture_settings_and_no_host_secrets_or_commands() {
         config: filtered,
         wake: 0x1234,
         window: None,
+        refused_before: false,
     };
     let encoded = serde_json::to_vec(&message).unwrap();
     assert!(encoded.len() < crate::user_helper::MESSAGE_LIMIT);
@@ -163,6 +164,7 @@ fn a_window_rides_the_start_message_and_displays_send_what_they_did() {
         config: Config::default(),
         wake: 7,
         window,
+        refused_before: false,
     };
     // A display's start message has no window key, as before.
     let display = serde_json::to_string(&start(None)).unwrap();

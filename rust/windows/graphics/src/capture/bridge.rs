@@ -10,7 +10,7 @@ use crate::user_helper::{HelperPipe, HelperPipeExt, UserChild, UserLauncher};
 use butterpollo_config::config::Config;
 use butterpollo_media_policy::WarningSink;
 use std::{
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::Ordering},
     time::Duration,
 };
 #[cfg(test)]
@@ -127,6 +127,7 @@ impl Session {
             name: gpu.display.display_name.clone(),
             hdr,
             config: capture_config(config),
+            refused_before: super::wgc::REFUSED_BEFORE.load(Ordering::Relaxed),
             wake: process.duplicate_into(frame.raw().0 as usize)?,
             window: window.map(|window| window as u64),
         })?;
@@ -141,12 +142,20 @@ impl Session {
                     compute,
                 }) => {
                     ensure!(version == VERSION, "WGC helper version mismatch");
+                    if window.is_none() {
+                        super::wgc::REFUSED_BEFORE.store(false, Ordering::Relaxed);
+                    }
                     break (handles, width, height, format, compute);
                 }
                 Some(Reply::Error {
                     message,
                     device_removed,
-                }) => return Err(helper_error(message, device_removed)),
+                }) => {
+                    if message.starts_with(super::wgc::REFUSED) {
+                        super::wgc::REFUSED_BEFORE.store(true, Ordering::Relaxed);
+                    }
+                    return Err(helper_error(message, device_removed));
+                }
                 Some(_) => bail!("WGC helper sent a frame before its textures"),
                 None => {}
             }
