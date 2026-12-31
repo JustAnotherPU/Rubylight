@@ -301,8 +301,10 @@ pub struct Launcher {
     header_width: f32,
     /// The game Home is about; the bar's PC picker speaks of its PC.
     hero: Option<home::Hero>,
-    /// The game a TV's stage follows the focus to.
+    /// The game a stage follows the player to.
     follow: home::Follow,
+    /// Where the arrow keys go between Home's stage and its games.
+    walk: home::Walk,
     /// Current, eligible Work page only. The local preference lives on the PC record.
     work_host: Option<u64>,
     /// Only a check requested here should keep the Work action busy during a native read.
@@ -603,6 +605,7 @@ impl Launcher {
             header_width: 0.0,
             hero: None,
             follow: Default::default(),
+            walk: Default::default(),
             work_host: None,
             work_check: None,
             work_offer: None,
@@ -953,6 +956,12 @@ impl Launcher {
                     .background_uv(matches!(self.screen, Screen::Game { .. })),
                 Color32::WHITE,
             );
+        }
+        let works = self
+            .destination_pc(&view)
+            .is_some_and(|pc| self.work_host == Some(pc.id));
+        if self.screen != Screen::Home || works {
+            frame::clear_dock(&ctx);
         }
         let (left, right) = frame::margins(&ctx);
         let content = Rect::from_min_max(
