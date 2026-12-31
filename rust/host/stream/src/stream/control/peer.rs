@@ -39,6 +39,8 @@ pub(in crate::stream) struct ControlPeer {
     pub(super) guest_blocked: bool,
     pub(super) session: Option<Arc<Session>>,
     pub(super) inputs: Vec<input::Input>,
+    /// Which controllers the client has, so an overtaken packet unplugs none.
+    pub(super) joined_pads: super::joined_pads::JoinedPads,
     /// Only guests can lose their pads to a change of permission. Continue Here
     /// stops the old streams and gives each returning device a new launch.
     pub(super) announcements: Option<Box<Announcements>>,
@@ -143,6 +145,7 @@ impl ControlPeer {
             guest_blocked: false,
             session,
             inputs: vec![],
+            joined_pads: Default::default(),
             announcements: launch
                 .guest()
                 .map(|_| Box::new(Announcements::new(h.device_guests.controller_epoch(launch)))),

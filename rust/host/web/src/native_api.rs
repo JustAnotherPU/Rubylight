@@ -28,6 +28,7 @@ mod power;
 mod privacy_curtain;
 mod quick_suspend;
 pub mod radeon;
+mod usb_setup;
 pub mod wake;
 mod wake_relay;
 mod workstation;
@@ -304,6 +305,10 @@ pub fn router() -> Router<Shared> {
         .route(
             &path(native_api::usb::TUNNEL_PATH),
             get(core_routes::usb_tunnel),
+        )
+        .route(
+            &path(native_api::usb::SETUP_PATH),
+            get(usb_setup::read).post(usb_setup::start),
         )
         // Wrong methods share the JSON 404 for unknown paths. Axum applies
         // this only to endpoints already registered above.
@@ -671,6 +676,7 @@ pub(super) async fn build_capabilities(h: &Shared, client: &Client) -> Capabilit
             pairing_approve: client.allows_pairing_approve(),
             sleep: client.allows_sleep(),
         },
+        usb: usb_setup::offered(h, client),
     }
 }
 

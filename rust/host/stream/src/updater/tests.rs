@@ -167,6 +167,19 @@ fn install_now_does_not_wait_for_an_idle_host() {
     assert_eq!(h.updates.lock().unwrap()["idle_since"], 0);
 }
 #[test]
+fn an_update_waits_until_the_usb_driver_is_installed() {
+    let f = Fixture::new();
+    let h = &f.host;
+    *h.updates.lock().unwrap() = json!({"phase":"ready","idle_since":0,"now":true});
+    let installing = h.usb_setup.installing();
+    poll(h);
+    assert_eq!(h.updates.lock().unwrap()["phase"], "ready");
+    drop(installing);
+    // On to the installer, which this test host, no installed service, refuses.
+    poll(h);
+    assert_eq!(h.updates.lock().unwrap()["phase"], "failed");
+}
+#[test]
 fn the_installer_is_hashed_with_no_lock_held_and_checked_again_after() {
     let f = Fixture::new();
     let h = &f.host;

@@ -16,6 +16,7 @@
   import { copyText } from '../lib/clipboard';
   import { CursorController, overlayPosition } from '../lib/webrtc/cursor';
   import { countConnectedPads, PadReads } from '../lib/webrtc/gamepad-loop';
+  import { pauseRumble } from '../lib/webrtc/gamepad';
   import { GuestStream, Rejoins, gamepads, inviteToken, keyboardMouse, type Ending, type Joined, type Permission } from '../lib/webrtc/guest';
   import { CachedRect, cropPadding, exitPointerLock, lockKeyboard, shownSize } from '../lib/webrtc/input';
   import { formatStreamDiagnostics, readStats, type Look, type StreamStats } from '../lib/webrtc/stats';
@@ -541,6 +542,7 @@
 
   function focused() {
     windowFocused = !document.hidden;
+    syncRumble();
     syncPadLoop?.();
   }
 
@@ -555,8 +557,14 @@
     }
   }
 
+  /** The pads rumble only in the game: not behind another window or in a hidden tab. */
+  function syncRumble() {
+    pauseRumble(isGuestGamepadPaused(document.hidden, windowFocused));
+  }
+
   function blurred() {
     windowFocused = false;
+    syncRumble();
     surfaceFocused = false;
     surfaceInput.resetButtons();
     syncPadLoop?.();
@@ -584,6 +592,7 @@
     touching = matchMedia('(pointer: coarse)').matches;
     void canSharpen().then((can) => (canSharper = can));
     windowFocused = initialWindowFocused();
+    syncRumble();
     connectedPads = countConnectedPads();
   });
 
@@ -646,6 +655,7 @@
     if (document.hidden) blurred();
     else {
       windowFocused = initialWindowFocused();
+      syncRumble();
       syncPadLoop?.();
     }
   }}

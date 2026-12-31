@@ -309,6 +309,7 @@ keys = [
   "virtual_display_mode",
   "virtual_display_layout",
   "dd_virtual_display_scale",
+  "virtual_display_sizes",
   "dd_configuration_option",
   "dd_rotation_option",
   "dd_manual_rotation",
@@ -482,6 +483,7 @@ keys = [
   "back_grip_r5",
   "usb_forwarding",
   "usb_max_devices",
+  "usb_network_adapters",
   "keep_sink_default",
   "hold_sink_while_paused",
   "install_steam_audio_drivers",
@@ -1061,26 +1063,40 @@ type = "bool"
 default = false
 category = "input"
 group = "USB devices"
-label = "USB forwarding"
-description = "Let permitted devices attach their USB peripherals to this PC during a stream. Requires the usbip-win2 driver."
-details = "Forwarded devices appear in Windows as local USB hardware. Devices detach automatically when the stream ends or when this setting is turned off."
+label = "USB devices"
+description = "Your devices can use a wheel, stick or drive plugged into them on this PC while they stream. Set it up once under Devices."
+details = "Your own paired devices with Keyboard and Mouse may use it; guests and browsers only when you allow it on their page. A device goes back when the stream ends or when you turn this off."
 control = { kind = "toggle" }
-rust_accessor = { kind = "bool", method = "usb_forwarding", doc = "USB forwarding from devices with `allow_usb` (off by default)." }
+rust_accessor = { kind = "bool", method = "usb_forwarding", doc = "USB devices from paired devices that may use them (`Client::allows_usb`). Off until Set up was pressed once." }
 
 [[setting]]
 key = "usb_max_devices"
 part = "basics_core"
 type = "int"
-default = 4
+default = 8
 category = "input"
 group = "USB devices"
 label = "Max USB devices"
 description = "Maximum number of forwarded USB devices connected to this PC at the same time."
-inactive_hint = "Enable USB forwarding to use this setting."
+inactive_hint = "Turn USB devices on to use this setting."
 control = { kind = "number", min = 1, max = 16, step = 1 }
 visible_when = { on = "usb_forwarding", default = false }
-rust_accessor = { kind = "ranged_int", method = "usb_max_devices", ret = "u8", min = 1, max = 16, doc = "How many forwarded USB devices the host takes at once (`usb_max_devices`, 1 to 16, 4 by default)." }
+rust_accessor = { kind = "ranged_int", method = "usb_max_devices", ret = "u8", min = 1, max = 16, doc = "How many forwarded USB devices the host takes at once (`usb_max_devices`, 1 to 16, 8 by default)." }
 validate = { kind = "int_range", min = 1, max = 16, error = "usb_max_devices must be between 1 and 16" }
+
+[[setting]]
+key = "usb_network_adapters"
+part = "basics_core"
+type = "bool"
+default = false
+category = "input"
+group = "USB devices"
+label = "Allow USB network adapters"
+description = "A network adapter from another device can redirect this PC's whole internet traffic. Leave it off unless you need one here."
+inactive_hint = "Turn USB devices on to use this setting."
+control = { kind = "toggle" }
+visible_when = { on = "usb_forwarding", default = false }
+rust_accessor = { kind = "bool", method = "usb_network_adapters", doc = "Whether a client's USB network adapter may be attached (`usb_network_adapters`, off by default)." }
 
 [[setting]]
 key = "port"
@@ -3728,6 +3744,23 @@ validate = { kind = "select" }
 control = { kind = "select", options_ref = "scales" }
 visible_when = { ref = "virtualDisplayOs" }
 host_gated = "virtual_display_os"
+
+[[setting]]
+key = "virtual_display_sizes"
+search = ["custom resolution", "1280x1024", "640x480", "older games", "add resolution"]
+part = "display_screen"
+type = "list"
+default = []
+category = "display"
+group = "Streamed display"
+label = "Your own virtual display sizes"
+description = "Add sizes a game can choose on the virtual display, such as 1280 × 1024 for an older game. They count from the next stream."
+details = "Choose the size in the game's own display settings. The picture keeps its shape, with black bars where it does not fill your screen. A stream leaves out sizes larger than its own picture, so games still start in the size of your device. Up to 8 sizes; without a refresh rate a size runs at 60 Hz, and never faster than the stream."
+control = { kind = "display-sizes" }
+visible_when = { ref = "virtualDisplayOs" }
+host_gated = "virtual_display_os"
+caution_when = { ref = "ownSizesCaution" }
+validate = { kind = "display_sizes" }
 
 [[setting]]
 key = "virtual_display_d3d12"

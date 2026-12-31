@@ -9,7 +9,7 @@ export const LIMITER_LAUNCH_OPTION = 'RUBYLIGHT_LIMITER=1 %command%';
 export const linuxWindowHint = 'Blank while waiting for the window or when minimized. You can show the desktop on focus loss or close.';
 
 const windowsOnly = new Set([
-  'microphone_device', 'install_steam_audio_drivers', 'virtual_display_d3d12', 'hdr_dynamic_metadata',
+  'microphone_device', 'install_steam_audio_drivers', 'virtual_display_d3d12', 'virtual_display_sizes', 'hdr_dynamic_metadata',
   'virtual_display_hdr_calibration', 'vulkan_hdr_layer', 'nvidia_virtual_display_vsync', 'capture_window_frame',
   'rtss_install_path', 'rtss_frame_limit_type', 'capture_gpu_priority', 'quicksync_d3d12_conversion',
   'keyboard_mode', 'mouse_mode', 'ds4_back_as_touchpad_click', 'sdl_gamepad_compatibility',
@@ -158,7 +158,7 @@ function adapt(setting: Setting): Setting {
     case 'stream_mic':
       return { ...setting, details: 'Select Rubylight’s virtual microphone in apps that use a fixed input.' };
     case 'usb_forwarding':
-      return { ...setting, description: 'Let permitted devices attach USB peripherals during a stream. Requires access to the Linux USB/IP controller.', details: undefined };
+      return { ...setting, description: 'Your devices can use a wheel, stick or drive plugged into them on this PC while they stream. This needs the USB/IP driver of your system; Troubleshoot shows how.' };
     case 'gamepad':
       return {
         ...setting, description: 'Choose the controller a game sees. Automatic uses the device’s controller type.',

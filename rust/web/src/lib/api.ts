@@ -1,5 +1,6 @@
 // Typed client for the Rubylight admin API (/api on the console port).
 // Sessions live in HttpOnly cookies; writes carry the session's CSRF token.
+import type { BeforeSignIn } from './before-sign-in';
 import { polled } from './format';
 import { hostWords, t } from './i18n';
 import type {
@@ -26,6 +27,7 @@ import type {
   SteamStatus,
   TokenScope,
   UsbAttachment,
+  UsbList,
   UsbipDiagnosis,
   UsbipRepairOutcome,
   WebSession,
@@ -362,6 +364,8 @@ export function coverSearchPath(search: CoverSearch): string {
 
 export interface PrivateNetworks {
   loopbackOnly?: boolean;
+  /** Devices can't come in at the built-in Tailscale's address, which works over IPv4 on this PC. */
+  ipv6Only?: boolean;
   enabled: boolean;
   tailscale: boolean;
   zerotier: boolean;
@@ -728,7 +732,9 @@ export const api = {
       post<PowerFixResult>('/api/power/wake/fix', { changes, fast_startup_off: fastStartupOff }, ACTION_TIMEOUT_MS),
   },
   usb: {
-    list: () => get<{ status: true; devices: UsbAttachment[] }>('/api/usb'),
+    list: () => get<UsbList>('/api/usb'),
+    /** Turns USB devices on. A PC without the driver installs it meanwhile, and must be idle for that. */
+    setUp: () => post<UsbList>('/api/usb/setup', {}, ACTION_TIMEOUT_MS),
     // The host runs usbip.exe for a device the driver kept, so this can take a while.
     detach: (id: number) => post<Ok>('/api/usb/detach', { id }, ACTION_TIMEOUT_MS),
     doctor: () => get<{ status: true; diagnosis: UsbipDiagnosis }>('/api/usb/doctor', ACTION_TIMEOUT_MS),
@@ -748,6 +754,8 @@ export const api = {
   host: {
     autostart: () => get<{ enabled: boolean | null }>("/api/autostart"),
     setAutostart: (enabled: boolean) => post<{ enabled: boolean }>("/api/autostart", { enabled }),
+    beforeSignIn: () => get<BeforeSignIn>("/api/before-sign-in"),
+    setBeforeSignIn: (enabled: boolean) => post<BeforeSignIn>("/api/before-sign-in", { enabled }),
     restart: () => post<Ok>('/api/restart'),
     quit: () => post<Ok>('/api/quit'),
   },

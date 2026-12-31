@@ -46,11 +46,7 @@ use windows::{
                 CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First,
                 Thread32Next,
             },
-            JobObjects::{
-                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-                JOBOBJECT_BASIC_LIMIT_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-                JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
-            },
+            JobObjects::{AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject},
             Registry::{
                 HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_MULTI_SZ,
                 REG_VALUE_TYPE, RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
@@ -67,8 +63,8 @@ use windows::{
                 SERVICE_STOPPED, StartServiceW,
             },
             Threading::{
-                CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME,
-                WaitForSingleObject,
+                CREATE_BREAKAWAY_FROM_JOB, CREATE_SUSPENDED, OpenThread, ResumeThread,
+                THREAD_SUSPEND_RESUME, WaitForSingleObject,
             },
         },
     },
@@ -419,6 +415,7 @@ pub fn inspect(
         vhci_devnodes,
         legacy_vhci_leftovers,
         installer_bundle_present,
+        restart_pending: crate::service::usb_restart_pending(),
         active_streams,
         active_usb_attachments,
     }
@@ -467,16 +464,24 @@ pub fn repair(install_dir: &Path, diagnosis: &Diagnosis, installed: bool) -> Res
         }
     }
 
-    repair_driver_steps(
+    let steps = repair_driver_steps(
         plan,
         &mut outcome,
         || set_service_demand_start("usbip2_ude"),
         || start_service("usbip2_ude"),
         restart_vhci_devnodes,
         || run_bundled_installer(install_dir),
-    )?;
-    // The installer may have made the device anew.
-    outcome.restart_required |= settle_access(installed);
+    );
+    if steps.is_ok() {
+        // The installer may have made the device anew.
+        outcome.restart_required |= settle_access(installed);
+    }
+    if outcome.restart_required
+        && let Err(error) = crate::service::note_usb_restart()
+    {
+        tracing::warn!(error = %format!("{error:#}"), "that Windows must restart for the USB driver is not noted");
+    }
+    steps?;
 
     crate::input::invalidate_usbip_cache();
     Ok(outcome)
@@ -748,27 +753,18 @@ fn windows_powershell_exe() -> Result<PathBuf> {
     Ok(exe)
 }
 
+/// The installer and what it starts, to end them together when it takes too long. Only that ends
+/// them: a driver's installation cut off halfway can leave the PC's own USB devices dead, so it goes
+/// on when this host stops or crashes.
 struct InstallerJob(OwnedHandle);
 
 impl InstallerJob {
     fn new() -> Result<Self> {
-        // SAFETY: `limits` is a live local matching the passed size; the created handle is owned once.
+        // SAFETY: the created handle is owned once.
         unsafe {
-            let job = OwnedHandle::from_raw_handle(CreateJobObjectW(None, PCWSTR::null())?.0);
-            let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
-                BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
-                    LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            SetInformationJobObject(
-                HANDLE(job.as_raw_handle()),
-                JobObjectExtendedLimitInformation,
-                (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
-                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-            )?;
-            Ok(Self(job))
+            Ok(Self(OwnedHandle::from_raw_handle(
+                CreateJobObjectW(None, PCWSTR::null())?.0,
+            )))
         }
     }
 
@@ -849,12 +845,21 @@ fn run_command_bounded(
     pipe_grace: Duration,
 ) -> Result<BoundedCommandOutput> {
     let job = InstallerJob::new()?;
-    let mut child = command
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED.0)
-        .spawn()
+        .stderr(Stdio::piped());
+    let mut spawn = |flags: u32| {
+        command
+            .creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED.0 | flags)
+            .spawn()
+    };
+    // Out of the host's job, which the service ends with the host. A terminal's job may forbid that.
+    let mut child = spawn(CREATE_BREAKAWAY_FROM_JOB.0)
+        .or_else(|error| {
+            tracing::debug!(%error, "the USB driver's installer stays in the host's job");
+            spawn(0)
+        })
         .with_context(|| format!("starting {program_label}"))?;
 
     if let Err(error) = job.adopt(&child) {
@@ -1067,6 +1072,26 @@ mod tests {
         );
         let err = interpret_installer_output(output).unwrap_err();
         assert!(err.to_string().contains("timed out after 180 seconds"));
+    }
+
+    #[test]
+    fn an_installer_goes_on_when_the_host_that_started_it_is_gone() {
+        let mut command = Command::new(r"C:\Windows\System32\ping.exe");
+        command.args(["-n", "30", "127.0.0.1"]);
+        let mut child = command
+            .stdout(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED.0)
+            .spawn()
+            .unwrap();
+        let job = InstallerJob::new().unwrap();
+        job.adopt(&child).unwrap();
+        // What the end of the host's process does with its handles.
+        drop(job);
+        std::thread::sleep(Duration::from_millis(300));
+        let ended = child.try_wait().unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(ended, None);
     }
 
     #[test]
