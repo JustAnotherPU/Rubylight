@@ -139,29 +139,50 @@ sudo modprobe -a uinput uhid && sudo udevadm control --reload && sudo udevadm tr
 ## Private games before sign-in
 
 With systemd 249 or newer, first sign in normally, set a console password, pair the
-device and try a [private Gamescope game](linux.md#gamescope). For the same Linux user,
-enable the optional target and let systemd start that user's services at boot. This affects
-all enabled user services and keeps them available after logout. Your home, graphics render
-node and PipeWire must already be accessible without unlocking a desktop. Check
-`ls -l /dev/dri/renderD*` and `id -nG` for that user. If the device requires the
-`render` group, ask the PC administrator for access before enabling this target.
+device and try a [private Gamescope game](linux.md#gamescope). Then turn on
+**Settings → This PC → Sleep and wake → Stream private games before anyone signs in** in the console.
+It enables `rubylight-boot.target` for your user and lingering, which starts all enabled services of
+your user with the PC and keeps them after logout. In a terminal that is:
 
 ```sh
 systemctl --user enable rubylight-boot.target
 loginctl enable-linger
 ```
 
+Your home, graphics render node and PipeWire must already be accessible without unlocking a
+desktop. Check `ls -l /dev/dri/renderD*` and `id -nG` for that user. If the device requires the
+`render` group, ask the PC administrator for access first.
+
 On the next boot the same host and pairings are available. Desktop and other ordinary
-launches ask you to sign in. Use keyboard and mouse input through Gamescope. Controllers
-and other virtual hardware still need the active local seat. Do not grant the service access
-to the whole input group. Signing in leaves the game running. When the game and its streams
+launches ask you to sign in. Signing in leaves the game running. When the game and its streams
 end, the host restarts to pick up that user's desktop. A standalone compositor needs to
 [import its display environment](linux.md#first-start) first.
 
-The target starts a fresh private host after logout and after manual service stops. To
-stop this behavior, run `systemctl --user disable --now rubylight-boot.target`. This leaves
-the current host running until you stop the service or log out. If you enabled lingering
-only for Rubylight and no other service needs it, also run `loginctl disable-linger`.
+Keyboard and mouse go through Gamescope and need nothing else. **Controllers** need one step from
+an administrator, because the system otherwise gives them only to whoever sits at the PC. The
+console shows it below the switch until it is done:
+
+```sh
+sudo usermod -aG rubylight-input "$USER"
+```
+
+Then restart the PC. What this group gives:
+
+- The package creates `rubylight-input` empty, and Rubylight adds nobody. Until you do, nobody has any
+  access they didn't have before.
+- A member may create virtual input devices through `/dev/uinput` and `/dev/uhid` at any time, keyboards
+  and mice included. That counts for every program of that user, also over SSH. Add only the user
+  whose games you stream.
+- A member can use the controllers of streams before sign-in, and the ones Steam Input creates. It can't read the PC's
+  real keyboards, mice and controllers. Don't add the user to the `input` group, which can.
+- Whoever signs in at the PC during such a game doesn't get its controllers.
+
+`sudo gpasswd -d "$USER" rubylight-input` and a restart take it back. The step needs the .deb, .rpm or
+Arch package.
+
+Turning the switch off, or `systemctl --user disable --now rubylight-boot.target`, leaves the current
+host running until you stop the service or log out. If no other service of yours needs lingering,
+also run `loginctl disable-linger`.
 
 ## Optional features
 

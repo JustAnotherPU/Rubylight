@@ -223,6 +223,8 @@ These stay off until you turn them on in the console on the PC.
 [Rubylight on Linux](linux.md) covers installation, GPU drivers, capture and input permissions,
 Gamescope and the features that need a particular desktop or operating system.
 
+- **Private games before sign-in.** After a restart, Gamescope games stream without anybody signing in at the
+  PC, with controllers once you allow them ([Private games before sign-in](linux-install.md#private-games-before-sign-in)).
 - **Bitrate changes without a keyframe.** The Linux packages change the bitrate of a running VA-API stream in
   place ([Picture and latency](linux.md#picture-and-latency)).
 - **The host in Quick Access.** An optional Decky Loader plugin starts, stops and restarts the host, pairs

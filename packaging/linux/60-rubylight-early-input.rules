@@ -1,0 +1,6 @@
+# Who may make controllers before anybody signs in at the PC: the group "rubylight-input", which the
+# package creates empty. Until an administrator adds a user, these lines give nobody anything. A
+# member may make virtual input devices at any time, keyboards included. This sorts early, so that a
+# rule of yours that gives the two to another group still counts.
+SUBSYSTEM=="misc", KERNEL=="uinput", GROUP="rubylight-input", MODE="0660", OPTIONS+="static_node=uinput"
+SUBSYSTEM=="misc", KERNEL=="uhid", GROUP="rubylight-input", MODE="0660", OPTIONS+="static_node=uhid"

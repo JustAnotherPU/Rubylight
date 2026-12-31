@@ -40,6 +40,32 @@ class LinuxPackaging(unittest.TestCase):
                 f'PATH must include /usr/sbin:/sbin before calling {tool}',
             )
 
+    def test_the_group_for_early_controllers_comes_before_the_rules_that_name_it(self):
+        # udev reads a group's number with its rules and doesn't read them again before they change,
+        # so the group has to be there before the files are.
+        create = "echo 'g rubylight-input -' | systemd-sysusers -"
+        for script in (ROOT / 'preinstall.sh', ROOT.parent / 'debian/preinst', ROOT.parent / 'arch/rubylight.install'):
+            self.assertIn(create, script.read_text(encoding='utf-8'), script)
+            if sh := _posix_shell('sh'):
+                syntax = subprocess.run([sh, '-n', str(script)], capture_output=True, text=True)
+                self.assertEqual(syntax.returncode, 0, syntax.stderr)
+        package = (ROOT / 'package.sh').read_text(encoding='utf-8')
+        for hook in ('preinstall', 'preupgrade'):
+            self.assertIn(f'{hook}: packaging/linux/preinstall.sh\n', package)
+        stage = (ROOT / 'stage.sh').read_text(encoding='utf-8')
+        self.assertIn('packaging/linux/sysusers.conf "$prefix/lib/sysusers.d/rubylight-input.conf"', stage)
+        group = re.search(r'^g (\S+) -$', (ROOT / 'sysusers.conf').read_text(encoding='utf-8'), re.MULTILINE)
+        self.assertIsNotNone(group)
+        # Nobody is a member from the start, and the ordinary rule works without the group.
+        self.assertNotRegex((ROOT / 'sysusers.conf').read_text(encoding='utf-8'), r'(?m)^m ')
+        self.assertNotIn(group[1], (ROOT / '60-rubylight-input.rules').read_text(encoding='utf-8'))
+        for name in ('60-rubylight-early-input', '71-rubylight-early-controllers'):
+            self.assertIn(name, stage)
+            rules = (ROOT / f'{name}.rules').read_text(encoding='utf-8')
+            for line in rules.splitlines():
+                if 'MODE=' in line:
+                    self.assertIn(f'GROUP="{group[1]}", MODE="0660"', line)
+
     def test_rpm_recommends_setcap_and_libpsx_across_fedora_and_opensuse(self):
         script = ROOT / 'package.sh'
         text = script.read_text(encoding='utf-8')

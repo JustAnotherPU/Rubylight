@@ -1,0 +1,2 @@
+# Linux
+- **Controllers before anyone signs in.** Private Gamescope games that stream right after the PC starts now take controllers too. Turn on **Settings → This PC → Sleep and wake → Stream private games before anyone signs in**. The console then shows what your PC still needs, with the command to copy. Nobody gets access to input devices until an administrator adds them. Thanks to [@Felitendo](https://github.com/RamazanKara/Rubylight/issues/378) for asking.

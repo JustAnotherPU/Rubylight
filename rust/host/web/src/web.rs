@@ -5,6 +5,7 @@ mod assistant;
 mod auth;
 mod autostart;
 mod backup;
+mod before_sign_in;
 mod clients;
 mod coop;
 #[cfg(any(test, feature = "test-support"))]
@@ -660,6 +661,9 @@ pub(crate) async fn api(
             }
             ("GET" | "POST", "/api/autostart") => {
                 autostart::handle(&h, (method == Method::POST).then_some(&data))?
+            }
+            ("GET" | "POST", "/api/before-sign-in") => {
+                before_sign_in::handle(&h, (method == Method::POST).then_some(&data))?
             }
             ("GET" | "POST", "/api/private-networks") => {
                 butterpollo_stream::internet_play::networks(
