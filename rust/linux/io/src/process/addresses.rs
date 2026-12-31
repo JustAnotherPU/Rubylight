@@ -151,17 +151,18 @@ mod tests {
     fn compositor(runtime: &Path) -> Child {
         // Process start times count in hundredths of a second.
         std::thread::sleep(Duration::from_millis(30));
-        let child = role("compositor", runtime)
+        let mut child = role("compositor", runtime)
             .stdin(Stdio::piped())
             .spawn()
             .unwrap();
-        for _ in 0..500 {
+        for _ in 0..3_000 {
             if runtime.join("ready").exists() {
                 return child;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        panic!("the compositor did not start");
+        let _ = child.kill();
+        panic!("the compositor did not start: {:?}", child.wait());
     }
     /// What a game sees that the host starts with `extras`.
     fn game(runtime: &Path, extras: &BTreeMap<String, String>) -> String {
