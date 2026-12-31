@@ -643,7 +643,8 @@ mod tests {
             std::fs::create_dir_all(folder).unwrap();
             std::fs::write(folder.join(name), b"hero").unwrap();
         }
-        let hero = |index: &mut ArtworkIndex| index.resolve(570, &steam, &[steam.clone()]).1;
+        let libraries = [steam.clone()];
+        let hero = |index: &mut ArtworkIndex| index.resolve(570, &steam, &libraries).1;
         let found = hero(&mut ArtworkIndex::with_validators(TEST_VALIDATORS));
         assert_eq!(found, Some(large.join("library_hero_2x.jpg")));
         std::fs::remove_dir_all(&large).unwrap();
