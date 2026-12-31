@@ -20,11 +20,8 @@ static OWN: Mutex<Option<OwnInput>> = Mutex::new(None);
 
 impl OwnInput {
     fn next(earlier: Option<Self>, last_input: u32, sent: u32, done: u32) -> Self {
-        let before = earlier
-            .filter(|own| own.made(last_input))
-            .map_or(last_input, |own| own.before);
         Self {
-            before,
+            before: by_a_person(last_input, earlier),
             from: sent.wrapping_sub(SLACK_MS),
             span: done.wrapping_sub(sent).saturating_add(2 * SLACK_MS),
         }
@@ -50,15 +47,22 @@ pub(crate) fn own_input<T>(send: impl FnOnce() -> T, sent: impl FnOnce(&T) -> bo
     result
 }
 
-/// Whether nobody used the PC since the last input at `saved`. A key in the same moment as
-/// an input of our own goes unnoticed: that is rarer than a game that stays off the stream.
-pub(crate) fn unchanged_since(saved: u32) -> bool {
+/// When a person last used the PC. An input of our own counts as the last one before it, so
+/// that what is noted now still holds after the next of them.
+pub(crate) fn last_person_tick() -> anyhow::Result<u32> {
     let own = *OWN.lock().unwrap_or_else(PoisonError::into_inner);
-    last_input_tick().is_ok_and(|now| unchanged(saved, now, own))
+    last_input_tick().map(|last_input| by_a_person(last_input, own))
 }
 
-fn unchanged(saved: u32, now: u32, own: Option<OwnInput>) -> bool {
-    now == saved || own.is_some_and(|own| own.before == saved && own.made(now))
+/// Whether nobody used the PC since [`last_person_tick`] was `saved`. A key in the same moment
+/// as an input of our own goes unnoticed: that is rarer than a game that stays off the stream.
+pub(crate) fn unchanged_since(saved: u32) -> bool {
+    last_person_tick().is_ok_and(|now| now == saved)
+}
+
+fn by_a_person(last_input: u32, own: Option<OwnInput>) -> u32 {
+    own.filter(|own| own.made(last_input))
+        .map_or(last_input, |own| own.before)
 }
 
 #[cfg(test)]
@@ -66,6 +70,10 @@ mod tests {
     use super::*;
 
     const SAVED: u32 = 11;
+
+    fn unchanged(saved: u32, now: u32, own: Option<OwnInput>) -> bool {
+        by_a_person(now, own) == saved
+    }
 
     #[test]
     fn a_wake_of_our_own_is_nobody_at_the_pc_and_a_key_is() {
@@ -88,6 +96,23 @@ mod tests {
 
         let after_a_key = Some(OwnInput::next(wake, 93_000, 95_000, 95_047));
         assert!(!unchanged(SAVED, 95_047, after_a_key));
+    }
+
+    #[test]
+    fn a_reconnects_wake_is_nobody_when_the_first_launch_had_woken_the_display_too() {
+        // The launch wakes the display, the game is played with a controller, which Windows
+        // does not count as input, and the stream ends: what is noted then is that wake.
+        let launch = Some(OwnInput::next(None, SAVED, 90_000, 90_010));
+        let noted = by_a_person(90_005, launch);
+        assert!(unchanged(noted, 90_005, launch));
+        // The reconnect wakes it once more.
+        let reconnect = Some(OwnInput::next(launch, 90_005, 400_000, 400_010));
+        assert!(unchanged(noted, 400_005, reconnect));
+
+        // Somebody at the PC in between is still seen, with the wake after it and without.
+        assert!(!unchanged(noted, 200_000, launch));
+        let reconnect = Some(OwnInput::next(launch, 200_000, 400_000, 400_010));
+        assert!(!unchanged(noted, 400_005, reconnect));
     }
 
     #[test]

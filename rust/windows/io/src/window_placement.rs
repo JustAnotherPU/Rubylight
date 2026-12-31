@@ -383,7 +383,7 @@ pub struct Displaced {
 
 impl Displaced {
     pub fn capture(pids: &BTreeSet<u32>, source: Rect) -> Option<Self> {
-        let input = crate::wake::last_input_tick().ok()?;
+        let input = crate::wake::last_person_tick().ok()?;
         let windows: BTreeMap<_, _> = windows_of(pids)
             .into_iter()
             .filter(|c| c.monitor == source)
@@ -395,7 +395,7 @@ impl Displaced {
     /// Input up to now was not about these windows: their game was paused
     /// while the player was in another one.
     pub fn forget_input(&mut self) {
-        if let Ok(input) = crate::wake::last_input_tick() {
+        if let Ok(input) = crate::wake::last_person_tick() {
             self.input = input;
         }
     }

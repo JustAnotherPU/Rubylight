@@ -661,7 +661,7 @@ pub fn wake_console_if_idle(reason: &str) -> bool {
 
 mod nics;
 mod own_input;
-pub(crate) use own_input::{own_input, unchanged_since};
+pub(crate) use own_input::{last_person_tick, own_input, unchanged_since};
 
 #[cfg(test)]
 mod tests;
