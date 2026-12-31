@@ -163,6 +163,44 @@ pub fn keep_on_input_desktop() {
         follow_input_desktop();
     }
 }
+/// Run `work` where the windows of the player's programs are, also while the lock screen or a UAC
+/// prompt shows: from their desktop every other window looks closed. None if Windows refuses.
+pub fn on_default_desktop<T: Send>(work: impl FnOnce() -> T + Send) -> Option<T> {
+    if is_players_desktop(thread_desktop_name().as_deref()) {
+        return Some(work());
+    }
+    let run = move || {
+        // SAFETY: this new thread owns the opened desktop, has no windows, and lets go of it at
+        // its end; a desktop that is still attached is not closed.
+        unsafe {
+            let desktop = OpenDesktopW(
+                windows::core::w!("Default"),
+                DF_ALLOWOTHERACCOUNTHOOK,
+                false,
+                windows::Win32::Foundation::GENERIC_ALL.0,
+            )?;
+            let _attached = InputDesktop {
+                original: GetThreadDesktop(windows::Win32::System::Threading::GetCurrentThreadId())?,
+                current: desktop,
+            };
+            SetThreadDesktop(desktop)?;
+            windows::core::Result::Ok(work())
+        }
+    };
+    std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new()
+            .name("default-desktop".into())
+            .spawn_scoped(scope, run)
+            .map_err(windows::core::Error::from);
+        worker.and_then(|worker| {
+            worker
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        })
+    })
+    .inspect_err(|error| tracing::warn!(%error, "the player's desktop could not be reached"))
+    .ok()
+}
 /// Run display configuration where Windows allows it. While the lock screen
 /// or sign-in screen shows, that is only on its desktop, so the work runs on a
 /// fresh thread attached there: a thread that ever owned a window, COM's
@@ -205,6 +243,42 @@ pub fn on_input_desktop<T: Send>(work: impl FnOnce() -> T + Send) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The lock screen has a desktop of its own, as this test's thread has here.
+    #[test]
+    fn the_players_windows_are_reached_from_another_desktop() {
+        let work = || thread_desktop_name().unwrap();
+        std::thread::spawn(move || {
+            // SAFETY: a fresh thread without windows; it lets go of the desktop before closing it.
+            let _attached = unsafe {
+                let current = CreateDesktopW(
+                    windows::core::w!("rubylight-another-desktop"),
+                    windows::core::PCWSTR::null(),
+                    None,
+                    DESKTOP_CONTROL_FLAGS(0),
+                    windows::Win32::Foundation::GENERIC_ALL.0,
+                    None,
+                )
+                .unwrap();
+                let thread = windows::Win32::System::Threading::GetCurrentThreadId();
+                let original = GetThreadDesktop(thread).unwrap();
+                SetThreadDesktop(current).unwrap();
+                InputDesktop { original, current }
+            };
+            assert_eq!(work(), "rubylight-another-desktop");
+            let there = on_default_desktop(work).unwrap();
+            assert!(there.eq_ignore_ascii_case("default"), "{there}");
+            assert_eq!(work(), "rubylight-another-desktop", "this thread stays");
+        })
+        .join()
+        .unwrap();
+        // Already there: on the calling thread.
+        let me = std::thread::current().id();
+        let same = on_default_desktop(|| std::thread::current().id() == me);
+        assert_eq!(
+            same,
+            Some(is_players_desktop(thread_desktop_name().as_deref()))
+        );
+    }
     #[test]
     fn a_refused_desktop_is_told_apart_from_other_display_errors() {
         // As topology.rs reports it: the os error under the layout's context.
