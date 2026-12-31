@@ -439,8 +439,6 @@ const STEADY_MAX_INTERVAL: Duration = Duration::from_micros(16_667);
 const STEADY_WINDOW: usize = 4;
 /// Maximum multiplier over `nominal` for steady slower-cadence scaling.
 const STEADY_MAX_MULTIPLIER: u32 = 4;
-/// Repeats in a row after which the picture counts as still.
-const STILL_REPEATS: u32 = 4;
 
 /// The time each frame's budget pays for: the gap since the previous encode.
 /// A new picture right after a repeat of the old one would get only that short
@@ -450,13 +448,12 @@ const STILL_REPEATS: u32 = 4;
 /// (such as 24–60 fps video on a 120–240 Hz stream) may scale up to the minimum
 /// of its recent fresh gaps, bounded by `4 × nominal` and `1/60 s`.
 ///
-/// A repeat gets the same cap as the new pictures around it: with a smaller one
-/// a desktop where only a caret blinks alternated between two qualities of the
-/// same text, and its coloured edges flickered. A picture that has been still for
-/// `STILL_REPEATS` repeats gets the largest cap, so text that stopped scrolling
-/// does not stay at a moving picture's quality. Only repeats do: the first new
-/// picture after a pause is still no larger burst. Neither pays for more than
-/// the time since the previous encode.
+/// A source whose picture was sent again before the next one came is no video but
+/// a quiet desktop, where only a caret or a spinner moves. Its new pictures keep
+/// the size of the repeats between them, one stream period: with a larger one the
+/// same text went back and forth between two qualities, and its coloured edges
+/// flickered. The repeats must not grow instead: the next change waits until the
+/// repeat before it has left, and a still VRR desktop sends 48 of them a second.
 pub struct Interval {
     nominal: Duration,
     stable: bool,
@@ -466,7 +463,6 @@ pub struct Interval {
     fresh_count: usize,
     fresh_cursor: usize,
     repeat_budget: Duration,
-    repeats: u32,
 }
 impl Interval {
     pub fn new(nominal: Duration, stable: bool) -> Self {
@@ -479,7 +475,6 @@ impl Interval {
             fresh_count: 0,
             fresh_cursor: 0,
             repeat_budget: Duration::ZERO,
-            repeats: 0,
         }
     }
     pub fn next(&mut self, now: Instant, repeat: bool) -> Duration {
@@ -489,13 +484,13 @@ impl Interval {
         let mut interval = since(self.previous.replace(now));
         let cap = if !repeat {
             let spent_repeats = std::mem::take(&mut self.repeat_budget);
-            self.repeats = 0;
             let fresh_gap = self
                 .fresh
                 .replace(now)
                 .map(|at| now.saturating_duration_since(at));
             if let Some(gap) = fresh_gap {
-                self.fresh_gaps[self.fresh_cursor] = gap;
+                let video = spent_repeats.is_zero();
+                self.fresh_gaps[self.fresh_cursor] = if video { gap } else { nominal };
                 self.fresh_cursor = (self.fresh_cursor + 1) % STEADY_WINDOW;
                 self.fresh_count = (self.fresh_count + 1).min(STEADY_WINDOW);
             }
@@ -508,12 +503,7 @@ impl Interval {
             interval = interval.max(fresh_interval.min(steady_cap));
             steady_cap
         } else {
-            self.repeats = self.repeats.saturating_add(1);
-            if self.repeats >= STILL_REPEATS {
-                self.largest_cap()
-            } else {
-                self.steady_cap()
-            }
+            nominal
         };
         let out = if self.stable {
             interval.min(cap)
@@ -535,13 +525,12 @@ impl Interval {
             .copied()
             .min()
             .unwrap_or(self.nominal);
-        min_gap.clamp(self.nominal, self.largest_cap())
-    }
-    fn largest_cap(&self) -> Duration {
-        self.nominal
+        let limit = self
+            .nominal
             .saturating_mul(STEADY_MAX_MULTIPLIER)
             .min(STEADY_MAX_INTERVAL)
-            .max(self.nominal)
+            .max(self.nominal);
+        min_gap.clamp(self.nominal, limit)
     }
 }
 pub fn container(bitstream: &[u8], packets: &[(usize, usize)]) -> Result<Vec<u8>> {

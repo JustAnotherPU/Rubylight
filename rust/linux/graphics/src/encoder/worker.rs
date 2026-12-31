@@ -714,8 +714,7 @@ impl Encoding {
                 ready: None,
                 cursor: image.pointer(),
             }
-            .candidate([job.white_nits, peak.into()], overlay, job.kbps)
-            .with_budget(plan.budget);
+            .candidate([job.white_nits, peak.into()], overlay, job.kbps);
             let limit = pyrowave::max_frame_bytes_for_header_and_scheme(
                 wave.stream.packet_size,
                 wave.fec > 0,
