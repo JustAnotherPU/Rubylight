@@ -209,6 +209,9 @@ fn start_received(
             return xml(401, &[], Some(error.to_string()));
         }
     };
+    // The USB devices it brought ahead stay for as long as this takes.
+    let usb_start = args.get(rubylight_native_api::usb::START_OPTION);
+    let _usb = h.usb.launching(&client.uuid, usb_start.map(String::as_str));
     if let Some(generation) = args.get("rlPauseAndPlay")
         && (resume
             || control.is_some()

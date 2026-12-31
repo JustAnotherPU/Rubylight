@@ -1,0 +1,2 @@
+- **The wheel is there before the game.** A USB device that comes along from Nightjar is attached before the game starts, so games that look for a wheel only once find it.
+- **Set up without a restart.** On a Windows PC that never had this USB driver, **Set up** is usually ready at once. Before, it always asked for a restart.

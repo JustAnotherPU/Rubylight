@@ -43,9 +43,9 @@ pub enum HostOption {
     RestartPc,
     ShutDownPc,
     UpdateHost,
-    SetUpUsb,
     PairAnother,
     Files,
+    UsbDevices,
     Settings,
     Details,
     Rename,
@@ -76,9 +76,9 @@ impl HostOption {
             Self::RestartPc => Icon::Refresh,
             Self::ShutDownPc => Icon::Power,
             Self::UpdateHost => Icon::Gear,
-            Self::SetUpUsb => Icon::Usb,
             Self::PairAnother => Icon::Key,
             Self::Files => Icon::Folder,
+            Self::UsbDevices => Icon::Usb,
             Self::Settings => Icon::Gear,
             Self::Details => Icon::Info,
             Self::Rename => Icon::Pencil,
@@ -112,7 +112,6 @@ impl HostOption {
             Self::RestartPc => host.pc_power_option(PcPower::Restart),
             Self::ShutDownPc => host.pc_power_option(PcPower::ShutDown),
             Self::PairAnother => host.pair_another_option(),
-            Self::SetUpUsb => host.usb_setup_option(),
             _ => None,
         }
         .and_then(Result::err)
@@ -167,9 +166,9 @@ impl HostOption {
             Self::RestartPc => en("Restart PC"),
             Self::ShutDownPc => en("Shut down PC"),
             Self::UpdateHost => en("Update the PC’s streaming app"),
-            Self::SetUpUsb => en("Set up USB devices"),
             Self::PairAnother => en("Pair another device"),
             Self::Files => en("Files"),
+            Self::UsbDevices => en("USB devices"),
             Self::Settings => en("Customize for this PC"),
             Self::Details => en("View details"),
             Self::Rename => en("Rename"),
@@ -217,9 +216,6 @@ impl HostMenuPage {
                 if host.update_offer().is_some() {
                     options.push(HostOption::UpdateHost);
                 }
-                if host.usb_setup_option().is_some() {
-                    options.push(HostOption::SetUpUsb);
-                }
                 // Unpairing asks the PC to forget this device, so the PC must be reachable. One that
                 // was set up again never can be: this device lets go of it alone.
                 if host.paired() && (host.reach == Reach::Online || pcs::replaced(host)) {
@@ -263,7 +259,7 @@ impl Launcher {
             options.retain(|o| !matches!(o, HostOption::Files | HostOption::MicOnly));
         }
         if self.tv || !crate::device::HAS_USB_DEVICES {
-            options.retain(|o| *o != HostOption::SetUpUsb);
+            options.retain(|o| *o != HostOption::UsbDevices);
         }
         options
     }
@@ -343,6 +339,9 @@ pub fn host_options(host: &Host) -> Vec<HostOption> {
     }
     if crate::device::HAS_FILES && files::offers_files(host) {
         options.push(HostOption::Files);
+    }
+    if host.usb_state().is_some() {
+        options.push(HostOption::UsbDevices);
     }
     if host.pair_another_option().is_some() {
         options.push(HostOption::PairAnother);
@@ -782,11 +781,6 @@ impl Launcher {
                     });
                 }
             }
-            HostOption::SetUpUsb => {
-                if host.usb_setup_option() == Some(Ok(())) {
-                    return Some(Dialog::ConfirmUsbSetup { host: id, name });
-                }
-            }
             HostOption::PairAnother => {
                 if host.may_approve_pairing() {
                     return Some(Dialog::PairRequests { only: Some(id) });
@@ -803,6 +797,13 @@ impl Launcher {
                     commands.push(save);
                 }
                 commands.push(Command::HostSettings(id));
+            }
+            HostOption::UsbDevices => {
+                if let Some(save) = self.screen.save_command() {
+                    commands.push(save);
+                }
+                commands.push(Command::LookAtUsb);
+                self.open(Screen::UsbDevices(id));
             }
             HostOption::Details => self.open(Screen::HostDetails(id)),
             HostOption::HideDevice | HostOption::UnhideDevice => {
@@ -1076,6 +1077,16 @@ impl Launcher {
         name: &str,
         result: Result<UsbHostState, String>,
     ) {
+        if let Dialog::UsbQuestion(question) = &mut self.dialog
+            && question.host == host
+            && question.stage == usb_devices::Stage::SettingUp
+        {
+            // The card itself says how it goes on.
+            if let Err(why) = result {
+                question.stage = usb_devices::Stage::Failed(why);
+            }
+            return;
+        }
         match result {
             Ok(UsbHostState::SettingUp) => {
                 self.sleep_toast(host, trf("Setting up USB devices on {}", &[&name]));

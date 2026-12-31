@@ -9,7 +9,8 @@
 //! descriptors and refuses a network adapter its owner did not allow. Then it relays the device
 //! to the driver on a loopback port, checking the framing on the way, so a client can't hand the
 //! kernel driver malformed USB/IP. An attachment ends when the client or the console detaches
-//! it, when either end of the relay closes, and with its stream.
+//! it, when either end of the relay closes, and with its stream. A device that comes along
+//! with a stream may be asked for before it ([`ahead`]).
 
 use anyhow::{Context, Result};
 use butterpollo_session::{state::Client, usbip_doctor::Driver};
@@ -28,8 +29,8 @@ use std::{
 };
 use tokio::sync::Notify;
 
+mod ahead;
 mod description;
-mod network_models;
 mod relay;
 mod screen;
 pub use relay::Attached;
@@ -61,6 +62,18 @@ pub struct Rules {
     pub limit: u8,
     /// `usb_network_adapters`.
     pub network_adapters: bool,
+}
+impl Rules {
+    /// The PC's settings now, for a client that may (`permitted`).
+    pub fn now(h: &crate::state::Shared, permitted: bool) -> Self {
+        let config = h.config.read().unwrap_or_else(PoisonError::into_inner);
+        Self {
+            enabled: config.usb_forwarding(),
+            permitted,
+            limit: config.usb_max_devices(),
+            network_adapters: config.usb_network_adapters(),
+        }
+    }
 }
 
 /// This PC's USB/IP driver and its lock screen; tests swap in a fake.
@@ -196,6 +209,8 @@ struct Registry {
     versions: std::collections::HashMap<String, u8>,
     /// When each client, by its certificate, asked for a device lately.
     attempts: std::collections::HashMap<String, Vec<Instant>>,
+    /// The devices brought before their stream, by the id of the client.
+    ahead: ahead::Table,
 }
 impl Registry {
     /// Notes an attempt of `cert`; false when it had [`ATTEMPTS`] of them lately.
@@ -661,6 +676,7 @@ impl UsbForwarding {
         let mut registry = self.registry();
         let mut messages = registry.outbox.remove(session).unwrap_or_default();
         let version = registry.versions.remove(session).unwrap_or(1);
+        registry.ahead.stream_ended(session);
         registry.attachments.retain_mut(|a| {
             // A device the driver kept already told its client; the console retries it.
             if a.session != session || matches!(a.stage, Stage::Stuck { .. }) {

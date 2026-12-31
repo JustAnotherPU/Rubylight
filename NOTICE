@@ -687,6 +687,15 @@ button and motion mapping, and SDL 3's SDL_hidapi_switch2.c
 Lantinga) for the axis scales, stick calibration, the initialisation SDL sends, HD
 rumble and motion timestamps.
 
+SDL (racing wheels, flight sticks and throttles)
+
+The product IDs by which Nightjar knows a racing wheel, a flight stick or a throttle
+(client/protocol/policy/src/usb_devices/models.rs) follow the lists in SDL's
+src/joystick/SDL_joystick.c (https://github.com/libsdl-org/SDL, zlib license,
+Copyright (C) 1997-2026 Sam Lantinga and contributors). The names people know them by were
+checked against the public USB ID list (http://www.linux-usb.org/usb.ids, Stephen J. Gowdy
+and contributors). Added on 2026-12-31.
+
 SDL (Android controller reports)
 
 Nightjar Android's DualSense and Switch Pro report layouts are adapted from SDL:

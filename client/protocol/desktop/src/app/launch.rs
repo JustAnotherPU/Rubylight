@@ -1872,6 +1872,7 @@ impl App {
             resume_bitrate_kbps: None,
             resume_quality: None,
             client_commands,
+            usb: self.usb.along(&settings, self.launcher.usb.once(host_id)),
         };
         let names = pads.connected_names();
         eprintln!(
