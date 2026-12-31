@@ -265,17 +265,28 @@ impl Snapshot {
         ids
     }
     fn matches_desktop(&self, shown: &[butterpollo_media_policy::topology::Node]) -> bool {
-        self.matches_modes(shown)
-            && self.nodes.iter().filter(|n| n.active).all(|want| {
-                shown.iter().any(|now| {
-                    now.device_id == want.device_id
-                        && now.primary == want.primary
-                        && now.desired_position == want.desired_position
-                })
+        let rate = |hz: f64| (hz * 1000.0).round();
+        self.matches_places(shown)
+            && self.shown_as(shown, |want, now| {
+                rate(now.mode.refresh_hz) == rate(want.mode.refresh_hz)
             })
     }
-    /// Whether the saved displays are on in their saved modes, wherever they are.
-    fn matches_modes(&self, shown: &[butterpollo_media_policy::topology::Node]) -> bool {
+    /// The saved desktop, but a display may still run at another rate: Windows can give one a
+    /// slower rate as a stream starts and keep it there.
+    fn matches_places(&self, shown: &[butterpollo_media_policy::topology::Node]) -> bool {
+        self.shown_as(shown, |want, now| {
+            now.primary == want.primary && now.desired_position == want.desired_position
+        })
+    }
+    /// Whether exactly the saved displays are on, each in its saved size and `right`.
+    fn shown_as(
+        &self,
+        shown: &[butterpollo_media_policy::topology::Node],
+        right: impl Fn(
+            &butterpollo_media_policy::topology::Node,
+            &butterpollo_media_policy::topology::Node,
+        ) -> bool,
+    ) -> bool {
         let mut saved = self.nodes.iter().filter(|n| n.active);
         shown.len() == saved.clone().count()
             && saved.all(|want| {
@@ -284,8 +295,7 @@ impl Snapshot {
                         && now.device_id == want.device_id
                         && now.mode.width == want.mode.width
                         && now.mode.height == want.mode.height
-                        && (now.mode.refresh_hz * 1000.0).round()
-                            == (want.mode.refresh_hz * 1000.0).round()
+                        && right(want, now)
                 })
             })
     }
@@ -299,8 +309,7 @@ impl Snapshot {
         mut read: impl FnMut() -> Result<Vec<butterpollo_media_policy::topology::Node>>,
         mut apply: impl FnMut(&[String], bool) -> Result<()>,
     ) -> Result<()> {
-        let mut matches = || read().is_ok_and(|shown| self.matches_desktop(&shown));
-        if !matches!(keep(), Ok(true)) || !matches() {
+        if !matches!(keep(), Ok(true)) || !read().is_ok_and(|shown| self.matches_places(&shown)) {
             return apply(ids, true);
         }
         let result = apply(ids, false);
@@ -308,7 +317,11 @@ impl Snapshot {
         // dark while Windows settles, or a retained virtual path can return.
         // Keep the original IDs. Repeating the available-display lookup
         // after a source-name failure could silently drop that display.
-        if matches() { result } else { apply(ids, true) }
+        if read().is_ok_and(|shown| self.matches_desktop(&shown)) {
+            result
+        } else {
+            apply(ids, true)
+        }
     }
 
     pub fn restore_excluding(&self, excluded: &[String]) -> Result<()> {
@@ -355,7 +368,7 @@ impl Snapshot {
                             .filter(|m| ids.contains(&m.device_id))
                             .cloned()
                             .collect();
-                        if !self.matches_modes(&current.nodes_of(wanted)?) {
+                        if !self.shown_as(&current.nodes_of(wanted)?, |_, _| true) {
                             return Ok(false);
                         }
                         Ok(current.keep_desktop(

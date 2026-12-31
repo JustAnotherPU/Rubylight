@@ -1118,6 +1118,38 @@ fn ending_an_extended_stream_keeps_the_second_screens_exact_timing() {
     );
 }
 
+/// A TV at 1080p120 fell to 60 Hz when a stream's display was put beside it.
+#[test]
+fn moving_displays_asks_for_their_running_timings_first() -> Result<()> {
+    let mut path = DISPLAYCONFIG_PATH_INFO::default();
+    path.targetInfo.Anonymous.modeInfoIdx = 1;
+    let desktop = Topology {
+        paths: vec![path],
+        modes: vec![
+            DISPLAYCONFIG_MODE_INFO {
+                infoType: DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE,
+                ..Default::default()
+            },
+            DISPLAYCONFIG_MODE_INFO::default(),
+        ],
+    };
+    let exactly = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG;
+    let commit = |answers: &[i32]| {
+        let mut asked = Vec::new();
+        let result = desktop.commit_positions(|_, _, flags| {
+            asked.push(flags);
+            answers[asked.len() - 1]
+        });
+        (result.is_ok(), asked)
+    };
+    assert_eq!(commit(&[0]), (true, vec![exactly]));
+    // Windows may refuse that, and then places them as it can.
+    let both = vec![exactly, exactly | SDC_ALLOW_CHANGES];
+    assert_eq!(commit(&[87, 0]), (true, both.clone()));
+    assert_eq!(commit(&[87, 87]), (false, both));
+    Ok(())
+}
+
 fn test_path(
     adapter: u32,
     source: u32,
