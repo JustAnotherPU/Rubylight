@@ -1111,6 +1111,12 @@ qiin2333's commit a15a1abd in Moonlight V+ (https://github.com/qiin2333/moonligh
 GPL-3.0): client/app/src/main/java/com/limelight/binding/input/ControllerContextLifecycle.java
 (Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
 
+2026-12-31 — Nightjar reads the battery line of the stream menu from the battery
+broadcast alone, after qiin2333's commit a90ddfa3 in Moonlight V+
+(https://github.com/qiin2333/moonlight-vplus/pull/768, GPL-3.0): GameOverlays.java,
+utils/UiHelper.java (Moonlight Android, Cameron Gutman and contributors, GPL-3.0) and
+ui/StreamMenuLinePage.java under client/app/src/main/java/com/limelight/.
+
 2026-12-30 — Nightjar adapted the XRing HEVC options and fallback reported
 by KafuuChino657 in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/1062,
 qiin2333 and contributors, GPL-3.0). Under client/app/src/main/java/com/limelight/
