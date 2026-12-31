@@ -1142,6 +1142,12 @@ touchscreen, after Yundi339's commit 10efaffc in Moonlight V+
 client/app/src/main/java/com/limelight/binding/input/capture/AndroidNativePointerCaptureProvider.java
 (Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
 
+2026-12-31 — Nightjar lowers the game under the assistant and navigation
+(binding/audio/SpokenSound.java), prompted by qiin2333's commit 2486f02e in Moonlight V+
+(https://github.com/qiin2333/moonlight-vplus/pull/1102, GPL-3.0), whose code it doesn't use.
+It is called from GameLifecycle.java, GameConnection.java and GameMenuActions.java (Moonlight
+Android, Cameron Gutman and contributors, GPL-3.0), under client/app/src/main/java/com/limelight/.
+
 2026-12-30 — Nightjar adapted the XRing HEVC options and fallback reported
 by KafuuChino657 in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/1062,
 qiin2333 and contributors, GPL-3.0). Under client/app/src/main/java/com/limelight/
