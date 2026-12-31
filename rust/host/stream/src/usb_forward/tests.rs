@@ -9,6 +9,7 @@ use tokio::{
     net::TcpStream,
 };
 
+mod ahead;
 mod checks;
 mod relay;
 

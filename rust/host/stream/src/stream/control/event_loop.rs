@@ -779,6 +779,10 @@ fn poll_peer(
     };
     if p.session.is_none() {
         p.session = Some(s.clone());
+        // The devices its client brought before the launch are this stream's now.
+        if h.device_guests.usb_allowed(&s) {
+            h.usb.join(&s.launch.client.uuid, &p.id);
+        }
         register_direct_input(host, direct_input_replays, peer_id, p);
         while let Some(buffered) = p.pre_active_packets.pop_front() {
             if s.stopping() {

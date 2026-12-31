@@ -291,6 +291,8 @@ Every message starts with an 8-byte header: `0 version u8` (2; 1 from peers befo
 
 **Waiting** (version 2): the PC is locked and holds the request; it answers TUNNEL_READY or refuses it once somebody signed in. The client keeps the request open and shows it, and DETACH takes it back. Meanwhile the client uses the device for the stream again, because it may be what signs in, and opens it anew on TUNNEL_READY, within the token's 30 s. A version 1 client gets neither the state nor the reasons 8 to 10: its request is refused at once instead, without a reason. Reason 11 reaches it as 4.
 
+**Before the stream**, `POST /usb/attach` ([native API](native-api.md#usb-forwarding)) carries the same messages with the same answers. The stream takes over what is attached, under the `request_id`s it has.
+
 Every attachment ends with the session or the connection.
 
 ### 0x553B text input

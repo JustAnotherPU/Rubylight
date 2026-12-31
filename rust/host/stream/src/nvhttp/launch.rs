@@ -209,6 +209,8 @@ fn start_received(
             return xml(401, &[], Some(error.to_string()));
         }
     };
+    // The USB devices it brought ahead stay for as long as this takes.
+    let _usb = h.usb.launching(&client.uuid);
     if let Some(generation) = args.get("rlPauseAndPlay")
         && (resume
             || control.is_some()
