@@ -460,6 +460,9 @@ impl RunningApp {
         {
             return Ok(true);
         }
+        if self.big_picture_closed() {
+            return Ok(true);
+        }
         if let Some(launch) = &self.playnite {
             return Ok(launch.finished());
         }

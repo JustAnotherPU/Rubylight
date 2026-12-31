@@ -68,7 +68,7 @@ fn application_finished_with(
                 .lock()
                 .unwrap()
                 .is_some_and(|until| Instant::now() < until));
-    let (scan_for, watch_target, adopted_target) = {
+    let (scan_for, watch_target, adopted_target, big_picture) = {
         let mut current = h.current_app.lock().unwrap();
         let app = current.as_mut()?;
         if !arriving && app.connection_state(connected) {
@@ -78,8 +78,14 @@ fn application_finished_with(
             app.wants_processes().then(|| app.generation.clone()),
             app.precheck_watch_game(),
             app.precheck_adopted(),
+            app.big_picture_due(Instant::now()),
         )
     };
+    if let Some(look) = big_picture.map(|look| look.look(Instant::now()))
+        && let Some(app) = h.current_app.lock().unwrap().as_mut()
+    {
+        app.big_picture_looked(look);
+    }
     let scan = match scan_for
         .as_deref()
         .map(|generation| (generation, processes()))

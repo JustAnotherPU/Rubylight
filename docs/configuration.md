@@ -883,6 +883,8 @@ The stream of a tracked Steam, launcher, or Playnite game ends once no process i
 ## ROM folders
 
 Alongside Steam, Epic, GOG, Game folders, and Playnite sync, you can scan generic folders of emulated ROM files using **ROM folder profiles** (`library_rom_profiles`) under **Games → Where your games come from → ROM folders → Manage profiles** (or **Settings → Games → ROM folders**). Each profile defines a name, an emulator `.exe`, a CLI arguments template containing `{rom}`, a ROM directory, file extensions (for example `.nsp, .xci, .iso, .chd, .gba`), and optional subfolder scanning.
+The built-in **Steam Big Picture** entry ends the same way on Windows and Linux: close Big Picture from its own menu, and a few seconds later the stream ends and Nightjar returns to its home page. A game that still runs keeps the stream open until it ends too. Steam itself stays open, and an update that restarts Steam does not end the stream while Steam starts again. If you quit Steam altogether, the stream ends after about 20 seconds. An entry of your own does this too if all it does is open Big Picture through **Detached commands**.
+
 
 Discovered ROMs appear in your library with common region, language, and version tags (such as `(USA)`, `[!]`, `(v1.0)`) stripped for display titles and SteamGridDB cover lookups, and launch the emulator directly with `{rom}` safely quoted as a single argument. Playnite sync remains separate and unchanged; if Playnite already manages a game with the same title, Rubylight avoids duplicating it.
 

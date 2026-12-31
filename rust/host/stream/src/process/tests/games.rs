@@ -355,3 +355,66 @@ fn check_emulator(has_folder: bool) {
     }
     assert!(!folder.ends_within(other, Duration::from_millis(300)));
 }
+
+#[test]
+fn the_big_picture_entry_ends_with_big_picture_and_leaves_steam_alone() {
+    use butterpollo_session::steam_big_picture::{CLOSE_URI, entry::Look};
+    let mut app = App::desktop();
+    app.name = "Steam Big Picture".into();
+    app.prep = serde_json::from_value(serde_json::json!([
+        {"do":"", "undo":CLOSE_URI}, {"do":"", "undo":"exit 0"}
+    ]))
+    .unwrap();
+    assert!(
+        RunningApp::with_environment(&app, BTreeMap::new())
+            .unwrap()
+            .big_picture_due(std::time::Instant::now())
+            .is_none(),
+        "the plain desktop never ends by itself"
+    );
+    // Nothing is started here: the entry only watches.
+    app.extra.insert(
+        "detached".into(),
+        serde_json::json!(["steam://open/bigpicture"]),
+    );
+    let mut running = RunningApp::base(&app, BTreeMap::new());
+    running.undo = app.prep.clone();
+    let open = Look {
+        client: Some((1, 1)),
+        big_picture: true,
+        ..Look::default()
+    };
+    let desktop = Look {
+        big_picture: false,
+        desktop: true,
+        ..open
+    };
+    let mut now = std::time::Instant::now();
+    let mut look = |running: &mut RunningApp, steam: Look| {
+        // One look a second, without the app held.
+        now += Duration::from_secs(1);
+        let due = running.big_picture_due(now).unwrap();
+        assert!(!running.exited(None).unwrap());
+        running.big_picture_looked(due.look_with(now, |_| Some(steam)));
+        assert!(running.big_picture_due(now).is_none());
+        running.exited(None).unwrap()
+    };
+    assert!(!look(&mut running, open));
+    assert!(!look(&mut running, desktop));
+    // A game that is still open holds the stream, also one Steam does not know of.
+    let me = std::process::id();
+    running
+        .foreign
+        .insert(me, butterpollo_win_io::process::creation_time(me));
+    for _ in 0..3 {
+        assert!(!look(&mut running, desktop));
+    }
+    running.foreign.clear();
+    for _ in 0..3 {
+        assert!(!look(&mut running, desktop));
+    }
+    assert!(look(&mut running, desktop));
+    // Closing it once more could start a Steam the player has quit.
+    let undo: Vec<_> = running.undo.iter().map(|prep| prep.undo.as_str()).collect();
+    assert_eq!(undo, ["", "exit 0"]);
+}
