@@ -1,5 +1,8 @@
 //! The Steam client: where it is, whether it runs, and the user's artwork.
-use std::path::{Path, PathBuf};
+use std::{
+    borrow::Cow,
+    path::{Path, PathBuf},
+};
 
 pub mod account;
 pub mod interface;
@@ -11,9 +14,43 @@ fn home() -> Option<PathBuf> {
 pub fn flatpak_installed() -> bool {
     crate::library::flatpak("com.valvesoftware.Steam").is_some()
 }
-/// Whether the Steam client runs, so that a `steam://` command never starts it by accident.
+/// Whether the Steam that opens links runs, so that a `steam://` command never starts it by
+/// accident. Another one may run in a sandbox or a private display, with a home of its own.
 pub fn is_running() -> bool {
-    crate::process::session_processes().is_ok_and(|list| list.iter().any(|p| p.name == "steam"))
+    let pipe = match crate::process::find_program("steam") {
+        Some(program) if program.starts_with("/snap") => "snap/steam/common/.steam/steam.pipe",
+        None if flatpak_installed() => ".var/app/com.valvesoftware.Steam/.steam/steam.pipe",
+        _ => ".steam/steam.pipe",
+    };
+    home().is_some_and(|home| reads(&home.join(pipe)))
+}
+/// Whether a client has `pipe` open, where it hears of links. Steam's own script asks the same.
+/// Opening it to find out could disturb the client.
+fn reads(pipe: &Path) -> bool {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let id = |path: &Path| {
+        let file = std::fs::metadata(path).ok()?;
+        file.file_type()
+            .is_fifo()
+            .then_some((file.dev(), file.ino()))
+    };
+    let Some(pipe) = id(pipe) else { return false };
+    crate::process::session_processes().is_ok_and(|list| {
+        list.iter().filter(|p| p.name == "steam").any(|p| {
+            std::fs::read_dir(format!("/proc/{}/fd", p.pid))
+                .is_ok_and(|files| files.flatten().any(|file| id(&file.path()) == Some(pipe)))
+        })
+    })
+}
+/// `command` without what would only start a Steam that doesn't run, to close its Big Picture.
+pub(crate) fn never_started_to_close(command: &str) -> Cow<'_, str> {
+    without_close(command, is_running)
+}
+fn without_close(command: &str, runs: impl FnOnce() -> bool) -> Cow<'_, str> {
+    match butterpollo_session::steam_big_picture::command::without_close(command) {
+        Some(rest) if !runs() => rest.into(),
+        _ => command.into(),
+    }
 }
 /// Whether `link` starts a game: any other opens a page of Steam's window.
 pub(crate) fn is_game(link: &str) -> bool {
@@ -82,6 +119,44 @@ pub fn read_user_artwork(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    /// A Steam with another home, as in a sandbox, doesn't open the links.
+    #[test]
+    fn only_the_steam_that_hears_of_links_runs() {
+        use std::os::unix::ffi::OsStrExt;
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        for name in ["pipe", "other"] {
+            let name = std::ffi::CString::new(path(name).as_os_str().as_bytes()).unwrap();
+            // SAFETY: the path is a live string that ends in NUL.
+            assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        }
+        std::fs::write(path("file"), "").unwrap();
+        std::fs::copy("/usr/bin/sleep", path("steam")).unwrap();
+        let open = |name: &str| {
+            let mut options = std::fs::File::options();
+            options.read(true).write(true).open(path(name)).unwrap()
+        };
+        let mut steam = std::process::Command::new(path("steam"))
+            .arg("30")
+            .stdin(open("pipe"))
+            .spawn()
+            .unwrap();
+        // This process has the other one open, and isn't Steam.
+        let _other = open("other");
+        let runs = ["pipe", "other", "file", "none"].map(|name| super::reads(&path(name)));
+        steam.kill().unwrap();
+        steam.wait().unwrap();
+        assert_eq!(runs, [true, false, false, false]);
+        assert!(!super::reads(&path("pipe")));
+    }
+    #[test]
+    fn big_picture_is_only_closed_in_a_steam_that_runs() {
+        let close = "setsid steam steam://close/bigpicture >/dev/null 2>&1 &";
+        assert_eq!(super::without_close(close, || true), close);
+        assert_eq!(super::without_close(close, || false), ": &");
+        let other = "echo done";
+        assert_eq!(super::without_close(other, || unreachable!()), other);
+    }
     #[test]
     fn only_a_game_is_started_without_the_window() {
         for game in [

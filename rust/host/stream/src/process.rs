@@ -36,6 +36,7 @@ pub(crate) use focus::{store_client, watches_program};
 pub(crate) use frame_generation::Waits;
 
 pub(crate) use launch::SDL_GAMEPAD_ARG;
+pub(crate) use lifecycle::steam_runs;
 #[cfg(target_os = "linux")]
 pub(crate) use launch::launch_after_prep;
 #[cfg(test)]

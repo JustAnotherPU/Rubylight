@@ -345,7 +345,8 @@ impl Process {
             Lifetime::Owned | Lifetime::Gamescope(..) => Command::new(shell),
             Lifetime::Detached => outside_unit(shell),
         };
-        line.arg("-c").arg(shell_command(command));
+        let command = crate::steam::never_started_to_close(command);
+        line.arg("-c").arg(shell_command(&command));
         Ok(Self::start(line, directory, extras, lifetime, Stdio::null)?.0)
     }
     /// Start `program` with its standard input, output and error on pipes.

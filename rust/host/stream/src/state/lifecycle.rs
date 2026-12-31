@@ -836,7 +836,7 @@ impl Host {
         butterpollo_win_io::workstation::session_rate::recover(&directory);
         if let Some(journal) = butterpollo_session::steam_big_picture::Journal::read(&directory) {
             let _ = butterpollo_session::steam_big_picture::Journal::clear(&directory);
-            let steam_running = butterpollo_win_io::steam::is_running();
+            let steam_running = crate::process::steam_runs();
             match butterpollo_session::steam_big_picture::State::on_startup_recovery(
                 true,
                 steam_running,
