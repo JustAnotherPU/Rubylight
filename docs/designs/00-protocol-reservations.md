@@ -190,6 +190,8 @@ All fields are filled from `rust/core/media-policy/src/extensions.rs` (`Offered`
 
 The private display driver also has `CAP_COPY_PRIORITY = 1 << 8` and the add flag `ADD_FLAG_COPY_PRIORITY = 1 << 2`: the host sends the flag only to a driver with the capability, which a driver that won't raise the priority leaves out, and both protocol versions stay unchanged.
 
+The private display driver also has `CAP_OWN_SIZES = 1 << 11` and `IOCTL_ADD_SIZES = ctl_code(0xB11)` for the player's own display sizes (`virtual_display_sizes`): the paired ADD, a count and room for eight sizes, 156 bytes. Only a host that sees the capability sends it. The ADD layouts and both protocol versions stay unchanged.
+
 Design 37 also reserves private display driver `CAP_ADD_PAIR = 1 << 7` and `IOCTL_ADD_PAIR = ctl_code(0xB0F)` for one alternate size at monitor arrival. Keep the existing ADD layout and both protocol versions unchanged. No input magic, native API feature or route.
 
 [Direct RGB](47-direct-rgb.md) reserves private display driver `CAP_DIRECT_RGB = 1 << 10`, `IOCTL_SET_DIRECT_RING = ctl_code(0xB10)` and ring `STATUS_DIRECT_UNAVAILABLE = 8`. Only a host that sees the capability may request a converted generation. The existing fence ring, client features and protocol versions stay unchanged.

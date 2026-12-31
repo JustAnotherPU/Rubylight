@@ -433,8 +433,10 @@ fn expected(feature: Feature) -> Availability {
         Feature::CursorShape | Feature::AutomaticMouse => Unsupported(None),
         // File transfer is off; listed by the native API only when on.
         Feature::FileUpload | Feature::FileDownload => Unsupported(None),
-        // The 3.0 extensions are defined but offered by nothing yet.
-        Feature::UsbForwarding | Feature::SharedFolders => Unsupported(None),
+        // Off until somebody presses Set up, which the device may do from here.
+        Feature::UsbForwarding => Unsupported(Some(Reason::UsbSetup)),
+        // Defined by 3.0 but offered by nothing yet.
+        Feature::SharedFolders => Unsupported(None),
         // Nucleus Co-op runs only in the service host, which the fixture is not.
         Feature::Coop => Unsupported(None),
         // Play over the internet is off by default: RustHostInternetPlayVersion is 0.

@@ -63,7 +63,9 @@ homepage: https://github.com/RamazanKara/Rubylight
 license: GPL-3.0-only
 description: Game streaming host for Nightjar, Moonlight and web browsers
 scripts:
+  preinstall: packaging/linux/preinstall.sh
   postinstall: packaging/linux/postinstall.sh
+  postremove: packaging/linux/postremove.sh
 overrides:
   deb:
     depends: ["libc6 (>= $glibc)", libdrm2, libgbm1, libgcc-s1, libopus0, "libpipewire-0.3-0t64 | libpipewire-0.3-0", libsqlite3-0, libstdc++6, libva2, libva-drm2, libvulkan1, libwayland-client0, libxkbcommon0, pipewire, systemd, udev, wireplumber, xdg-utils]
@@ -77,6 +79,7 @@ overrides:
     depends: [libcap, gcc-libs, "glibc>=$glibc", libdrm, libpipewire, libva, libxkbcommon, mesa, opus, pipewire-audio, pipewire-session-manager, polkit, sqlite, systemd, vulkan-icd-loader, wayland, xdg-utils]
 archlinux:
   scripts:
+    preupgrade: packaging/linux/preinstall.sh
     postupgrade: packaging/linux/postinstall.sh
   packager: "RamazanKara <github@r-kara.de>"
 contents:

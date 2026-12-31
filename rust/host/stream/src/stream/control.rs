@@ -12,6 +12,7 @@ mod haptics;
 mod input;
 mod input_repeat;
 mod isolated;
+mod joined_pads;
 mod launch_curtain;
 mod monitor_switch;
 mod peer;

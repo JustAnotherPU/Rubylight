@@ -1,6 +1,6 @@
 // Generated from rust/core/config/settings.toml by tools/generated_docs.py; do not edit by hand.
 import type { ConfigValue } from '../api';
-import { NATIVE_ENCODERS, VIRTUAL_DISPLAY_OS, offersEnhancement, type Aliases, type Option } from '../settings-types';
+import { NATIVE_ENCODERS, VIRTUAL_DISPLAY_OS, VIRTUAL_DISPLAY_SIZES, offersEnhancement, type Aliases, type Option } from '../settings-types';
 import { couchTriggers, toList } from '../../components/settings/values';
 
 export type Values = Record<string, ConfigValue>;
@@ -73,6 +73,12 @@ export const rtxVideo = (values: Values): boolean => offersEnhancement(values, '
 export const rtxHdr = (values: Values): boolean => offersEnhancement(values, 'rtx_hdr');
 export const virtualDisplayOs = (values: Values): boolean => values[VIRTUAL_DISPLAY_OS] !== false;
 export const VIRTUAL_DISPLAY_OS_GATE = (): string => 'Needs Windows 11 23H2 or later';
+
+export function ownSizesCaution(values: Values): string | undefined {
+  return values[VIRTUAL_DISPLAY_SIZES] === false && toList(values.virtual_display_sizes).length > 0
+    ? 'Games will see these sizes once the virtual display driver on this PC is updated. Run the installer of your Rubylight version to update it. Until then, streams work as before.'
+    : undefined;
+}
 
 export function rtxVideoZeroIntensityCaution(values: Values): string | undefined {
   const raw = values.rtx_video_intensity;

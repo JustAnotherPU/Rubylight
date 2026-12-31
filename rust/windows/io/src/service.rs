@@ -84,6 +84,62 @@ pub fn restart_pending() -> Option<String> {
         host_service::RESTART_VALUE,
     )
 }
+/// Whether the USB driver is among them.
+pub(crate) fn usb_restart_pending() -> bool {
+    use butterpollo_session::host_service;
+    crate::steam::registry_string(
+        windows::Win32::System::Registry::HKEY_LOCAL_MACHINE,
+        host_service::RESTART_KEY,
+        host_service::RESTART_USB,
+    )
+    .is_some()
+}
+/// Notes that Windows has to restart for the USB driver, until it has: the host may restart before.
+pub(crate) fn note_usb_restart() -> anyhow::Result<()> {
+    use butterpollo_session::host_service;
+    use windows::{
+        Win32::System::Registry::{
+            HKEY, HKEY_LOCAL_MACHINE, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_OPTION_VOLATILE,
+            REG_SZ, RegCloseKey, RegCreateKeyExW, RegSetValueExW,
+        },
+        core::PCWSTR,
+    };
+    let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    // Rubylight's own key first: Windows takes no lasting record under one that goes.
+    for (path, kept, value) in [
+        (host_service::KEY, REG_OPTION_NON_VOLATILE, None),
+        (
+            host_service::RESTART_KEY,
+            REG_OPTION_VOLATILE,
+            Some(host_service::RESTART_USB),
+        ),
+    ] {
+        let path = wide(path);
+        let mut key = HKEY::default();
+        // SAFETY: the strings are NUL-terminated and outlive the calls, and the key is closed once.
+        unsafe {
+            RegCreateKeyExW(
+                HKEY_LOCAL_MACHINE,
+                PCWSTR(path.as_ptr()),
+                None,
+                None,
+                kept,
+                KEY_WRITE,
+                None,
+                &mut key,
+                None,
+            )
+            .ok()?;
+            let written = value.map(|name| {
+                let name = wide(name);
+                RegSetValueExW(key, PCWSTR(name.as_ptr()), None, REG_SZ, Some(b"1\0\0\0"))
+            });
+            let _ = RegCloseKey(key);
+            written.map_or(Ok(()), |status| status.ok())?;
+        }
+    }
+    Ok(())
+}
 /// Whether this process, working on `profile`, is the installed service's own host. Beside setup
 /// only that host may change what belongs to the whole PC, such as a driver's settings: a test host
 /// may run as SYSTEM too, but from another folder or with another profile. In doubt it is not.

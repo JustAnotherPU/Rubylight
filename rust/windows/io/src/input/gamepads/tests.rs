@@ -13,6 +13,9 @@ mod past_xinput;
 mod sign_in;
 #[cfg_attr(target_os = "linux", path = "tests/steam_profiles.rs")]
 mod steam_profiles;
+#[cfg(windows)]
+#[cfg_attr(target_os = "linux", path = "tests/unseen_pads.rs")]
+mod unseen_pads;
 
 #[test]
 fn two_clients_controller_zero_pads_have_distinct_usb_serials() {

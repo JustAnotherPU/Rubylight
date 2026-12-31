@@ -76,6 +76,10 @@ impl Pads<WaitSource> for Gamepads {
         let refreshed = Gamepads::refresh(self);
         self.note(refreshed)
     }
+    #[cfg(windows)]
+    fn look_at_pads(&mut self) {
+        Gamepads::look_at_pads(self)
+    }
     fn motion_requests(&mut self) -> Vec<(u8, u16)> {
         Gamepads::motion_requests(self)
     }
