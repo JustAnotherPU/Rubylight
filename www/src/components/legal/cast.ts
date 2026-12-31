@@ -38,7 +38,7 @@ export const cast: readonly Group[] = [
       { role: { en: 'Linux host', de: 'Linux-Host' }, by: [['Joar Fogler', github('JorreFog')], ['ouryuk', github('ouryuk')]] },
       { role: { en: 'Steam Controller input and reconnects', de: 'Eingaben und Wiederverbindung beim Steam Controller' }, by: [['Jonathan LoBue', github('jlobue10')]] },
       { role: { en: 'Browsing games on TV and navigating by touch', de: 'Spiele auf dem Fernseher durchsuchen und per Touch navigieren' }, by: [['freender', github('freender')]] },
-      { role: { en: 'Physical display modes', de: 'Anzeigemodi physischer Monitore' }, by: [['Randy Kim', github('rhkim1292')]] },
+      { role: { en: 'Physical display modes and scroll speed in Nightjar', de: 'Anzeigemodi physischer Monitore und Scrollgeschwindigkeit in Nightjar' }, by: [['Randy Kim', github('rhkim1292')]] },
       { role: { en: 'Game list limits by source and device', de: 'Spiellisten nach Quelle und Gerät begrenzen' }, by: [['Don', github('donny110')]] },
       { role: { en: 'DualSense USB haptics on Android TV', de: 'DualSense-Haptik über USB auf Android TV' }, by: [['mightymietz', github('mightymietz')]] },
       { role: { en: 'Right Joy-Con button mapping', de: 'Tastenbelegung des rechten Joy-Con' }, by: [['eve-ai-dev', github('Heeervas')]] },
