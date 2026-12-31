@@ -760,6 +760,12 @@ impl Wgc {
         if newest.is_none() {
             self.focus.lock().unwrap().refresh(Instant::now());
         }
+        if let (Source::Monitor(monitor), Some(frame)) = (self.source, &newest)
+            && self.place.after_move(monitor_place(monitor))
+        {
+            let _ = frame.Close();
+            return Ok(None);
+        }
         match (self.source, newest) {
             (Source::Window(_), Some(frame)) => self.window_frame(frame),
             (_, newest) => Ok(newest),
