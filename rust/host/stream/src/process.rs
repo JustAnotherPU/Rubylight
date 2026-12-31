@@ -44,6 +44,7 @@ use launch::launch_with_environment;
 pub(crate) use launch::runs_commands;
 pub use launch::{BACKGROUND_ARG, LAUNCH_STOPPED, STEAM_BIG_PICTURE_ARG, launch};
 use launch::{prep_failure, wait_failure};
+pub(crate) use lifecycle::steam_runs;
 
 fn imported_action(app: &App) -> Result<Option<butterpollo_session::library::Launch>> {
     app.extra

@@ -447,6 +447,13 @@ const STEADY_MAX_MULTIPLIER: u32 = 4;
 /// repeats within one stream period (`stable`), while a steady slower source
 /// (such as 24–60 fps video on a 120–240 Hz stream) may scale up to the minimum
 /// of its recent fresh gaps, bounded by `4 × nominal` and `1/60 s`.
+///
+/// A source whose picture was sent again before the next one came is no video but
+/// a quiet desktop, where only a caret or a spinner moves. Its new pictures keep
+/// the size of the repeats between them, one stream period: with a larger one the
+/// same text went back and forth between two qualities, and its coloured edges
+/// flickered. The repeats must not grow instead: the next change waits until the
+/// repeat before it has left, and a still VRR desktop sends 48 of them a second.
 pub struct Interval {
     nominal: Duration,
     stable: bool,
@@ -482,7 +489,8 @@ impl Interval {
                 .replace(now)
                 .map(|at| now.saturating_duration_since(at));
             if let Some(gap) = fresh_gap {
-                self.fresh_gaps[self.fresh_cursor] = gap;
+                let video = spent_repeats.is_zero();
+                self.fresh_gaps[self.fresh_cursor] = if video { gap } else { nominal };
                 self.fresh_cursor = (self.fresh_cursor + 1) % STEADY_WINDOW;
                 self.fresh_count = (self.fresh_count + 1).min(STEADY_WINDOW);
             }
