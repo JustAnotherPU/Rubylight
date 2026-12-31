@@ -76,7 +76,8 @@ def main():
     if any(login == BOT and text.startswith(MARKER) for login, text in map(json.loads, answers.splitlines())):
         return f'#{number} was answered before'
     gh(f'{number}/comments', body={'body': comment(issue, os.environ['GITHUB_REPOSITORY'])})
-    gh(str(number), '-X', 'PATCH', body={'state': 'closed', 'state_reason': 'not_planned'})
+    # Not `not_planned`: the wish isn't refused, it lives on as an idea.
+    gh(str(number), '-X', 'PATCH', body={'state': 'closed', 'state_reason': 'duplicate'})
     return f'#{number} is a wish: answered and closed'
 
 

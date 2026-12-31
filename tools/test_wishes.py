@@ -83,7 +83,7 @@ class Wishes(unittest.TestCase):
     def test_an_issue_is_answered_and_closed_once(self):
         answer, closed = self.run_on(issue(), ['someone', wishes.MARKER])
         self.assertTrue(answer[0].endswith('/7/comments') and answer[1]['body'].startswith(wishes.MARKER))
-        self.assertEqual(closed[1], {'state': 'closed', 'state_reason': 'not_planned'})
+        self.assertEqual(closed[1], {'state': 'closed', 'state_reason': 'duplicate'})
         self.assertEqual(self.run_on(issue(), [wishes.BOT, wishes.MARKER]), [])
         self.assertEqual(self.run_on(issue('Black picture')), [])
 
