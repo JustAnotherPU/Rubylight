@@ -41,7 +41,10 @@ const PROBLEMS: &[(&str, HostProblem)] = &[
     ("input_permission_pen", HostProblem::InputNotAllowed),
     ("input_permission_touch", HostProblem::InputNotAllowed),
     ("display_primary", HostProblem::GamesOnMonitor),
+    ("input_pad_unseen", HostProblem::ControllerUnseen),
+    ("input_xbox_unseen", HostProblem::XboxControllerUnseen),
     ("input_xinput_full", HostProblem::XboxControllersFull),
+    ("input_xbox_stand_in", HostProblem::XboxStandIn),
     ("hdr_picture_unlabelled", HostProblem::HdrPictureUnlabelled),
     ("hdr_needs_real_display", HostProblem::HdrNeedsRealDisplay),
 ];
@@ -124,6 +127,8 @@ pub enum Refusal {
     Replaced,
     /// A remedy this host does not apply.
     UnknownRemedy,
+    /// The installed gamepad driver is older and doesn't have the pad.
+    NoSuchPad,
     /// The caller may watch but not change streams (no Launch permission).
     NoPermission,
     /// The PC's bitrate limit is now below the bitrate an undo returns to.
@@ -151,6 +156,7 @@ impl Refusal {
             Refusal::NoTrial => "no_trial",
             Refusal::Replaced => "trial_replaced",
             Refusal::UnknownRemedy => "unknown_remedy",
+            Refusal::NoSuchPad => "gamepad_driver_outdated",
             Refusal::NoPermission => "permission_required",
             Refusal::Capped => "capped",
             Refusal::Moved => "bitrate_changed",
@@ -173,6 +179,9 @@ impl Refusal {
                 "The bitrate changed since the trial, so undo was cancelled to keep that change."
             }
             Refusal::UnknownRemedy => "This PC does not offer that remedy.",
+            Refusal::NoSuchPad => {
+                "The gamepad driver on the PC doesn't have this controller type. Run Rubylight setup again there."
+            }
             Refusal::NoPermission => {
                 "This device may watch streams on this PC but not change them."
             }
@@ -206,6 +215,7 @@ impl Refusal {
             | Refusal::Moved
             | Refusal::AlreadyActive
             | Refusal::NoDisplay
+            | Refusal::NoSuchPad
             | Refusal::Changed => ErrorCode::NotWritable,
         }
     }
@@ -250,6 +260,8 @@ pub struct Trials {
     /// The ID of the trial that has the picture read as HDR10.
     hdr10: Option<String>,
     display: Option<DisplayTrial>,
+    /// The ID of the trial that gave the stream's Xbox controllers the XInput pad.
+    xinput_pad: Option<String>,
 }
 
 /// What the host knows about the two HDR remedies.
@@ -360,6 +372,48 @@ impl Trials {
         self.display = None;
     }
 
+    /// Whether the caller's Xbox controllers can get the XInput pad now.
+    /// `in_force`: they have it.
+    pub fn check_apply_xinput_pad(&self, owner: bool, in_force: bool) -> Result<(), Refusal> {
+        if !owner {
+            Err(Refusal::NotOwner)
+        } else if in_force {
+            Err(Refusal::AlreadyActive)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn applied_xinput_pad(&mut self) -> String {
+        let id = self.next_id();
+        self.xinput_pad = Some(id.clone());
+        id
+    }
+
+    /// Ends the XInput pad's trial.
+    pub fn undo_xinput_pad(&mut self, owner: bool, trial_id: Option<&str>) -> Result<(), Refusal> {
+        if !owner {
+            return Err(Refusal::NotOwner);
+        }
+        self.xinput_pad
+            .take_if(|id| trial_id.is_none_or(|asked| asked == id.as_str()))
+            .map(drop)
+            .ok_or(Refusal::NoTrial)
+    }
+
+    /// The trial while the controllers still have the pad: a stream whose control connection was
+    /// lost starts them with its settings again.
+    fn active_xinput_pad(&self, in_force: bool) -> Option<ActiveTrial> {
+        let id = self.xinput_pad.as_deref().filter(|_| in_force)?;
+        Some(ActiveTrial {
+            trial_id: id.into(),
+            remedy: RemedyId::XinputPad,
+            applied_value: 1,
+            previous_value: 0,
+            can_undo: true,
+        })
+    }
+
     fn active_hdr(&self, hdr: &HdrFacts) -> Vec<ActiveTrial> {
         let trial = |id: &str, remedy, can_undo| ActiveTrial {
             trial_id: id.into(),
@@ -382,13 +436,14 @@ impl Trials {
         picture.into_iter().chain(display).collect()
     }
 
-    /// The HDR remedies on offer, each only beside the problem it answers.
-    fn eligible_hdr(
+    /// The HDR remedies and the controller's on offer, each only beside the problem it answers.
+    fn eligible_beside(
         &self,
         may_change: bool,
         owner: bool,
         problems: &[HostProblem],
         hdr: &HdrFacts,
+        xinput_pad: bool,
     ) -> Vec<EligibleRemedy> {
         let offer = |id, display, answer: Result<(), Refusal>| {
             let answer = if may_change {
@@ -410,6 +465,10 @@ impl Trials {
         if problems.contains(&HostProblem::HdrPictureUnlabelled) {
             let answer = self.check_apply_hdr10(owner, hdr.reads_hdr10);
             remedies.push(offer(RemedyId::Hdr10Picture, None, answer));
+        }
+        if problems.contains(&HostProblem::XboxControllerUnseen) {
+            let answer = self.check_apply_xinput_pad(owner, xinput_pad);
+            remedies.push(offer(RemedyId::XinputPad, None, answer));
         }
         // Without a real HDR display there is nothing to click; the problem's text says what to
         // connect.
@@ -673,6 +732,8 @@ pub struct Facts {
     /// [`problems`] of the stream's warnings.
     pub problems: Vec<HostProblem>,
     pub hdr: HdrFacts,
+    /// The stream's Xbox controllers have the XInput pad of [`RemedyId::XinputPad`].
+    pub xinput_pad: bool,
 }
 
 /// `GET /stream/doctor`'s answer.
@@ -694,6 +755,7 @@ pub fn snapshot(facts: Facts, trials: &Trials) -> DoctorSnapshot {
         active_trials: if streaming {
             let mut active = trials.active(live, facts.live_keepawake_ms);
             active.extend(trials.active_hdr(&facts.hdr));
+            active.extend(trials.active_xinput_pad(facts.xinput_pad));
             active
         } else {
             Vec::new()
@@ -706,11 +768,12 @@ pub fn snapshot(facts: Facts, trials: &Trials) -> DoctorSnapshot {
                 facts.ceiling_kbps,
                 facts.live_keepawake_ms,
             );
-            remedies.extend(trials.eligible_hdr(
+            remedies.extend(trials.eligible_beside(
                 may_change,
                 facts.owner,
                 &facts.problems,
                 &facts.hdr,
+                facts.xinput_pad,
             ));
             remedies
         } else {

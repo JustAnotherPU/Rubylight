@@ -182,6 +182,8 @@ impl Gamepads {
         let profile = self.profiles.remove(&id);
         self.log_and_reset_slot_feedback(id, global, profile);
         self.active.remove(&id);
+        #[cfg(windows)]
+        self.sight.gone(id, &self.warnings);
         self.ps_reports.remove(&id);
         self.stick_touch.remove(&id);
         self.last_submitted_state.remove(&id);
@@ -198,6 +200,8 @@ impl Gamepads {
         let profile = self.profiles.remove(&id);
         self.log_and_reset_slot_feedback(id, global, profile);
         self.active.remove(&id);
+        #[cfg(windows)]
+        self.sight.gone(id, &self.warnings);
         self.ps_reports.remove(&id);
         self.xinput_players.remove(&id);
         if self.past_xinput.remove(&id) {
@@ -265,6 +269,8 @@ impl Gamepads {
             self.send_steam_attributes(id);
         }
         self.restore_battery(id);
+        #[cfg(windows)]
+        self.sight.replugged(id, (global, profile), &self.warnings);
         let started = self.backend.started(u32::from(global));
         tracing::info!(
             controller = id,
@@ -361,6 +367,8 @@ impl Gamepads {
         let attached = self.finish_attaches();
         let attached = attached.and(self.replace_unlinked_usb_pads(Instant::now()));
         let mut keepalive = self.backend.refresh();
+        #[cfg(windows)]
+        self.sight.poll(Instant::now(), &self.warnings);
         if !self.ps_reports.is_empty() {
             keepalive = keepalive.and(self.refresh_ps(Instant::now()));
         }

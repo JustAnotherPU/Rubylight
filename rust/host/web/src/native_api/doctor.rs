@@ -217,10 +217,38 @@ fn run(
                 if undo { "undone" } else { "saved" }
             );
         }
+        RemedyId::XinputPad => {
+            if undo {
+                trials.undo_xinput_pad(owner, request.trial_id.as_deref())
+            } else {
+                trials
+                    .check_apply_xinput_pad(owner, h.controller_sessions.xinput_instead(&s.launch))
+                    .and_then(|()| has_xinput_pad().then_some(()).ok_or(Refusal::NoSuchPad))
+            }
+            .map_err(refused)?;
+            h.controller_sessions.set_xinput_instead(&s.launch, !undo);
+            if !undo {
+                trials.applied_xinput_pad();
+            }
+            tracing::info!(
+                client = %client.name,
+                undo,
+                "stream doctor: the controller type games see on this Windows {}",
+                if undo { "undone" } else { "applied" }
+            );
+        }
         RemedyId::Unknown => return Err(refused(Refusal::UnknownRemedy)),
     }
     drop(trials);
     Ok(snapshot(h, client, true, Some(&s)))
+}
+
+/// Whether the installed gamepad driver has the pad that works without focus.
+fn has_xinput_pad() -> bool {
+    #[cfg(windows)]
+    return butterpollo_win_io::input::PrivatePads::lately();
+    #[cfg(not(windows))]
+    false
 }
 
 /// The most a client may set on `s` now: `max_bitrate` and its codec's
@@ -273,6 +301,7 @@ fn snapshot(h: &Shared, client: &Client, may_change: bool, s: Option<&Session>) 
             stages: None,
             problems: Vec::new(),
             hdr: HdrFacts::default(),
+            xinput_pad: false,
         };
         return doctor::snapshot(idle, &Default::default());
     };
@@ -309,6 +338,7 @@ fn snapshot(h: &Shared, client: &Client, may_change: bool, s: Option<&Session>) 
         stages: recent_stages(&report, rates.as_ref()),
         problems,
         hdr: hdr_facts(h, client, s, &trials, asked),
+        xinput_pad: h.controller_sessions.xinput_instead(&s.launch),
     };
     doctor::snapshot(facts, &trials)
 }

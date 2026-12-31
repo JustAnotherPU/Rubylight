@@ -355,6 +355,7 @@ pub fn problem(directory: &Path, warnings: &Warnings) -> Option<Problem> {
         crate::gamepad_driver::BROKEN | crate::gamepad_driver::WAITS => {
             "the virtual gamepad driver doesn't work"
         }
+        crate::gamepad_driver::XBOX_UNSEEN => "games can't see the controller type",
         "video_encoder" => "the video encoder can't start",
         "webrtc_server" => "browser streaming can't start",
         GUEST_PORT => "guest links don't work",

@@ -36,6 +36,7 @@ fn facts(owner: bool, live: u32) -> Facts {
         stages: None,
         problems: Vec::new(),
         hdr: HdrFacts::default(),
+        xinput_pad: false,
     }
 }
 
@@ -189,6 +190,7 @@ fn without_a_stream_nothing_is_offered() {
             stages: None,
             problems: Vec::new(),
             hdr: HdrFacts::default(),
+            xinput_pad: false,
         },
         &trials,
     );
@@ -500,4 +502,58 @@ fn the_display_trial_puts_back_only_what_still_stands() {
         trials.check_undo_display(true, None, &hdr),
         Err(Refusal::NoTrial)
     );
+}
+
+#[test]
+fn a_controller_games_cannot_see_gets_another_type_for_this_stream_only() {
+    let unseen = |owner, trials: &Trials| {
+        let facts = Facts {
+            problems: problems(&[Warning {
+                code: "input_xbox_unseen".into(),
+                message: String::new(),
+            }]),
+            ..facts(owner, 20_000)
+        };
+        assert_eq!(facts.problems, [HostProblem::XboxControllerUnseen]);
+        snapshot(facts, trials)
+    };
+    let id = RemedyId::XinputPad;
+    let mut trials = Trials::default();
+    assert_eq!(offer(&snapshot(facts(true, 20_000), &trials), id), None);
+    assert_eq!(offer(&unseen(true, &trials), id), Some(Ok(None)));
+    assert_eq!(
+        offer(&unseen(false, &trials), id),
+        Some(Err("not_owner".into()))
+    );
+    assert_eq!(trials.undo_xinput_pad(true, None), Err(Refusal::NoTrial));
+    let trial = trials.applied_xinput_pad();
+    assert_eq!(
+        trials.check_apply_xinput_pad(true, true),
+        Err(Refusal::AlreadyActive)
+    );
+    // The problem is gone with it, and its Undo stays.
+    let answer = |xinput_pad| {
+        let facts = Facts {
+            xinput_pad,
+            ..facts(true, 20_000)
+        };
+        snapshot(facts, &trials)
+    };
+    assert!(
+        answer(false).active_trials.is_empty(),
+        "the controllers started again with the stream's settings"
+    );
+    let answer = answer(true);
+    assert_eq!(answer.active_trials.len(), 1);
+    assert!(answer.active_trials[0].remedy == id && answer.active_trials[0].can_undo);
+    assert_eq!(
+        trials.undo_xinput_pad(false, Some(&trial)),
+        Err(Refusal::NotOwner)
+    );
+    assert_eq!(
+        trials.undo_xinput_pad(true, Some("t-99")),
+        Err(Refusal::NoTrial)
+    );
+    assert_eq!(trials.undo_xinput_pad(true, Some(&trial)), Ok(()));
+    trials.check_apply_xinput_pad(true, false).unwrap();
 }

@@ -179,6 +179,8 @@ impl Gamepads {
         let profile = self.profiles.remove(&id);
         self.log_and_reset_slot_feedback(id, global, profile);
         self.active.remove(&id);
+        #[cfg(windows)]
+        self.sight.gone(id, &self.warnings);
         self.ps_reports.remove(&id);
         self.xinput_players.remove(&id);
         self.last_submitted_state.remove(&id);
@@ -925,7 +927,17 @@ impl Gamepads {
             )
             .ok_or_else(|| anyhow::anyhow!("gamepad driver has no supported controller profile"))?;
         #[cfg(windows)]
-        let profile = self.within_xinput(id, profile)?;
+        let wanted = self.within_xinput(id, profile)?;
+        // Counted as the Xbox pad it stands for, so a fifth is a DualShock 4 here too.
+        #[cfg(windows)]
+        let profile = butterpollo_input_policy::unseen_pads::seen_instead(
+            wanted,
+            self.available,
+            self.sight.no_xbox_driver,
+            self.profile != 0,
+            self.policy.xinput_instead,
+        )
+        .unwrap_or(wanted);
         let mut replaced = false;
         if let Some(global) = self.active.get(&id).copied() {
             if self.profiles.get(&id) == Some(&profile) {
@@ -956,6 +968,14 @@ impl Gamepads {
         };
         self.active.insert(id, global);
         self.profiles.insert(id, profile);
+        #[cfg(windows)]
+        self.sight.plugged(
+            id,
+            (global, profile),
+            profile != wanted && !self.policy.xinput_instead,
+            Instant::now(),
+            &self.warnings,
+        );
         if let Some(warning) = switch_fallback(self.profile, kind, capabilities, profile) {
             self.warnings.set("input_switch", warning);
         }
