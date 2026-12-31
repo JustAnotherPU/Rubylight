@@ -77,6 +77,25 @@ async fn the_console_lists_forwarded_usb_devices_and_detaches_them() {
 }
 
 #[tokio::test]
+async fn the_console_names_the_restart_only_while_the_pc_is_ready() {
+    use butterpollo_stream::usb_forward::test_support::FakeVhci;
+    use std::sync::atomic::Ordering;
+    let f = Fixture::new();
+    let (pc, _) = FakeVhci::new(true);
+    pc.restart_may_help.store(true, Ordering::Relaxed);
+    f.host.usb.set_vhci(pc);
+    let list = async || {
+        let listed = request(&f, "GET", "/api/usb", Value::Null).await;
+        let listed = value(listed, StatusCode::OK).await;
+        (listed["state"].clone(), listed["restart_may_help"].clone())
+    };
+    assert_eq!(list().await, (json!("needs_setup"), json!(false)));
+    let started = request(&f, "POST", "/api/usb/setup", Value::Null).await;
+    value(started, StatusCode::OK).await;
+    assert_eq!(list().await, (json!("ready"), json!(true)));
+}
+
+#[tokio::test]
 async fn restart_and_quit_wait_for_the_usb_driver() {
     use butterpollo_stream::usb_forward::test_support::{FakeVhci, working_driver};
     use std::sync::atomic::Ordering;

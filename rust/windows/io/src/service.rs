@@ -86,16 +86,27 @@ pub fn restart_pending() -> Option<String> {
 }
 /// Whether the USB driver is among them.
 pub(crate) fn usb_restart_pending() -> bool {
-    use butterpollo_session::host_service;
+    noted(butterpollo_session::host_service::RESTART_USB)
+}
+/// Beside [`RESTART_KEY`](butterpollo_session::host_service::RESTART_KEY)'s other values after a first
+/// installation of the USB driver that works without the restart its installer asks for: until Windows
+/// restarted, that is still the first thing to try when a USB device does not appear.
+pub(crate) const RESTART_USB_MAY_HELP: &str = "UsbMayHelp";
+/// Whether the USB driver works, but a restart is the first thing to try if a device does not appear.
+pub(crate) fn usb_restart_may_help() -> bool {
+    noted(RESTART_USB_MAY_HELP)
+}
+fn noted(value: &str) -> bool {
     crate::steam::registry_string(
         windows::Win32::System::Registry::HKEY_LOCAL_MACHINE,
-        host_service::RESTART_KEY,
-        host_service::RESTART_USB,
+        butterpollo_session::host_service::RESTART_KEY,
+        value,
     )
     .is_some()
 }
-/// Notes that Windows has to restart for the USB driver, until it has: the host may restart before.
-pub(crate) fn note_usb_restart() -> anyhow::Result<()> {
+/// Notes until Windows restarted, as the host may restart before, that it has to for the USB driver
+/// (`RESTART_USB`) or that this may help ([`RESTART_USB_MAY_HELP`]).
+pub(crate) fn note_usb_restart(what: &str) -> anyhow::Result<()> {
     use butterpollo_session::host_service;
     use windows::{
         Win32::System::Registry::{
@@ -108,11 +119,7 @@ pub(crate) fn note_usb_restart() -> anyhow::Result<()> {
     // Rubylight's own key first: Windows takes no lasting record under one that goes.
     for (path, kept, value) in [
         (host_service::KEY, REG_OPTION_NON_VOLATILE, None),
-        (
-            host_service::RESTART_KEY,
-            REG_OPTION_VOLATILE,
-            Some(host_service::RESTART_USB),
-        ),
+        (host_service::RESTART_KEY, REG_OPTION_VOLATILE, Some(what)),
     ] {
         let path = wide(path);
         let mut key = HKEY::default();

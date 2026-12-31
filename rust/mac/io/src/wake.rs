@@ -147,6 +147,25 @@ pub fn slept_ms() -> Result<u64> {
 }
 /// Seconds since the last keyboard or mouse input, a stream's included.
 pub fn idle_seconds() -> Result<u32> {
+    Ok(since_last_input()?.as_secs() as u32)
+}
+/// Whether somebody holds a mouse button at the Mac, or used its mouse or keyboard in the last
+/// few seconds. A stream's own input is not theirs, but a button it holds counts as well.
+pub(crate) fn person_at_the_mac() -> bool {
+    use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGMouseButton};
+    let held = [
+        CGMouseButton::Left,
+        CGMouseButton::Right,
+        CGMouseButton::Center,
+    ]
+    .iter()
+    .any(|&button| CGEventSource::button_state(CGEventSourceStateID::CombinedSessionState, button));
+    let last_input = since_last_input()
+        .ok()
+        .and_then(|ago| std::time::Instant::now().checked_sub(ago));
+    butterpollo_input_policy::local_use::recent(last_input) || held
+}
+fn since_last_input() -> Result<Duration> {
     use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
     /// `kCGAnyInputEventType`, which the bindings leave out.
     const ANY_INPUT: CGEventType = CGEventType(u32::MAX);
@@ -158,7 +177,7 @@ pub fn idle_seconds() -> Result<u32> {
         seconds.is_finite() && seconds >= 0.0,
         "macOS did not say when the Mac was last used"
     );
-    Ok(seconds.min(604_800.0) as u32)
+    Ok(Duration::from_secs_f64(seconds.min(604_800.0)))
 }
 pub const IDLE_FAILED: u32 = 0x8000_0000;
 pub const IDLE_READ: u32 = 0x4000_0000;

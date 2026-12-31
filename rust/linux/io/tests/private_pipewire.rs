@@ -229,23 +229,27 @@ fn threads() -> impl Iterator<Item = (i32, String)> {
 /// The game's level on each side, in dB below full scale.
 const PLAYED: [f64; 2] = [6., 12.];
 
-/// Ten seconds of a stereo game: 440 Hz on the left, 550 Hz on the right.
+/// A stereo game that plays for as long as all clients together may listen to it, 16 seconds,
+/// and a while longer: 440 Hz on the left, 550 Hz on the right.
 fn stereo_game() -> Vec<u8> {
-    wave([(440., PLAYED[0]), (550., PLAYED[1])].map(|(hz, below)| {
-        // The level is an RMS, and a sine's peak is 3 dB above it.
-        (hz, 10f64.powf(-below / 20.) * std::f64::consts::SQRT_2)
-    }))
+    wave(
+        60,
+        [(440., PLAYED[0]), (550., PLAYED[1])].map(|(hz, below)| {
+            // The level is an RMS, and a sine's peak is 3 dB above it.
+            (hz, 10f64.powf(-below / 20.) * std::f64::consts::SQRT_2)
+        }),
+    )
 }
 
 /// Ten seconds of the same tone in all eight channels of a game.
 fn loud_surround_game() -> Vec<u8> {
-    wave([(LOUD_HZ, 0.9); 8])
+    wave(10, [(LOUD_HZ, 0.9); 8])
 }
 const LOUD_HZ: f64 = 110.;
 
-/// Ten seconds as a WAV file, with a sine of this frequency and peak in each channel.
-fn wave<const CHANNELS: usize>(sines: [(f64, f64); CHANNELS]) -> Vec<u8> {
-    let samples = (0..480_000).flat_map(|at| {
+/// So many seconds as a WAV file, with a sine of this frequency and peak in each channel.
+fn wave<const CHANNELS: usize>(seconds: u32, sines: [(f64, f64); CHANNELS]) -> Vec<u8> {
+    let samples = (0..seconds * 48_000).flat_map(|at| {
         sines.map(|(hz, peak)| {
             let phase = std::f64::consts::TAU * hz * f64::from(at) / 48_000.;
             (phase.sin() * peak * 32767.) as i16
@@ -305,11 +309,17 @@ fn hears_the_game(capture: &mut Loopback, channels: usize, name: &str) {
     let mut level = [f64::NEG_INFINITY; 2];
     let until = Instant::now() + Duration::from_secs(4);
     while Instant::now() < until {
-        // 200 ms at a time: the first ones may hold silence or the player's start.
+        // 200 ms at a time: the first ones may hold the player's start.
         let (mut packets, mut power) = (0, [0f64; 2]);
         while packets < 40 && Instant::now() < until {
             capture.wait(Duration::from_millis(50));
             while capture.read_into(240, &mut packet).unwrap() {
+                // On a busy machine the player comes too late for a cycle, and PipeWire fills it
+                // with silence. That says nothing about the level it plays at.
+                let silent = packet.chunks_exact(channels).filter(|f| f[..2] == [0.; 2]);
+                if silent.count() > 2 {
+                    continue;
+                }
                 for frame in packet.chunks_exact(channels) {
                     for (power, sample) in power.iter_mut().zip(frame) {
                         *power += f64::from(*sample).powi(2);
@@ -317,6 +327,9 @@ fn hears_the_game(capture: &mut Loopback, channels: usize, name: &str) {
                 }
                 packets += 1;
             }
+        }
+        if packets < 40 {
+            break;
         }
         level = power.map(|sum| 10. * (sum / f64::from(packets * 240)).log10());
         if level

@@ -186,6 +186,7 @@ impl Target for &mut Injector {
         forced: Option<MouseRoute>,
     ) -> (usize, Option<String>) {
         let sent = self.deliver(inputs, routes, forced);
+        butterpollo_input_policy::local_use::sent();
         let refused = (sent < inputs.len()).then(|| {
             format!(
                 "Windows input injection failed: {}",

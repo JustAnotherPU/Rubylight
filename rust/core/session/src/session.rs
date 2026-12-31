@@ -421,6 +421,9 @@ pub struct Session<P = (), A = ()> {
     /// The cursor a client that asked (0x5540) draws itself: noted by the video stream,
     /// which then leaves the pointer out, and sent by the control loop.
     pub client_cursor: butterpollo_input_policy::client_cursor::ClientCursor,
+    /// Whether the stream's first tap or mouse move found the PC's pointer on its display. Kept
+    /// here, as a connection that drops and comes back is the same stream.
+    pub first_pointer: std::sync::Mutex<butterpollo_input_policy::first_pointer::FirstPointer>,
     /// Frame Warp for a client that asked (0x5543): fed by the control thread's input,
     /// the video thread's captures and the packetizer's frame numbers, sent by the control
     /// loop.
@@ -604,6 +607,7 @@ impl<P, A> Session<P, A> {
             text_input: Default::default(),
             keyboard_layout: Default::default(),
             client_cursor: Default::default(),
+            first_pointer: Default::default(),
             frame_warp: FrameWarpState::new(picture, started),
             media_epoch: Default::default(),
             timing_record: Default::default(),

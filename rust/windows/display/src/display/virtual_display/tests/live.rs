@@ -158,7 +158,7 @@ fn native_virtual_display_recovery_restores_the_requested_mode_and_mode_list() -
                 .with_context(|| format!("settle 4K{}", rate / 1000))?;
             let supported = supported_modes(&display.name);
             anyhow::ensure!(supported.contains(&(3840, 2160, rate / 1000)));
-            anyhow::ensure!(supported.contains(&(1920, 1080, 60)));
+            anyhow::ensure!(supported.contains(&(1920, 1080, rate / 1000)));
             // The driver's EDID prefers 4K60; creation must set the
             // stream's rate rather than leave Windows' choice.
             let created = current_timing(&display.name)?;
@@ -171,7 +171,7 @@ fn native_virtual_display_recovery_restores_the_requested_mode_and_mode_list() -
                 &display.name,
                 2560,
                 1440,
-                butterpollo_media_policy::framegen::Rate(60_000),
+                butterpollo_media_policy::framegen::Rate(rate),
             )?;
             // A healthy heartbeat must allow a game's own mode change.
             display.last_feed = Instant::now() - Duration::from_secs(2);
@@ -208,7 +208,7 @@ fn native_virtual_display_recovery_restores_the_requested_mode_and_mode_list() -
                 "recovery restricted the mode list"
             );
             println!(
-                "recovered {} at 3840x2160@{} with {} modes after a 2560x1440@60 recall",
+                "recovered {} at 3840x2160@{} with {} modes after a 2560x1440 recall",
                 display.name,
                 rate / 1000,
                 recovered.len()

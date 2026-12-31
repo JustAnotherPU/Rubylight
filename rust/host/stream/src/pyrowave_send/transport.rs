@@ -181,10 +181,7 @@ pub(super) fn run(
         let line_rate = network_pacing::is_line_rate(
             batch_bps,
             route.bps,
-            network_pacing::route_is_wireless(
-                route.wireless,
-                current.client_wireless_sets_route_pacing(),
-            ),
+            pacing_config.paces_as_wireless(&current, route),
             pacing_config.manual_pacing_kbps,
         );
         let mut handed = std::mem::take(&mut frame.blocks).into_iter();
@@ -636,10 +633,7 @@ fn pace_with(
         pacing.manual_pacing_kbps,
         kbps,
         route.bps,
-        network_pacing::route_is_wireless(
-            route.wireless,
-            current.client_wireless_sets_route_pacing(),
-        ),
+        pacing.paces_as_wireless(current, route),
         needed,
         client,
         pacing.follow_client_link,
@@ -983,6 +977,45 @@ mod tests {
         session.configure_automatic_pacing(false);
         session.roamed("198.51.100.4".parse().unwrap(), Instant::now());
         assert_eq!(select(&session, wired, lan, auto).burst_bps, None);
+    }
+
+    /// Off in the console, whichever end is on Wi-Fi; the older `off` stays slower there.
+    #[test]
+    fn off_is_off_for_pyrowave_over_wifi_too() {
+        let fixture = Fixture::new();
+        let wired = Link {
+            bps: 1_000_000_000,
+            ..Default::default()
+        };
+        let wifi = Link {
+            wireless: true,
+            ..wired
+        };
+        let rate = |client_wireless, route, pacing: &str| {
+            let session = small_buffer_session(&fixture, client_wireless);
+            let config = Config::parse(&format!("packet_pacing = {pacing}")).unwrap();
+            let config = recovery::PacingConfig::from_config(&config, true);
+            // A device that has not measured its pace yet.
+            let client = ClientPath {
+                pace_bps: 0,
+                ..client_path(&session)
+            };
+            pace_with(
+                &session,
+                config,
+                30_000,
+                client,
+                1392,
+                route,
+                RouteScope::Lan,
+            )
+            .bps
+        };
+        let cable = rate(false, wired, "none");
+        for (client_wireless, route) in [(false, wifi), (true, wired), (true, wifi)] {
+            assert_eq!(rate(client_wireless, route, "none"), cable);
+            assert!(rate(client_wireless, route, "off") < cable / 2);
+        }
     }
 
     #[test]

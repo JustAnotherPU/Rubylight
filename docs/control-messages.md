@@ -281,16 +281,16 @@ The client sends one every second while `0x5539` is offered, from its first vide
 
 ### 0x553A USB forwarding
 
-Every message starts with an 8-byte header: `0 version u8` (2; 1 from peers before 8.4), `1 kind u8`, `2 reserved u16`, `4 request_id u32`. The client picks a non-zero `request_id`, unique per attachment in the stream, and every later message about that device carries it.
+Every message starts with an 8-byte header: `0 version u8` (2; 1 from peers before 8.3.2), `1 kind u8`, `2 reserved u16`, `4 request_id u32`. The client picks a non-zero `request_id`, unique per attachment in the stream, and every later message about that device carries it.
 
 | Kind | Direction | Body after the header | Size |
 | --- | --- | --- | --- |
 | 0 ATTACH_REQUEST | client to host | `8 vid u16`, `10 pid u16`, `12 class u8` (bDeviceClass, or the first interface's class when that is 0), `13 speed u8` (USB/IP: 1 low, 2 full, 3 high, 4 wireless, 5 super, 6 super+), `14 busid_len u8` (1-31), `15 name_len u8` (0-64), then the USB/IP busid in ASCII and the name in UTF-8 | 16 + busid + name |
 | 1 TUNNEL_READY | host to client | `8 token [u8; 16]`: open the [USB tunnel](native-api.md#usb-forwarding) within 30 s | 24 |
 | 2 DETACH | both | none. From the client: the user detached or unplugged the device. From the host: it detached the device (console, limit, end of session), so the client stops exporting it. | 8 |
-| 3 STATUS | host to client | `8 state u8` (0 attached, 1 detached, 2 refused, 3 failed, 4 waiting), `9 reason u8` (0 none, 1 permission, 2 disabled, 3 limit, 4 driver, 5 tunnel timeout, 6 device error, 7 session end, 8 locked, 9 network adapter, 10 too many tries), `10 reserved u16` | 12 |
+| 3 STATUS | host to client | `8 state u8` (0 attached, 1 detached, 2 refused, 3 failed, 4 waiting), `9 reason u8` (0 none, 1 permission, 2 disabled, 3 limit, 4 driver, 5 tunnel timeout, 6 device error, 7 session end, 8 locked, 9 network adapter, 10 too many tries, 11 driver failed before the restart its installation asked for), `10 reserved u16` | 12 |
 
-**Waiting** (version 2): the PC is locked and holds the request; it answers TUNNEL_READY or refuses it once somebody signed in. The client keeps the request open and shows it, and DETACH takes it back. Meanwhile the client uses the device for the stream again, because it may be what signs in, and opens it anew on TUNNEL_READY, within the token's 30 s. A version 1 client gets neither the state nor the reasons 8 to 10: its request is refused at once instead, without a reason.
+**Waiting** (version 2): the PC is locked and holds the request; it answers TUNNEL_READY or refuses it once somebody signed in. The client keeps the request open and shows it, and DETACH takes it back. Meanwhile the client uses the device for the stream again, because it may be what signs in, and opens it anew on TUNNEL_READY, within the token's 30 s. A version 1 client gets neither the state nor the reasons 8 to 10: its request is refused at once instead, without a reason. Reason 11 reaches it as 4.
 
 Every attachment ends with the session or the connection.
 

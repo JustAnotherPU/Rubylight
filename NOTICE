@@ -1284,8 +1284,7 @@ LD_PRELOAD restoration (client/protocol/desktop/packaging/linux/flatpak/, includ
 probe-gamescope-wsi.c, and client/protocol/desktop/src/startup.rs), Steam Performance
 Overlay (MangoApp) VRR advisory
 detection (client/protocol/desktop-media/src/stream/steamos_vrr/overlay_warning.rs), and the
-opt-in BenQ GR10 dock HDMI VRR recovery state machine
-(client/protocol/desktop-media/src/stream/steamos_vrr/gr10_recovery.rs).
+opt-in BenQ GR10 dock HDMI VRR recovery state machine (removed from Nightjar on 2026-12-31).
 Nightjar's SteamOS Decky Loader companion plugin (client/decky/) uses Punktfunk
 (https://git.unom.io/unom/punktfunk, clients/decky, Copyright (c) 2026 unom - Enrico Bühler,
 MIT OR Apache-2.0) as an architectural reference for Decky v1 packaging and Quick Access Panel

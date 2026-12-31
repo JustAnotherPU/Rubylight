@@ -626,10 +626,7 @@ impl Transport<'_> {
             network_pacing::is_line_rate(
                 bps,
                 route.bps,
-                network_pacing::route_is_wireless(
-                    route.wireless,
-                    s.client_wireless_sets_route_pacing(),
-                ),
+                self.pacing_config.paces_as_wireless(&s, route),
                 self.pacing_config.manual_pacing_kbps,
             )
         });

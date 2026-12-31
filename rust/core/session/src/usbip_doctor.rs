@@ -68,6 +68,57 @@ pub struct UsbipProbe {
     pub active_usb_attachments: usize,
 }
 
+/// One of the driver's devices as Windows reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceNow {
+    pub started: bool,
+    /// Device Manager's problem code; 0 for none.
+    pub problem_code: u32,
+    /// Windows says that this device needs a restart.
+    pub needs_restart: bool,
+}
+
+/// What of the driver runs right after an installation.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DriverNow {
+    /// The virtual controllers.
+    pub controllers: Vec<DeviceNow>,
+    /// The USB hubs of these controllers, where devices appear.
+    pub own_hubs: Vec<DeviceNow>,
+    /// The PC's other USB hubs, which the driver's filter sits on too.
+    pub other_hubs: Vec<DeviceNow>,
+    pub filter_running: bool,
+}
+
+impl DriverNow {
+    /// Whether a first installation works without a restart of Windows. The driver's installer asks
+    /// for one every time (`AlwaysRestart=yes`), so its answer says nothing; Windows' own does.
+    pub fn works(&self) -> bool {
+        let devices = [&self.controllers, &self.own_hubs, &self.other_hubs];
+        self.filter_running
+            && !self.controllers.is_empty()
+            && !self.own_hubs.is_empty()
+            && devices
+                .into_iter()
+                .flatten()
+                .all(|device| device.started && device.problem_code == 0 && !device.needs_restart)
+    }
+}
+
+impl UsbipProbe {
+    /// Whether nothing of any version of the driver was there: only then is an installation a
+    /// first one. A copy that waits for a restart to be removed leaves its services behind.
+    pub fn never_installed(&self) -> bool {
+        !self.client_exe_present
+            && self.installed_version.is_none()
+            && !self.ude_service.present
+            && !self.filter_service.present
+            && self.vhci_devnodes.is_empty()
+            && self.legacy_vhci_leftovers.is_empty()
+            && !self.restart_pending
+    }
+}
+
 impl Default for UsbipProbe {
     fn default() -> Self {
         Self {
@@ -666,5 +717,88 @@ mod tests {
         assert!(version_older_than("v0.9.8", "0.9.8.1"));
         assert!(!version_older_than("0.9.8.1", "0.9.8.1"));
         assert!(!version_older_than("0.9.9.0", "0.9.8.1"));
+    }
+
+    #[test]
+    fn only_a_pc_without_any_trace_of_the_driver_has_a_first_installation() {
+        let nothing = UsbipProbe {
+            installer_bundle_present: true,
+            ..Default::default()
+        };
+        assert!(nothing.never_installed());
+        let there = ServiceProbe {
+            present: true,
+            ..Default::default()
+        };
+        let traces: [fn(&mut UsbipProbe, ServiceProbe); 7] = [
+            |p, _| p.client_exe_present = true,
+            |p, _| p.installed_version = Some("0.9.7.7".into()),
+            // Removed, and Windows has not restarted since.
+            |p, there| p.ude_service = there,
+            |p, there| p.filter_service = there,
+            |p, _| p.vhci_devnodes = healthy_probe().vhci_devnodes,
+            |p, _| p.legacy_vhci_leftovers = vec!["usbip_vhci (service)".into()],
+            |p, _| p.restart_pending = true,
+        ];
+        for (n, trace) in traces.into_iter().enumerate() {
+            let mut probe = nothing.clone();
+            trace(&mut probe, there.clone());
+            assert!(!probe.never_installed(), "trace {n}");
+        }
+    }
+
+    #[test]
+    fn a_first_installation_needs_no_restart_only_while_everything_of_it_runs() {
+        let fine = DeviceNow {
+            started: true,
+            problem_code: 0,
+            needs_restart: false,
+        };
+        let all = DriverNow {
+            controllers: vec![fine],
+            own_hubs: vec![fine],
+            other_hubs: vec![fine, fine],
+            filter_running: true,
+        };
+        assert!(all.works());
+        // A virtual PC may have no USB hub of its own.
+        let no_other = DriverNow {
+            other_hubs: vec![],
+            ..all.clone()
+        };
+        assert!(no_other.works());
+
+        let troubled = [
+            DeviceNow {
+                started: false,
+                ..fine
+            },
+            DeviceNow {
+                problem_code: 14,
+                ..fine
+            },
+            DeviceNow {
+                needs_restart: true,
+                ..fine
+            },
+        ];
+        for device in troubled {
+            for place in 0..3 {
+                let mut now = all.clone();
+                [&mut now.controllers, &mut now.own_hubs, &mut now.other_hubs][place][0] = device;
+                assert!(!now.works(), "{device:?} in place {place}");
+            }
+        }
+        let missing: [fn(&mut DriverNow); 3] = [
+            |now| now.filter_running = false,
+            |now| now.controllers.clear(),
+            |now| now.own_hubs.clear(),
+        ];
+        for (n, missing) in missing.into_iter().enumerate() {
+            let mut now = all.clone();
+            missing(&mut now);
+            assert!(!now.works(), "missing {n}");
+        }
+        assert!(!DriverNow::default().works(), "nothing known");
     }
 }
