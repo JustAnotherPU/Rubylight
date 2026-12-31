@@ -40,7 +40,7 @@ BUILT = {'checks', 'windows', 'installed', 'linux-package'}
 BETA, BETA_BUILT = 'beta.yml', {f'build / {job}' for job in BUILT - {'checks'}}
 RED = {'failure', 'timed_out', 'startup_failure', 'action_required'}
 # Nightjar's release run signs with the same account. The other two lead to one.
-LOGINS = (('RamazanKara/nightjar', 'release.yml'), ('RamazanKara/nightjar', 'rc.yml'), (None, 'nightjar-mirror.yml'))
+LOGINS = (('RamazanKara/nightjar', 'release.yml'), ('RamazanKara/nightjar', 'release-build.yml'), (None, 'nightjar-mirror.yml'))
 
 
 class Refused(Exception):

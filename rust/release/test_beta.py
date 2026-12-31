@@ -29,7 +29,7 @@ class Repository(unittest.TestCase):
         work = base / 'work'
         members = tomllib.loads((ROOT / 'Cargo.toml').read_text(encoding='utf-8'))['workspace']['members']
         for name in (*beta.VERSIONED, *(f'{member}/Cargo.toml' for member in members), 'README.md', 'docs/README.md', 'docs/getting-started.md', 'rust/README.md', 'rust/RELEASE_NOTES.md',
-                     'rust/release/beta.py', 'rust/release/bump.py', 'rust/release/fragments.py', 'rust/release/notes.d/README.md',
+                     'rust/release/beta.py', 'rust/release/next-version', 'rust/release/bump.py', 'rust/release/fragments.py', 'rust/release/notes.d/README.md',
                      '.github/workflows/beta.yml', '.github/workflows/nightjar-mirror.yml'):
             (work / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, work / name)
@@ -51,6 +51,12 @@ class Repository(unittest.TestCase):
         patcher = patch.object(beta, 'ROOT', self.work)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Nightjar's releases and tags.
+        self.app, self.app_tags = [], []
+        self.name_next('0.0.0')
+
+    def name_next(self, version):
+        (self.work / 'rust/release/next-version').write_text(f'{version}\n', encoding='utf-8')
 
     def git(self, *arguments, **options):
         return subprocess.run(['git', *arguments], cwd=self.work, check=True, capture_output=True, text=True, encoding='utf-8', **options).stdout.strip()
@@ -72,7 +78,9 @@ class Repository(unittest.TestCase):
         out = self.work.parent / 'output'
         out.write_text('', encoding='utf-8')
         notes = self.work.parent / 'body.md'
-        with (patch.object(beta, 'releases', lambda: every), patch.object(beta, 'green', lambda full: green),
+        with (patch.object(beta, 'releases', lambda repository=None: self.app if repository == beta.NIGHTJAR else every),
+              patch.object(beta, 'app_tags', lambda start: [tag for tag in self.app_tags if tag.startswith(start)]),
+              patch.object(beta, 'green', lambda full: green),
               patch.object(beta, 'under_way', lambda full: under_way),
               patch.object(beta.signing_logins, 'refusal', lambda: refusal), patch.dict(os.environ, GITHUB_OUTPUT=str(out)),
               contextlib.redirect_stdout(io.StringIO()) as said):
@@ -100,7 +108,7 @@ class Plan(Repository):
         self.assertEqual(self.git('ls-remote', 'origin', 'refs/tags/v9.8.1-beta.1').split()[0], made)
         # On no branch, and nothing left in the checkout.
         self.assertEqual(self.git('ls-remote', '--heads', 'origin').split(), [main, 'refs/heads/main'])
-        self.assertEqual((self.git('status', '--porcelain'), len(self.git('worktree', 'list').splitlines())), ('', 1))
+        self.assertEqual((self.git('status', '--porcelain', '--', ':!rust/release/next-version'), len(self.git('worktree', 'list').splitlines())), ('', 1))
 
     def test_the_tag_has_the_workflows_of_mains_head(self):
         # GitHub refuses a workflow's token any other tag.
@@ -125,6 +133,36 @@ class Plan(Repository):
         self.assertEqual(values['tag'], 'v9.8.1-beta.12')
         self.assertIn('### New since 9.8.1-beta.10\n\n- Second change\n', notes)
         self.assertNotIn('First change', notes)
+
+    def test_the_next_version_is_the_named_one_until_it_is_out(self):
+        main = self.commit('A change')
+        self.name_next('9.8.2')
+
+        def tag(*host, app=()):
+            self.app = [release(name) for name in app]
+            for name in host:
+                if name != f'v{FULL}':
+                    self.git('tag', '-f', name, 'HEAD^')
+            tag = self.plan([release(name) for name in host], main)[0]['tag']
+            self.git('push', '-q', 'origin', f':refs/tags/{tag}')
+            return tag
+        self.assertEqual(tag('v9.8.0'), 'v9.8.2-beta.1')
+        # What a release candidate of an earlier version left changes nothing.
+        self.assertEqual(tag('v9.8.0', 'v9.8.1-rc.70'), 'v9.8.2-beta.1')
+        self.assertEqual(tag('v9.8.0', 'v9.8.2-beta.1'), 'v9.8.2-beta.2')
+        # A quick 9.8.1 between two betas.
+        self.assertEqual(tag('v9.8.1', 'v9.8.0', 'v9.8.2-beta.2'), 'v9.8.2-beta.3')
+        # Once it is out, also if only Nightjar's is, the patch after it.
+        self.assertEqual(tag('v9.8.2', 'v9.8.2-beta.2'), 'v9.8.3-beta.1')
+        self.assertEqual(tag('v9.8.1', app=['v9.8.2']), 'v9.8.3-beta.1')
+        self.assertEqual(tag('v9.9.0'), 'v9.9.1-beta.1')
+
+    def test_both_apps_share_the_number(self):
+        main = self.commit('A change')
+        # Nightjar had a beta on a day without a change to the host, and one that was never published.
+        self.app, self.app_tags = [release('v9.8.0'), release('v9.8.1-beta.2')], ['v9.8.0', 'v9.8.1-beta.2', 'v9.8.1-beta.3']
+        self.git('tag', 'v9.8.1-beta.1', 'HEAD^')
+        self.assertEqual(self.plan([release(f'v{FULL}'), release('v9.8.1-beta.1')], main)[0]['tag'], 'v9.8.1-beta.4')
 
     def test_the_text_is_what_the_fragments_say_to_players(self):
         folder = 'rust/release/notes.d'
@@ -160,7 +198,8 @@ class Plan(Repository):
         self.commit('Notes for the next one', 'rust/notes.md')
         for green in (same, self.commit('A desktop page', 'client/protocol/desktop-ui/src/lib.rs')):
             values, said, _ = self.plan([release(f'v{FULL}')], green)
-            self.assertEqual(values, {'go': 'false'})
+            # Nightjar's may still come, with the same number.
+            self.assertEqual(values, {'tag': 'v9.8.1-beta.1', 'main': green, 'go': 'false'})
             self.assertIn(f"no beta today: the host didn't change since v{FULL}", said)
         values, _, _ = self.plan([release(f'v{FULL}')], green, '--rehearse')
         self.assertEqual(values['go'], 'true')
@@ -178,8 +217,8 @@ class Plan(Repository):
         main = self.commit('A change')
         self.assertEqual(self.plan([release(f'v{FULL}')], main, refusal='a login failed', code=1)[0], {})
         self.assertEqual(self.tags(), {f'v{FULL}'})
-        # A day without a change stays green.
-        self.assertEqual(self.plan([release(f'v{FULL}')], self.git('rev-parse', f'v{FULL}'), refusal='a login failed')[0], {'go': 'false'})
+        # On a day without a change to the host, Nightjar's would log in.
+        self.assertEqual(self.plan([release(f'v{FULL}')], self.git('rev-parse', f'v{FULL}'), refusal='a login failed', code=1)[0], {})
 
     def test_what_a_stopped_beta_left_goes_but_only_our_own(self):
         main = self.commit('A change')
@@ -207,7 +246,7 @@ class Plan(Repository):
 
     def test_a_commit_older_than_the_daily_beta_is_not_taken(self):
         # The jobs after the login run that commit's scripts.
-        self.git('rm', '-q', 'rust/release/beta.py')
+        self.git('rm', '-qf', 'rust/release/next-version')
         values, said, _ = self.plan([release(f'v{FULL}')], self.commit('A change'), '--rehearse')
         self.assertEqual(values, {'go': 'false'})
         self.assertIn('older than the daily beta itself', said)
@@ -221,29 +260,40 @@ class Plan(Repository):
 
     def test_green_takes_the_newest_commit_with_everything_passed(self):
         old, new = self.commit('Old'), self.commit('New')
-        self.git('checkout', '-q', '--detach', new)
-        tools = {}
+        # Only Nightjar's files: GitHub starts no Windows run for such a push.
+        app = self.commit('App', 'client/app/src/App.java')
+        self.commit('Only pushed')
+        ran, red = {}, set()
+
+        def runs(workflow, *events, green):
+            self.assertEqual((events, green), (('push',), False))
+            return iter([{'id': 1, 'sha': sha, 'conclusion': ended} for sha, ended in ran[workflow].items()])
 
         def built(sha, ended):
             self.assertTrue(ended)
             if sha in red:
                 raise beta.Refused('ended with failure')
-        with (patch.object(signed_files, 'builds', lambda: iter([{'sha': 'f' * 40}, {'sha': new}, {'sha': old}])),
-              patch.object(signed_files, 'built', built), contextlib.redirect_stdout(io.StringIO()),
-              patch.object(signed_files, 'runs', lambda *_, commit, green: iter(tools.get(commit, [])))):
-            red = ()
-            self.assertEqual(beta.green(f'v{FULL}'), new)
-            # Cancelled or still going proves nothing either.
-            for ended in ('failure', 'cancelled', 'skipped', None):
-                tools[new] = [{'id': 1, 'conclusion': ended}]
-                self.assertEqual(beta.green(f'v{FULL}'), old, ended)
-            tools[new] = [{'id': 1, 'conclusion': 'success'}]
-            self.assertEqual(beta.green(f'v{FULL}'), new)
-            tools.clear()
-            red = (new,)
-            self.assertEqual(beta.green(f'v{FULL}'), old)
-            red = (new, old)
-            self.assertIsNone(beta.green(f'v{FULL}'))
+
+        def green(windows, tools):
+            ran.update({'rust-windows.yml': windows, 'developer-tools.yml': tools})
+            with (patch.object(signed_files, 'built', built), patch.object(signed_files, 'runs', runs),
+                  contextlib.redirect_stdout(io.StringIO())):
+                return beta.green(f'v{FULL}')
+        passed = 'success'
+        self.assertEqual(green({new: passed, old: passed}, {app: passed, new: passed, old: passed}), app)
+        self.assertEqual(green({new: passed}, {new: passed}), new)
+        # Nothing of the tools' changed: they have no run at all.
+        self.assertEqual(green({new: passed}, {}), new)
+        # Cancelled or still going proves nothing.
+        for ended in ('failure', 'cancelled', 'skipped', None):
+            self.assertEqual(green({new: passed, old: passed}, {app: ended, new: passed, old: passed}), new, ended)
+            self.assertEqual(green({new: passed, old: passed}, {new: ended, old: passed}), old, ended)
+        # A red host stays red below a green change to the app.
+        red.add(new)
+        self.assertEqual(green({new: 'failure', old: passed}, {app: passed, new: passed, old: passed}), old)
+        red.add(old)
+        self.assertIsNone(green({new: 'failure', old: 'failure'}, {app: passed, new: passed, old: passed}))
+        self.assertIsNone(green({}, {}))
 
 
 class Verify(Repository):
@@ -257,6 +307,10 @@ class Verify(Repository):
         good = beta.version_commit(main, '9.8.1-beta.3')
         self.assertEqual((beta.verify(main), beta.verify(good)), (main, main))
         self.refused(main[:10], 'whole SHA')
+        self.assertEqual(beta.verify(beta.version_commit(main, '9.9.0-beta.1')), main)
+        # An older version, a full release's or another kind's is no beta of that commit.
+        for version in ('9.7.9-beta.1', '9.8.0-beta.1', '9.8.1', '9.8.1-rc.1'):
+            self.refused(beta.version_commit(main, version), "a newer beta's version")
         self.git('checkout', '-q', '--detach', good)
         self.git('commit', '-q', '--allow-empty', '-m', 'two on top')
         self.refused(self.git('rev-parse', 'HEAD'), 'neither on main nor right on top')
@@ -279,7 +333,7 @@ class Verify(Repository):
                 (self.work / name).write_text(text, encoding='utf-8', newline='\n')
                 self.git('add', '-A')
                 self.git('commit', '-q', '--amend', '-m', 'changed')
-                self.refused(self.git('rev-parse', 'HEAD'), "nothing but the next beta's version|workflows that main never had")
+                self.refused(self.git('rev-parse', 'HEAD'), "nothing but a newer beta's version|workflows that main never had")
 
 
 class Words(unittest.TestCase):
@@ -298,9 +352,14 @@ class Words(unittest.TestCase):
         every = [release('v9.8.1-beta.2'), release('v9.8.1-beta.1'), release(f'v{FULL}'), release('v9.8.0-beta.9'), release('v9.7.1-beta.1'),
                  release('v9.8.1-rc.5'), release('v9.8.1-rc.9'), release('v9.7.0'), release('v3.0.0-alpha.3'), release('v2.2.1', pre=True),
                  release('2.0.0-rc.30'), release('v9.8.0-beta.10', draft=True), release('v9.8.0-beta.11', pre=False)]
-        with patch.object(beta, 'contains', lambda newer, older: (newer, older) == ('v9.8.1-beta.2', 'v9.8.1-rc.5')):
+        def contains(newer, older):
+            self.assertEqual(newer, 'v9.8.1-beta.2')
+            return older == 'v9.8.1-rc.5'
+        # Of the release candidates, those the newest beta contains.
+        with patch.object(beta, 'contains', contains):
             self.assertEqual([made['tag'] for made in beta.outdated(every)], ['v9.8.0-beta.9', 'v9.7.1-beta.1', 'v9.8.1-rc.5'])
-            self.assertEqual(list(beta.outdated([release('v9.8.1-rc.5')])), [])
+            self.assertEqual(list(beta.outdated([release(f'v{FULL}'), release('v9.8.1-rc.5')])), [])
+        self.assertEqual(list(beta.outdated([release('v9.8.1-beta.1')])), [])
 
 
 class Runs(unittest.TestCase):
@@ -426,9 +485,27 @@ class Workflow(unittest.TestCase):
         for name, job in jobs.items():
             self.assertTrue(name == 'plan' or 'plan' in job['needs'], name)
         self.assertEqual(yaml.safe_load(text)['permissions'], {})
-        # Logins stay in the Signing check.
-        for word in ('secrets.', 'secrets:', 'environment:', 'certum-login'):
+        # Logins stay in the Signing check. The one secret is the bot's, which writes to nightjar, in the job that does.
+        for word in ('secrets:', 'environment:', 'certum-login'):
             self.assertNotIn(word, text)
+        self.assertEqual(re.findall(r'secrets\.\w+', text), ['secrets.PRETRIAGE_APP_KEY'])
+        self.assertIn('secrets.PRETRIAGE_APP_KEY', str(jobs['nightjar']))
+
+    def test_nightjars_beta_goes_out_beside_the_hosts(self):
+        _, jobs, _ = flow('beta.yml')
+        job = jobs['nightjar']
+        # Also on a day without a change to the host.
+        self.assertEqual((job['needs'], job['if'], job['permissions']), ('plan', "needs.plan.outputs.tag != ''", {'contents': 'read'}))
+        [token] = [step for step in job['steps'] if step.get('id') == 'app']
+        self.assertEqual(token['if'], '${{ !inputs.rehearse }}')
+        self.assertEqual({name: job['steps'][-1]['env'][name] for name in ('TAG', 'COMMIT')},
+                         {'TAG': '${{ needs.plan.outputs.tag }}', 'COMMIT': '${{ needs.plan.outputs.main }}'})
+        self.assertIn('|| echo --rehearse', job['steps'][-1]['run'])
+        # The host's signing waits for its login, and goes on without it.
+        self.assertIn('nightjar', jobs['sign']['needs'])
+        self.assertNotIn('nightjar', jobs['sign']['if'])
+        for name in set(jobs) - {'nightjar', 'sign'}:
+            self.assertNotIn('nightjar', jobs[name].get('needs', []), name)
 
     def test_nothing_is_published_before_it_was_built_signed_tested_and_taken(self):
         _, jobs, text = flow('beta.yml')

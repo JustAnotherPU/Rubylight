@@ -584,7 +584,7 @@ class Test:
         with zipfile.ZipFile(package) as archive:
             archive.extractall(report.folder.parent / 'package')
         [self.package] = (report.folder.parent / 'package').iterdir()
-        # Not from the file's name: a pre-release's says -rc.N, its programs may not.
+        # Not from the file's name, which says nothing about its programs.
         self.version = locked_version((self.package / 'licenses' / 'Cargo.lock').read_text(encoding='utf-8'))
         # Beside the package's DLLs, which it needs as the host does.
         self.probe = self.package / PROBE

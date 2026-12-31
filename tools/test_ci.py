@@ -307,12 +307,11 @@ chmod +x "$2"/configure"""
         wait_step = next(s for s in jobs['windows']['steps'] if s.get('name') == 'Wait for tests and clippy')
         self.assertIn('.name == "test" or .name == "lint"', wait_step['run'])
 
-        # rc and publish require checks, which requires all three to pass. certum takes files of a main build
+        # publish requires checks, which requires all three to pass. certum takes files of a main build
         # only that passed them (signed_files.py).
         self.assertLessEqual({'test', 'lint', 'web-lint'}, set(jobs['checks']['needs']))
-        for downstream in ('rc', 'publish'):
-            self.assertIn('checks', jobs[downstream]['needs'], downstream)
-            self.assertIn("needs.checks.result == 'success' && needs.windows.result == 'success'", jobs[downstream]['if'], downstream)
+        self.assertIn('checks', jobs['publish']['needs'])
+        self.assertIn("needs.checks.result == 'success' && needs.windows.result == 'success'", jobs['publish']['if'])
 
     def test_the_host_run_takes_over_only_tests_that_passed_on_this_commit(self):
         jobs = yaml.safe_load((ci.ROOT / '.github/workflows/rust-windows.yml').read_text(encoding='utf-8'))
@@ -412,7 +411,6 @@ chmod +x "$2"/configure"""
             self.assertIn(clause, windows['if'])
 
         # Downstream release/signing jobs remain properly gated.
-        self.assertIn("github.ref == 'refs/heads/main'", jobs['rc']['if'])
         self.assertIn("vars.CERTUM_SIGNING == 'true'", jobs['certum']['if'])
         self.assertIn("needs.certum.result == 'success'", jobs['publish']['if'])
 
@@ -1288,7 +1286,7 @@ class PullRequestRunners(unittest.TestCase):
             self.assertNotEqual(groups[0], groups[2], name)
             self.assertIs(workflow['concurrency']['cancel-in-progress'], True, name)
             if name != 'macos-host':  # Runs on main only when a release or a beta starts it.
-                self.assertLessEqual(self._started(workflow, self.PUSH) - {'rc'}, asked[name] | {'gate', 'trim-cache'}, name)
+                self.assertLessEqual(self._started(workflow, self.PUSH), asked[name] | {'gate', 'trim-cache'}, name)
         self.assertIn('build', asked['nightjar-android'])
         self.assertEqual(set(asked), {'rust-windows', 'developer-tools', 'nightjar-android', 'nightjar-macos', 'nightjar-ios',
                                       'nightjar-windows', 'nightjar-windows-arm64', 'macos-host'})
@@ -1311,8 +1309,6 @@ class PullRequestRunners(unittest.TestCase):
                 mac = re.search('macos|xcode|matrix.runner', str(job['runs-on'])) if 'runs-on' in job else None
                 if 'concurrency' not in job:
                     self.assertFalse(mac, f'{name} {job_name} may take every Mac')
-                    continue
-                if job_name == 'rc':
                     continue
                 values = {'matrix.shard': 3, 'matrix.runner': 'macos-26'}
                 lane = _filled(job['concurrency']['group'], dict(self.NEW_COMMIT, **values))
@@ -1368,7 +1364,6 @@ class ForkWorkflows(unittest.TestCase):
                          "startsWith(github.ref, 'refs/tags/') || (inputs.publish && github.ref == 'refs/heads/main')")
         for name in ('certum', 'publish'):
             self.assertIn("needs.tag.result == 'success'", jobs[name]['if'], name)
-        self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/main'", jobs['rc']['if'])
         signing, _ = self._workflow('signing-check')
         self.assertEqual(set(signing), {'workflow_dispatch'})
 
@@ -1403,9 +1398,9 @@ class ForkWorkflows(unittest.TestCase):
         self.assertEqual(set(events), {'workflow_run'})
         self.assertEqual(events['workflow_run']['branches'], ['main'])
         self.assertEqual(jobs['report']['if'], "github.event.workflow_run.event == 'push'")
-        for name, event in (('rc', 'rc'), ('release-apple', 'apple')):
+        for name, event, by_hand in (('release-build', 'release', set()), ('release-apple', 'apple', {'workflow_dispatch'})):
             events, _ = self._workflow(name, client=True)
-            self.assertEqual(set(events), {'repository_dispatch', 'workflow_dispatch'}, name)
+            self.assertEqual(set(events), {'repository_dispatch'} | by_hand, name)
             self.assertEqual(events['repository_dispatch']['types'], [event], name)
 
 
@@ -1425,8 +1420,8 @@ class NightjarPlayWorkflow(unittest.TestCase):
         self.assertNotIn("github.event_name == 'workflow_call'", upload_if)
         self.assertIn("github.workflow == 'Google Play'", upload_if)
         self.assertIn("!github.event.release.prerelease", upload_if)
-        self.assertIn("!contains(inputs.tag, '-')", upload_if)
-        self.assertIn("'-rc.'", upload_if)
+        # No beta or other prerelease, whoever asks: the last condition holds for a release, a call and a run by hand.
+        self.assertTrue(upload_if.rstrip(' }').endswith("&& !contains(github.event.release.tag_name || inputs.tag, '-')"), upload_if)
 
         # Production only takes a beta release, by hand.
         self.assertTrue({'promote', 'withdraw_production'} <= set(play_on['workflow_dispatch']['inputs']))
@@ -2324,33 +2319,33 @@ else ostree --repo="$repo" summary -u "${sign[@]}"; fi
         release = yaml.safe_load((ci.ROOT / 'client/.github/workflows/release.yml').read_text(encoding='utf-8'))
         start = release['jobs']['apple']
         self.assertEqual(start['needs'], ['preflight', 'release'])
-        self.assertIn("(!contains(needs.preflight.outputs.version, '-') || contains(needs.preflight.outputs.version, '-rc.'))", start['if'])
+        self.assertIn("(!contains(needs.preflight.outputs.version, '-') || contains(needs.preflight.outputs.version, '-beta.'))", start['if'])
         self.assertIn('gh workflow run release-apple.yml', start['steps'][0]['run'])
         self.assertIn('-f wait_for_tests=true', start['steps'][0]['run'])
         publish = next(s['run'] for s in release['jobs']['release']['steps'] if s.get('id') == 'publish')
-        # A candidate's page says as well that they follow, in the text rc.yml gave its draft.
-        candidate = publish[publish.index('flags+=(--draft=false)'):publish.index('published_here=false')]
-        self.assertLess(candidate.index('--json body'), candidate.index('apple_release.py body'))
-        self.assertIn('flags+=(--notes-file candidate.md)', candidate)
+        # A beta's page says as well that they follow; only a full release carries AltStore's source over.
+        says, full = publish.index('apple_release.py body'), publish.index('# AltStore reads')
+        self.assertNotIn('if [[ $VERSION != *-* ]]', publish[publish.index('--out release-notes.md'):says])
+        self.assertLess(says, full)
         self.assertLess(publish.index('gh release download --pattern nightjar-source.json'), publish.index('gh release create'))
 
     @unittest.skipUnless(os.name == 'posix' and shutil.which('bash') and shutil.which('jq'), 'runs the step with a stand-in for gh')
-    def test_candidates_get_apple_packages_beside_a_release(self):
+    def test_betas_get_apple_packages_beside_a_release(self):
         apple = yaml.safe_load((ci.ROOT / 'client/.github/workflows/release-apple.yml').read_text(encoding='utf-8'))
         script = (ci.ROOT / 'client/scripts/apple_release.py').read_text(encoding='utf-8')
-        # The script finds a candidate's earlier runs by this name.
+        # The script finds a beta's earlier runs by this name.
         self.assertIn("format('Apple packages for {0}', inputs.tag)", apple['run-name'])
         self.assertIn('f"Apple packages for {tag}"', script)
-        # One candidate at a time, the newest waits, and nothing is cancelled while it builds or publishes.
-        self.assertIn("contains(inputs.tag, '-rc.') && 'candidate' || inputs.tag", apple['concurrency']['group'])
+        # One beta at a time, the newest waits, and nothing is cancelled while it builds or publishes.
+        self.assertIn("contains(inputs.tag, '-beta.') && 'beta' || inputs.tag", apple['concurrency']['group'])
         self.assertIs(apple['concurrency']['cancel-in-progress'], False)
         self.assertEqual(apple['jobs']['plan']['permissions'], {'contents': 'write', 'actions': 'read'})
-        # Each Mac test that ends starts the newest candidate's run, and no release waits for that.
-        job = apple['jobs']['candidate']
+        # Each Mac test that ends starts the newest beta's run, and no release waits for that.
+        job = apple['jobs']['beta']
         self.assertEqual(job['if'], "github.event_name == 'repository_dispatch'")
         self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'write'})
         for name, other in apple['jobs'].items():
-            self.assertNotIn('candidate', other.get('needs', []), name)
+            self.assertNotIn('beta', other.get('needs', []), name)
 
         def started(*tags):
             with tempfile.TemporaryDirectory() as tmp:
@@ -2361,8 +2356,8 @@ else ostree --repo="$repo" summary -u "${sign[@]}"; fi
                 return subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', job['steps'][0]['run']], env=env,
                                       capture_output=True, text=True, timeout=30, check=True).stdout.strip()
 
-        self.assertEqual(started('v8.3.1-rc.9', 'v8.3.1-rc.4', 'v8.3.0'),
-                         'workflow run release-apple.yml --ref main -f tag=v8.3.1-rc.9 -f wait_for_tests=true')
+        self.assertEqual(started('v8.3.2-beta.2', 'v8.3.2-beta.1', 'v8.3.1-rc.70', 'v8.3.0'),
+                         'workflow run release-apple.yml --ref main -f tag=v8.3.2-beta.2 -f wait_for_tests=true')
         self.assertEqual(started('v8.3.0', 'v8.2.1'), '')
 
     def test_main_takes_over_what_a_branch_already_tested(self):
@@ -2384,11 +2379,13 @@ else ostree --repo="$repo" summary -u "${sign[@]}"; fi
                                          r'cache|:app:downloadDependencies\s*$', f'{name}/{job_name}')
         # The release's commit is built once, by the dry run that its tag publishes.
         mirror = (ci.ROOT / '.github/workflows/nightjar-mirror.yml').read_text(encoding='utf-8')
-        self.assertIn('client_payload[release]=$release', mirror)
+        self.assertIn('=~ ^release\\([0-9]+\\.[0-9]+\\.[0-9]+\\): ]] || exit 0', mirror)
+        self.assertIn('-f event_type=release -f "client_payload[sha]=$NIGHTJAR"', mirror)
         release = yaml.safe_load((ci.ROOT / 'client/.github/workflows/release.yml').read_text(encoding='utf-8'))
-        rc = yaml.safe_load((ci.ROOT / 'client/.github/workflows/rc.yml').read_text(encoding='utf-8'))
-        newest = next(s['run'] for s in rc['jobs']['rc']['steps'] if s.get('id') == 'newest')
-        self.assertIn('--commit "$sha"', newest)
+        build = yaml.safe_load((ci.ROOT / 'client/.github/workflows/release-build.yml').read_text(encoding='utf-8'))
+        [step] = build['jobs']['start']['steps']
+        newest = step['run']
+        self.assertIn('--commit "$SHA"', newest)
         self.assertIn('.displayTitle == "Release dry run"', newest)
         self.assertIn("inputs.dry_run && 'Release dry run'", release['run-name'])
         self.assertNotIn('merge-base origin/main', (ci.ROOT / '.github/workflows/nightjar-macos.yml').read_text(encoding='utf-8'))
@@ -2435,7 +2432,7 @@ else ostree --repo="$repo" summary -u "${sign[@]}"; fi
         self.assertEqual(green(dict(ours, head_sha='abd')), 'green=false')
         self.assertEqual(green(dict(ours, conclusion='failure')), 'green=false')
         # Each named job must have passed in one and the same run: a green run can have skipped it.
-        full, partial = dict(test='success', lint='success', rc='skipped'), dict(test='success', lint='skipped')
+        full, partial = dict(test='success', lint='success', certum='skipped'), dict(test='success', lint='skipped')
         self.assertEqual(green(ours, jobs='test lint', passed={1: full}), yes)
         self.assertEqual(green(ours, jobs='test lint', passed={1: partial}), 'green=false')
         self.assertEqual(green(ours, jobs='test lint', passed={1: {'test': 'success', 'web-lint': 'success'}}), 'green=false')
@@ -2721,16 +2718,34 @@ else ostree --repo="$repo" summary -u "${sign[@]}"; fi
                         self.assertIn('no such crate', log)
                         self.assertFalse((pathlib.Path(td) / 'output').exists())
 
-    def test_rc_workflow_deletes_draft_and_tag_on_dispatch_failure_and_keeps_scripts_synced(self):
-        rc_wf = yaml.safe_load((ci.ROOT / 'client/.github/workflows/rc.yml').read_text(encoding='utf-8'))
-        last_step = rc_wf['jobs']['rc']['steps'][-1]['run']
-        self.assertIn('gh release create', last_step)
-        self.assertIn('gh workflow run release.yml', last_step)
-        self.assertLess(last_step.index('gh workflow run release.yml'), last_step.rindex('refs/tags/$TAG'))
-        self.assertEqual(
-            (ci.ROOT / '.github/scripts/rc.mjs').read_bytes(),
-            (ci.ROOT / 'client/.github/scripts/rc.mjs').read_bytes(),
-        )
+    @unittest.skipUnless(sys.platform == 'linux' and shutil.which('jq'), 'runs the step with bash and jq')
+    def test_a_releases_build_starts_once_and_only_for_mains_newest_commit(self):
+        workflow = yaml.safe_load((ci.ROOT / 'client/.github/workflows/release-build.yml').read_text(encoding='utf-8'))
+        script = workflow['jobs']['start']['steps'][0]['run']
+        sha = 'a' * 40
+
+        def started(*runs, main=sha, event=sha):
+            stub = """gh() {
+              case "$1 $2" in
+                "api repos/o/r/commits/main") echo "$MAIN" ;;
+                "run list") echo "$RUNS" | jq -r "${@: -1}" ;;
+                *) echo "$@" >> started ;;
+              esac
+            }
+            """
+            with tempfile.TemporaryDirectory() as td:
+                ran = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', stub + script], cwd=td, capture_output=True, text=True, timeout=20,
+                                     env=dict(os.environ, GITHUB_REPOSITORY='o/r', SHA=event, MAIN=main, RUNS=json.dumps(runs)))
+                log = pathlib.Path(td) / 'started'
+                return ran.returncode, log.read_text().strip() if log.exists() else ''
+        dry = lambda status, conclusion=None, title='Release dry run': dict(displayTitle=title, status=status, conclusion=conclusion)
+        build = (0, 'workflow run release.yml -R o/r --ref main -f dry_run=true')
+        self.assertEqual(started(), build)
+        self.assertEqual(started(dry('completed', 'failure'), dry('completed', 'success', 'Refresh the feeds')), build)
+        self.assertEqual(started(dry('in_progress')), (0, ''))
+        self.assertEqual(started(dry('completed', 'success')), (0, ''))
+        self.assertEqual(started(main='b' * 40), (0, ''))
+        self.assertEqual(started(event='main'), (1, ''))
 
 
 def _git(cwd, *args):
@@ -2787,107 +2802,6 @@ class NightjarAutomationScripts(unittest.TestCase):
             self.assertNotIn('labels/needs%20info', fixed)
             self.assertEqual((ci.ROOT / '.github/scripts/issue-version-check.mjs').read_bytes(),
                              (ci.ROOT / 'client/.github/scripts/issue-version-check.mjs').read_bytes())
-
-    @unittest.skipUnless(sys.platform == 'linux' and shutil.which('jq'), 'runs the step with bash and jq')
-    def test_a_newer_rc_cancels_no_run_that_is_logging_in(self):
-        rc_wf = yaml.safe_load((ci.ROOT / 'client/.github/workflows/rc.yml').read_text(encoding='utf-8'))
-        step = rc_wf['jobs']['rc']['steps'][-1]['run']
-        cancel = step[:step.index('gh api "repos/$GITHUB_REPOSITORY/git/refs"')]
-
-        def job(status, login):
-            return {'jobs': [{'status': 'completed', 'steps': []}, {'status': status, 'steps': [{'name': 'Log in to SimplySign', 'status': login}]}]}
-        runs = {1: job('queued', 'pending'), 2: job('in_progress', 'pending'), 3: job('in_progress', 'in_progress'),
-                4: job('in_progress', 'completed'), 5: job('completed', 'completed'), 6: {'jobs': [{'status': 'queued'}]}}
-        with tempfile.TemporaryDirectory() as td:
-            for number, jobs in runs.items():
-                (pathlib.Path(td) / f'{number}.json').write_text(json.dumps(jobs), encoding='utf-8')
-            # Run 7 can't be read, so it isn't cancelled either.
-            stub = """gh() {
-              case "$1 $2" in
-                "run list") printf '%s\\n' 1 2 3 4 5 6 7 ;;
-                "run cancel") echo "$3" >> cancelled ;;
-                *) run=${2#*runs/}; jq -r "$4" "${run%%/*}.json" ;;
-              esac
-            }
-            """
-            subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', stub + cancel], cwd=td, check=True, capture_output=True, timeout=20,
-                           env=dict(os.environ, GITHUB_REPOSITORY='o/r'))
-            self.assertEqual((pathlib.Path(td) / 'cancelled').read_text().split(), ['1', '4', '5', '6'])
-
-    def test_rc_notes_start_at_the_nearest_release_also_a_daily_beta(self):
-        # A beta deletes the candidates it contains, and lists their changes itself.
-        with tempfile.TemporaryDirectory() as td:
-            repo = pathlib.Path(td)
-            _git(repo, 'init', '-q', '-b', 'main')
-            commit = lambda text: (_git(repo, 'commit', '-q', '--allow-empty', '-m', text), _git(repo, 'rev-parse', 'HEAD'))[1]
-            commit('Zero')
-            _git(repo, 'tag', 'v9.8.0')
-            commit('First')
-            _git(repo, 'tag', 'v9.8.1-rc.1')
-            second = commit('Second')
-            _git(repo, 'checkout', '-q', '--detach')
-            commit('Rubylight 9.8.1-beta.1: only the version')
-            _git(repo, 'tag', 'v9.8.1-beta.1')
-            _git(repo, 'checkout', '-q', 'main')
-            head = commit('Third')
-            stub = repo / 'api.cjs'
-            stub.write_text('globalThis.fetch = async () => ({ok: true, json: () => JSON.parse(process.env.FAKE)});', encoding='utf-8')
-
-            def notes(sha, tag, *tags):
-                releases = [{'tag_name': name, 'draft': name in drafts, 'prerelease': '-' in name, 'created_at': '2026-11-01T00:00:00Z'} for name in tags]
-                subprocess.run(['node', '--require', str(stub), str(ci.ROOT / '.github/scripts/rc.mjs'), 'notes', tag, sha, 'out.md'], cwd=repo,
-                               env=dict(os.environ, FAKE=json.dumps(releases), GITHUB_REPOSITORY='o/r', GITHUB_TOKEN='t', GITHUB_OUTPUT=''),
-                               check=True, capture_output=True, timeout=20)
-                return re.findall(r'(?m)^(?:## Changes since (.*)|- (\w+) \()', (repo / 'out.md').read_text(encoding='utf-8'))
-            drafts = ()
-            self.assertEqual(notes(head, 'v9.8.1-rc.3', 'v9.8.1-beta.1', 'v9.8.0', 'v9.8.1-rc.1'), [('v9.8.1-beta.1', ''), ('', 'Third')])
-            self.assertEqual(notes(second, 'v9.8.1-rc.2', 'v9.8.0', 'v9.8.1-rc.1'), [('v9.8.1-rc.1', ''), ('', 'Second')])
-            drafts = ('v9.8.1-beta.1',)
-            self.assertEqual(notes(head, 'v9.8.1-rc.3', 'v9.8.1-beta.1', 'v9.8.0'),
-                             [('v9.8.0', ''), ('', 'Third'), ('', 'Second'), ('', 'First')])
-
-    def test_rc_prune_removes_superseded_failed_draft_and_keeps_full_release(self):
-        requests = []
-
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                requests.append(('GET', self.path))
-                if self.path.startswith('/repos/o/r/releases'):
-                    data = [
-                        {'id': 1, 'tag_name': 'v6.4.1', 'draft': False, 'prerelease': False, 'created_at': '2026-11-01T00:00:00Z'},
-                        {'id': 2, 'tag_name': 'v6.4.2-rc.10', 'draft': False, 'prerelease': True, 'created_at': '2026-11-10T00:00:00Z'},
-                        # Failed draft created after rc.10 whose version key sorts below rc.10.
-                        {'id': 3, 'tag_name': 'v6.4.2-rc.9', 'draft': True, 'prerelease': True, 'created_at': '2026-11-11T00:00:00Z'},
-                    ]
-                    raw = json.dumps(data).encode()
-                    self.send_response(200)
-                    self.send_header('Content-Type', 'application/json')
-                    self.send_header('Content-Length', str(len(raw)))
-                    self.end_headers()
-                    self.wfile.write(raw)
-                    return
-                self.send_response(404)
-                self.end_headers()
-
-            def do_DELETE(self):
-                requests.append(('DELETE', self.path))
-                self.send_response(204)
-                self.end_headers()
-
-            def log_message(self, *_args):
-                pass
-
-        srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-        self.addCleanup(srv.server_close)
-        self.addCleanup(srv.shutdown)
-        threading.Thread(target=srv.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True).start()
-        env = dict(os.environ, GITHUB_API_URL=f'http://127.0.0.1:{srv.server_address[1]}',
-                   GITHUB_REPOSITORY='o/r', GITHUB_TOKEN='tok')
-        res = subprocess.run(['node', str(ci.ROOT / 'client/.github/scripts/rc.mjs'), 'prune'],
-                             capture_output=True, text=True, env=env, timeout=20)
-        self.assertEqual(res.returncode, 0, res.stderr)
-        deletes = [p for m, p in requests if m == 'DELETE']
-        self.assertEqual(deletes, ['/repos/o/r/releases/3', '/repos/o/r/git/refs/tags/v6.4.2-rc.9'])
 
     def test_device_results_writes_data_branch_never_main_and_comments_on_failure(self):
         comments = []
@@ -3024,7 +2938,8 @@ class NightjarAutomationScripts(unittest.TestCase):
     def test_the_signing_note_names_only_files_the_release_has(self):
         release = yaml.safe_load((ci.ROOT / 'client/.github/workflows/release.yml').read_text(encoding='utf-8'))
         script = next(s['run'] for s in release['jobs']['release']['steps'] if s.get('id') == 'publish')
-        script = script.split('if [[ $VERSION != *-* ]]; then\n  # Says that', 1)[0]
+        script, rest = script.split('# Says that the Mac, iPhone and Apple TV apps follow', 1)
+        self.assertIn('apple_release.py body', rest)
         optional = {
             'Decky plugin ZIP': 'decky-plugin/nightjar-decky.zip',
         }
@@ -3093,8 +3008,6 @@ class NightjarAutomationScripts(unittest.TestCase):
         self.assertEqual(upload['with']['path'], 'dist/')
         publish = next(s['run'] for s in release['publish']['steps'] if s.get('name') == 'Publish the release')
         self.assertLess(publish.index('test -s linux/rubylight-decky.zip'), publish.index('sha256sum * > SHA256SUMS-linux'))
-        rc = next(s['run'] for s in release['rc']['steps'] if 'for file in linux/*' in s.get('run', ''))
-        self.assertLess(rc.index('mv linux/rubylight-decky.zip out/'), rc.index('for file in linux/*'))
 
     def test_release_extracts_full_release_notes_with_play_fallback(self):
         release = yaml.safe_load((ci.ROOT / 'client/.github/workflows/release.yml').read_text(encoding='utf-8'))

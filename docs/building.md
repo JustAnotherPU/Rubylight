@@ -363,7 +363,7 @@ When validating locally with a Mac (`--macos`), batches do not need to wait on
 GitHub's scarce Apple runners; use `-Dispatch macos,ios` (or `--dispatch-macs`)
 when no local Mac is available or when you need GitHub's native Intel Mac check
 (`macos-15-intel`). Signed Windows releases always build on GitHub-hosted runners.
-Main reuses Nightjar workflows that passed on the same commit. For the host, tests, Clippy, console and Linux checks must all pass in one run. Release candidates and releases require the `checks` job. It links the evidence and rejects skipped, partial or mismatched results. Main always builds its own host package and reruns the tests on Mondays.
+Main reuses Nightjar workflows that passed on the same commit. For the host, tests, Clippy, console and Linux checks must all pass in one run. Releases require the `checks` job. It links the evidence and rejects skipped, partial or mismatched results. Main always builds its own host package and reruns the tests on Mondays.
 
 `tools\dev.ps1 ci wip/<topic>` watches the remote branch until the first failure. Use `python3 tools/ci.py --keep-going` to wait for all jobs. If the last push skipped a workflow you need, use `-Dispatch` with names from `host,android,macos,ios,webos,windows,windows-arm64,tools,www`. A dispatch watches only those workflows. Check the branch separately.
 

@@ -58,7 +58,7 @@ def version_key(tag):
 
 def has_zip(release):
     """Whether a release ships a windows-x64 zip (assumed when the list leaves
-    its assets out). Release candidates don't: their files are rubylight-rc-*."""
+    its assets out). The release candidates before 8.3.2 don't."""
     assets = release.get('assets')
     return assets is None or any(ZIP.search(asset.get('name', '')) for asset in assets)
 
