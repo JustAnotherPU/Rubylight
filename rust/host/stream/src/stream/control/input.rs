@@ -116,9 +116,10 @@ pub(super) fn handle_input_packet(
             }
             // Say once per kind that the device may not
             // send it: dropped silently, a phone's
-            // controller looked undetected.
+            // controller looked undetected. A sound-only session takes no input whatever the
+            // device may do, so there is nothing to turn on for it.
             if !s.launch.client.allows(permission) {
-                if p.denied & permission == 0 {
+                if p.denied & permission == 0 && !s.launch.sound_only() {
                     p.denied |= permission;
                     let (code, message) = input::denied_warning(&event, &s.launch.client.name);
                     s.launch.warnings.set(&code, message);
