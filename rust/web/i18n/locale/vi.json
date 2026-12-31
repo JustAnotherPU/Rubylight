@@ -4197,6 +4197,8 @@
 "Round trip": "Khứ hồi",
 "Router": "Bộ định tuyến",
 "Router type": "Loại router",
+"Rubylight Gamescope is an older version": "Rubylight Gamescope là phiên bản cũ hơn",
+"Rubylight Gamescope on this PC is still {old}. To update it to {version}, run this in a terminal on the PC: {INSTALLCOMMAND}": "Rubylight Gamescope trên PC này vẫn là {old}. Để cập nhật lên {version}, hãy chạy lệnh này trong terminal trên PC: {INSTALLCOMMAND}",
 "Rubylight Microphone": "Rubylight Microphone",
 "Rubylight Microphone disconnected.": "Rubylight Microphone đã ngắt kết nối.",
 "Rubylight Microphone disconnected. Check USB audio support in Rubylight Setup.": "Rubylight Microphone đã ngắt kết nối. Kiểm tra âm thanh USB trong trình cài đặt Rubylight.",

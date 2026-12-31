@@ -4197,6 +4197,8 @@
 "Round trip": "往復時間",
 "Router": "ルーター",
 "Router type": "ルーターの種類",
+"Rubylight Gamescope is an older version": "Rubylight Gamescope のバージョンが古いままです",
+"Rubylight Gamescope on this PC is still {old}. To update it to {version}, run this in a terminal on the PC: {INSTALLCOMMAND}": "この PC の Rubylight Gamescope はまだ {old} です。{version} に更新するには、PC のターミナルで次のコマンドを実行してください: {INSTALLCOMMAND}",
 "Rubylight Microphone": "Rubylight Microphone",
 "Rubylight Microphone disconnected.": "Rubylight Microphone が切断されました。",
 "Rubylight Microphone disconnected. Check USB audio support in Rubylight Setup.": "Rubylight Microphone が切断されました。 Rubylight セットアップで USB オーディオサポートを確認してください。",

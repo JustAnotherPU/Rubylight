@@ -4197,6 +4197,8 @@
 "Round trip": "Час двобічної передачі",
 "Router": "Роутер",
 "Router type": "Тип роутера",
+"Rubylight Gamescope is an older version": "Rubylight Gamescope старішої версії",
+"Rubylight Gamescope on this PC is still {old}. To update it to {version}, run this in a terminal on the PC: {INSTALLCOMMAND}": "Rubylight Gamescope на цьому ПК досі версії {old}. Щоб оновити його до {version}, виконайте в терміналі на ПК: {INSTALLCOMMAND}",
 "Rubylight Microphone": "Rubylight Microphone",
 "Rubylight Microphone disconnected.": "Rubylight Microphone від’єднано.",
 "Rubylight Microphone disconnected. Check USB audio support in Rubylight Setup.": "Rubylight Microphone від’єднано. Перевірте підтримку звуку USB в інсталяторі Rubylight.",

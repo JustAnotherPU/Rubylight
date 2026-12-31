@@ -4197,6 +4197,8 @@
 "Round trip": "往返時間",
 "Router": "路由器",
 "Router type": "路由器類型",
+"Rubylight Gamescope is an older version": "Rubylight Gamescope 版本較舊",
+"Rubylight Gamescope on this PC is still {old}. To update it to {version}, run this in a terminal on the PC: {INSTALLCOMMAND}": "這台電腦上的 Rubylight Gamescope 仍是 {old}。要更新到 {version}，請在電腦的終端機中執行：{INSTALLCOMMAND}",
 "Rubylight Microphone": "Rubylight Microphone",
 "Rubylight Microphone disconnected.": "Rubylight Microphone 已中斷連線。",
 "Rubylight Microphone disconnected. Check USB audio support in Rubylight Setup.": "Rubylight Microphone 已中斷連線。 請在 Rubylight 安裝程式中檢查 USB 音訊支援。",

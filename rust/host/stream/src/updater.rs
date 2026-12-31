@@ -24,7 +24,7 @@ mod warnings;
 #[cfg(target_os = "linux")]
 use package as platform;
 #[cfg(target_os = "linux")]
-pub use package::install_as_root;
+pub use package::{install_as_root, tell_older_gamescope};
 #[cfg(windows)]
 use setup as platform;
 #[cfg(target_os = "macos")]
@@ -674,6 +674,10 @@ fn follow(
         }
         let error = match result {
             Ok(Ok(done)) if done.status.success() => {
+                let said = String::from_utf8_lossy(&done.stderr);
+                if !said.trim().is_empty() {
+                    tracing::warn!("the update is installed: {}", said.trim());
+                }
                 record(&h, json!({"version": version, "phase": "installed"}));
                 installed();
                 h.request_stop("update_installed", true);

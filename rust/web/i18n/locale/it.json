@@ -4197,6 +4197,8 @@
 "Round trip": "Andata e ritorno",
 "Router": "Router",
 "Router type": "Tipo di router",
+"Rubylight Gamescope is an older version": "Rubylight Gamescope è una versione precedente",
+"Rubylight Gamescope on this PC is still {old}. To update it to {version}, run this in a terminal on the PC: {INSTALLCOMMAND}": "Rubylight Gamescope su questo PC è ancora alla versione {old}. Per aggiornarlo alla {version}, esegui questo in un terminale sul PC: {INSTALLCOMMAND}",
 "Rubylight Microphone": "Rubylight Microphone",
 "Rubylight Microphone disconnected.": "Rubylight Microphone è scollegato.",
 "Rubylight Microphone disconnected. Check USB audio support in Rubylight Setup.": "Rubylight Microphone è scollegato. Controlla l’audio USB nel programma di installazione di Rubylight.",

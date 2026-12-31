@@ -239,6 +239,13 @@ host starts again. The user signed in at the PC needs no password for this: the 
 root asks GitHub itself which package belongs to a release, and installs nothing else. On SteamOS
 nothing runs as root.
 
+If the optional [Rubylight Gamescope package](linux.md#gamescope) is installed, both ways of updating
+bring along its package of the same release. If the release has none for your distribution yet,
+Rubylight is updated alone and Home says that Gamescope stayed behind: run the command from the top of
+this page again later. Beta releases have no Gamescope package. The one you have stays until the
+next full release, also when you go back from a beta. On image-based systems, update it yourself:
+download it from the release and run `rpm-ostree uninstall rubylight-gamescope --install <file>`.
+
 Updates in the console need a release package and the user service. Otherwise, use the
 command from the top of this page. Image-based systems always do.
 
