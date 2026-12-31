@@ -1148,6 +1148,11 @@ client/app/src/main/java/com/limelight/binding/input/capture/AndroidNativePointe
 It is called from GameLifecycle.java, GameConnection.java and GameMenuActions.java (Moonlight
 Android, Cameron Gutman and contributors, GPL-3.0), under client/app/src/main/java/com/limelight/.
 
+2026-12-31 — Nightjar reads a Switch Pro Controller's stick calibration in parts where
+the long read stays unanswered, and takes zeros for none, after qiin2333's commit db92ba6c in
+Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/814, GPL-3.0):
+client/app/src/main/java/com/limelight/binding/input/driver/{SwitchProController,SwitchProReport}.java.
+
 2026-12-30 — Nightjar adapted the XRing HEVC options and fallback reported
 by KafuuChino657 in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/1062,
 qiin2333 and contributors, GPL-3.0). Under client/app/src/main/java/com/limelight/
