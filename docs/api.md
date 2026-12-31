@@ -106,8 +106,8 @@ JSON requests use `Content-Type: application/json`; most responses include a Boo
 | Playnite | `GET /api/playnite/status`, `GET /api/playnite/games`, `GET /api/playnite/categories` | `POST /api/playnite/install`, `POST /api/playnite/uninstall`, `POST /api/playnite/force_sync`, `POST /api/playnite/cover`, `POST /api/playnite/launch` |
 | Library extras | `GET /api/covers/{id}`, `GET /api/covers/steamgriddb?name=...`, `GET /api/lossless_scaling/status`, `GET /api/browse?path=...&type=...` | `POST /api/covers/upload`, `POST /api/apps/purge_autosync` |
 | Graphics driver (Radeon or NVIDIA) | `GET /api/radeon` | Set `radeon-profile` and `radeon-settings` on the application. |
-| Startup | `GET /api/autostart` | `POST /api/autostart` with `{"enabled":true}` or `false`. A null `enabled` means this installation cannot change startup. |
-| Before sign-in (Linux) | `GET /api/before-sign-in`, also what lingering and controllers still need | `POST /api/before-sign-in` with `{"enabled":true}` or `false`. A null `enabled` means this installation cannot start before sign-in. |
+| Startup | `GET /api/autostart` | `POST /api/autostart` with `{"enabled":true}` or `false`. A null `enabled` means this installation cannot change startup, or the system's configuration decides. |
+| Before sign-in (Linux) | `GET /api/before-sign-in`, also what lingering and controllers still need | `POST /api/before-sign-in` with `{"enabled":true}` or `false`. A null `enabled` means this installation cannot start before sign-in or the system's configuration decides, as on NixOS. |
 | Updates | `GET /api/updates` | `POST /api/updates/check`, `POST /api/updates/install`, `POST /api/updates/install_now`, `POST /api/updates/cancel` |
 | Diagnostics | `GET /api/logs`, `GET /api/logs/tail`, `GET /api/logs/analysis`, `GET /api/logs/export`, `GET /api/logs/export_crash`, `GET /api/logs/export_crash/manifest`, `GET /api/health/crashdump` | `POST /api/health/crashdump/dismiss` |
 | Administration | Authentication and token routes above. | `POST /api/password`, `POST /api/restart`, `POST /api/quit` |

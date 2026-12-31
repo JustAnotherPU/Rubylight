@@ -88,17 +88,23 @@ module:
         headless.fail("loginctl show-user other")
         headless.fail("loginctl list-sessions --no-legend | grep seat0")
 
-    def state(machine):
+    def console_api(machine, path, *options):
         machine.succeed("runuser -u player -- rubylight --creds tester nixos-vm-test-1")
-        answer = machine.succeed("curl -skf -u tester:nixos-vm-test-1 https://localhost:47990/api/before-sign-in")
-        return json.loads(answer)
+        return f"curl -sk -u tester:nixos-vm-test-1 {' '.join(options)} https://localhost:47990/api/{path}"
 
     with subtest("the console says what games before sign-in still need"):
-        ready = state(headless)
-        assert (ready["enabled"], ready["linger"], ready["controllers"]) == (True, True, "ready"), ready
-        # Without the option the system's configuration decides, so the console offers no switch.
-        off = state(desktop)
-        assert (off["enabled"], off["linger"], off["controllers"]) == (None, False, "group"), off
+        ready = json.loads(headless.succeed(console_api(headless, "before-sign-in", "-f")))
+        assert (ready["linger"], ready["controllers"]) == (True, "ready"), ready
+        off = json.loads(desktop.succeed(console_api(desktop, "before-sign-in", "-f")))
+        assert (off["linger"], off["controllers"]) == (False, "group"), off
+        # The system's configuration decides, for these users and any other: no switch, no commands.
+        assert (ready["enabled"], off["enabled"]) == (None, None), (ready, off)
+        assert json.loads(desktop.succeed(console_api(desktop, "autostart", "-f")))["enabled"] is None
+
+    with subtest("a request to turn it off changes and stops nothing"):
+        off = "-X POST -H 'Content-Type: application/json' -d '{\"enabled\":false}'"
+        headless.succeed(console_api(headless, "before-sign-in", off) + " | grep 'system configuration decides'")
+        headless.succeed("systemctl --user -M player@ is-active rubylight-boot.target")
 
     with subtest("the host logs a clean start"):
         for machine in [desktop, headless]:

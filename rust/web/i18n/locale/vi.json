@@ -5713,6 +5713,7 @@
 "This host offers no API paths for tokens. Update Rubylight, then come back to create one.": "PC này không có đường dẫn API nào cho token. Hãy cập nhật Rubylight rồi quay lại để tạo.",
 "This host's connection cannot carry another guest at this picture quality; try again when fewer guests are watching, or ask the host to lower the stream's bitrate.": "Đường truyền của PC này không đủ cho thêm khách ở chất lượng hình ảnh hiện tại; hãy thử lại khi ít khách xem hơn, hoặc nhờ chủ phiên giảm tốc độ bit của stream.",
 "This installation cannot start before sign-in": "Bản cài đặt này không thể khởi động trước khi đăng nhập",
+"This PC's system configuration decides what starts before sign-in": "Cấu hình hệ thống của PC này quyết định những gì khởi động trước khi đăng nhập",
 "This invite link does not work: it expired, the host withdrew it, or it was copied incompletely. Ask the host for a new one.": "Liên kết mời này không dùng được: liên kết đã hết hạn, bị chủ phiên thu hồi hoặc được sao chép không đầy đủ. Hãy xin chủ phiên liên kết mới.",
 "This invite link is incomplete": "Liên kết mời này không đầy đủ",
 "This is already active on this stream.": "Mục này đã bật trong stream này.",

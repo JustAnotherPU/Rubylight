@@ -5713,6 +5713,7 @@
 "This host offers no API paths for tokens. Update Rubylight, then come back to create one.": "此主机没有为令牌提供 API 路径。请更新 Rubylight，然后回到这里创建。",
 "This host's connection cannot carry another guest at this picture quality; try again when fewer guests are watching, or ask the host to lower the stream's bitrate.": "此主机的连接无法以当前画质再容纳一位访客；请在观看的访客减少后重试，或请主机降低串流码率。",
 "This installation cannot start before sign-in": "此安装无法在登录前启动",
+"This PC's system configuration decides what starts before sign-in": "登录前启动哪些内容由此电脑的系统配置决定",
 "This invite link does not work: it expired, the host withdrew it, or it was copied incompletely. Ask the host for a new one.": "此邀请链接无效：它已过期、已被主机撤回，或复制不完整。请向主机索取新的链接。",
 "This invite link is incomplete": "此邀请链接不完整",
 "This is already active on this stream.": "此项已在此串流中启用。",

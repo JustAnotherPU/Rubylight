@@ -5713,6 +5713,7 @@
 "This host offers no API paths for tokens. Update Rubylight, then come back to create one.": "이 호스트는 토큰용 API 경로를 제공하지 않습니다. Rubylight를 업데이트한 다음 다시 만드세요.",
 "This host's connection cannot carry another guest at this picture quality; try again when fewer guests are watching, or ask the host to lower the stream's bitrate.": "이 화질에서는 호스트의 연결로 게스트를 더 받을 수 없습니다. 시청하는 게스트가 줄어들면 다시 시도하거나, 호스트에게 스트림의 비트레이트를 낮춰 달라고 하세요.",
 "This installation cannot start before sign-in": "이 설치는 로그인 전에 시작할 수 없습니다",
+"This PC's system configuration decides what starts before sign-in": "로그인 전에 무엇을 시작할지는 이 PC의 시스템 구성이 결정합니다",
 "This invite link does not work: it expired, the host withdrew it, or it was copied incompletely. Ask the host for a new one.": "이 초대 링크는 사용할 수 없습니다. 만료되었거나, 호스트가 취소했거나, 링크가 일부만 복사되었습니다. 호스트에게 새 링크를 요청하세요.",
 "This invite link is incomplete": "초대 링크가 완전하지 않습니다",
 "This is already active on this stream.": "이 스트림에서 이미 켜져 있습니다.",

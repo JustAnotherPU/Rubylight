@@ -26,6 +26,11 @@ fn installed(data: Option<&Value>) -> Result<Value> {
     let change = data
         .map(|body| body["enabled"].as_bool().context("expected enabled"))
         .transpose()?;
+    let before = enabled()?;
+    ensure!(
+        change.is_none() || before.is_some(),
+        "This PC's system configuration decides what starts before sign-in"
+    );
     if let Some(on) = change {
         // The service itself keeps running either way: a stream must not end with this switch.
         let action: &[&str] = if on {
@@ -45,16 +50,7 @@ fn installed(data: Option<&Value>) -> Result<Value> {
             tracing::warn!(%error, "could not let this user's services start with the PC");
         }
     }
-    let state = run(
-        "/usr/bin/systemctl",
-        &["--user", "is-enabled", boot::TARGET],
-    )?;
-    let enabled = match state.stdout.trim_ascii() {
-        b"enabled" => Some(true),
-        b"disabled" => Some(false),
-        // Masked, or a package without the target.
-        _ => None,
-    };
+    let enabled = if change.is_some() { enabled()? } else { before };
     ensure!(
         change.is_none() || change == enabled,
         "Could not change what starts before sign-in"
@@ -71,6 +67,12 @@ fn installed(data: Option<&Value>) -> Result<Value> {
         "controllers": boot::controllers(&user),
         "join": boot::join_command(&user),
     }))
+}
+
+/// Whether this user turned it on, or none where they have no say.
+#[cfg(target_os = "linux")]
+fn enabled() -> Result<Option<bool>> {
+    super::autostart::enabled(butterpollo_win_io::process::boot::TARGET)
 }
 
 #[cfg(target_os = "linux")]

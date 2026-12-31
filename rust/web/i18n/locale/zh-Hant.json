@@ -5713,6 +5713,7 @@
 "This host offers no API paths for tokens. Update Rubylight, then come back to create one.": "此主機沒有提供可供權杖使用的 API 路徑。請更新 Rubylight，然後再回來建立權杖。",
 "This host's connection cannot carry another guest at this picture quality; try again when fewer guests are watching, or ask the host to lower the stream's bitrate.": "以目前的畫質，此主機的連線無法再容納其他訪客；請在觀看的訪客較少時再試一次，或請主機降低串流的位元速率。",
 "This installation cannot start before sign-in": "此安裝無法在登入前啟動",
+"This PC's system configuration decides what starts before sign-in": "登入前啟動哪些項目由此電腦的系統設定決定",
 "This invite link does not work: it expired, the host withdrew it, or it was copied incompletely. Ask the host for a new one.": "此邀請連結無效：可能已過期、已由主機撤回，或複製不完整。請向主機索取新連結。",
 "This invite link is incomplete": "此邀請連結不完整",
 "This is already active on this stream.": "此項目已在此串流中啟用。",

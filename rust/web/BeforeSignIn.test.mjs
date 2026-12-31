@@ -12,6 +12,8 @@ const on = { enabled: true, linger: true, controllers: 'ready', join };
 
 test('nothing is asked for while the switch is off or not there', () => {
   assert.deepEqual(missing({ enabled: null }), []);
+  // Another user of a NixOS PC: a command would change nothing for them.
+  assert.deepEqual(missing({ enabled: null, linger: false, controllers: 'group', join }), []);
   assert.deepEqual(missing({ enabled: false, linger: false, controllers: 'group', join }), []);
 });
 

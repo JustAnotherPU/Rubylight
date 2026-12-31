@@ -5713,6 +5713,7 @@
 "This host offers no API paths for tokens. Update Rubylight, then come back to create one.": "Ten komputer nie oferuje ścieżek API dla tokenów. Zaktualizuj Rubylight, a potem wróć, aby utworzyć token.",
 "This host's connection cannot carry another guest at this picture quality; try again when fewer guests are watching, or ask the host to lower the stream's bitrate.": "Połączenie tego komputera nie uniesie kolejnego gościa przy tej jakości obrazu; spróbuj, gdy będzie mniej oglądających, lub poproś gospodarza o obniżenie szybkości transmisji strumienia.",
 "This installation cannot start before sign-in": "Ta instalacja nie może uruchomić się przed zalogowaniem",
+"This PC's system configuration decides what starts before sign-in": "O tym, co uruchamia się przed zalogowaniem, decyduje konfiguracja systemu tego komputera",
 "This invite link does not work: it expired, the host withdrew it, or it was copied incompletely. Ask the host for a new one.": "Ten link zaproszenia nie działa: wygasł, gospodarz go wycofał lub skopiowano go niecałego. Poproś gospodarza o nowy.",
 "This invite link is incomplete": "Ten link zaproszenia jest niepełny",
 "This is already active on this stream.": "To już działa w tym strumieniu.",

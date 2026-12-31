@@ -5713,6 +5713,7 @@
 "This host offers no API paths for tokens. Update Rubylight, then come back to create one.": "Этот хост не предлагает путей API для токенов. Обновите Rubylight и вернитесь, чтобы создать токен.",
 "This host's connection cannot carry another guest at this picture quality; try again when fewer guests are watching, or ask the host to lower the stream's bitrate.": "Соединение этого хоста не выдержит ещё одного гостя при таком качестве изображения; повторите попытку, когда гостей станет меньше, или попросите снизить битрейт трансляции.",
 "This installation cannot start before sign-in": "Эта установка не может запускаться до входа в систему",
+"This PC's system configuration decides what starts before sign-in": "Что запускается до входа в систему, определяет системная конфигурация этого ПК",
 "This invite link does not work: it expired, the host withdrew it, or it was copied incompletely. Ask the host for a new one.": "Эта ссылка-приглашение не работает: она истекла, отозвана или скопирована не полностью. Попросите новую.",
 "This invite link is incomplete": "Ссылка-приглашение неполная",
 "This is already active on this stream.": "Это уже действует в этой трансляции.",

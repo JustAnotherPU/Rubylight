@@ -4,7 +4,10 @@
 export type EarlyControllers = 'package' | 'group' | 'restart' | 'devices' | 'ready';
 
 export interface BeforeSignIn {
-  /** Null where the host cannot start before sign-in: Windows, a Mac or a copy without the service. */
+  /**
+   * Null where this user has no say: Windows, a Mac, a copy without the service, or a system whose
+   * configuration decides (NixOS).
+   */
   enabled: boolean | null;
   /** This user's services start with the PC. */
   linger?: boolean;
