@@ -1679,3 +1679,14 @@ already kept a background game's pad to the game's session; the host now plugs
 the Xbox 360 pads of its own streams in the same way while a background game can
 start (rust/windows/io/src/input/xinput_pad.rs), and a background game's watch
 lets such a pad come and go (rust/windows/io/src/workstation/controllers/watch.rs).
+
+Design reference (no source copied), 2026-12-31: telling Steam's Big Picture from its desktop
+client by the window names in Steam's own log, and finding the processes of a running game in
+gameprocess_log.txt, are ideas of MoonDeck Buddy (FrogTheFrog and contributors, LGPL-3.0,
+src/lib/steam/steamwebhelperlogtracker.cpp and steamgameprocesslogtracker.cpp).
+https://github.com/FrogTheFrog/moondeck-buddy
+
+Design reference (no source copied), 2026-12-31: the options and the shape of the NixOS module and
+its virtual machine test (packaging/nix/module.nix and test.nix) follow services.sunshine in nixpkgs
+(nixpkgs contributors, MIT, nixos/modules/services/networking/sunshine.nix and nixos/tests/sunshine.nix).
+https://github.com/NixOS/nixpkgs

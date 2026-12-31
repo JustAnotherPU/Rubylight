@@ -309,6 +309,7 @@ keys = [
   "virtual_display_mode",
   "virtual_display_layout",
   "dd_virtual_display_scale",
+  "virtual_display_sizes",
   "dd_configuration_option",
   "dd_rotation_option",
   "dd_manual_rotation",
@@ -3743,6 +3744,23 @@ validate = { kind = "select" }
 control = { kind = "select", options_ref = "scales" }
 visible_when = { ref = "virtualDisplayOs" }
 host_gated = "virtual_display_os"
+
+[[setting]]
+key = "virtual_display_sizes"
+search = ["custom resolution", "1280x1024", "640x480", "older games", "add resolution"]
+part = "display_screen"
+type = "list"
+default = []
+category = "display"
+group = "Streamed display"
+label = "Your own virtual display sizes"
+description = "Add sizes a game can choose on the virtual display, such as 1280 × 1024 for an older game. They count from the next stream."
+details = "Choose the size in the game's own display settings. The picture keeps its shape, with black bars where it does not fill your screen. A stream leaves out sizes larger than its own picture, so games still start in the size of your device. Up to 8 sizes; without a refresh rate a size runs at 60 Hz, and never faster than the stream."
+control = { kind = "display-sizes" }
+visible_when = { ref = "virtualDisplayOs" }
+host_gated = "virtual_display_os"
+caution_when = { ref = "ownSizesCaution" }
+validate = { kind = "display_sizes" }
 
 [[setting]]
 key = "virtual_display_d3d12"

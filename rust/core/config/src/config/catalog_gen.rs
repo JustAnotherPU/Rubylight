@@ -4,7 +4,8 @@
 use super::{
     BitrateAdaptation, Config, DisplayAdjust, MAX_STREAM_RESOLUTION, PrivacyCurtainMode,
     QuickSuspendMode, RemoteTakeoverConfirm, RemoveRemoteMonitor, SwapChainChoice, TouchMode,
-    UpdatesMode, invalid, parse_boolean, parse_integer, parse_max_stream_resolution, unquote,
+    UpdatesMode, invalid, parse_boolean, parse_display_sizes, parse_integer,
+    parse_max_stream_resolution, unquote,
 };
 use anyhow::{Result, bail};
 use std::path::PathBuf;
@@ -606,6 +607,9 @@ pub(super) fn validate_changed(next: &Config, changed: &dyn Fn(&str) -> bool) ->
         && !parse_integer(&next.values["nvenc_min_qp_av1"]).is_some_and(|n| (0..=255).contains(&n))
     {
         bail!("nvenc_min_qp_av1 must be between 0 and 255");
+    }
+    if changed("virtual_display_sizes") {
+        parse_display_sizes(&next.list("virtual_display_sizes"))?;
     }
     if changed("virtual_display_d3d12")
         && SwapChainChoice::parse(&next.values["virtual_display_d3d12"]).is_none()

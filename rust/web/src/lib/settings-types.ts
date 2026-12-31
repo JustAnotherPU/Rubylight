@@ -70,6 +70,8 @@ export type Control =
   | { kind: 'server-commands' }
   /** Shared folders: [{id, name, path}], an id given to each new folder from its name. */
   | { kind: 'folders' }
+  /** The player's own display sizes, stored as a JSON array of "1280x1024" or "1280x1024@75". */
+  | { kind: 'display-sizes' }
   /** Generic ROM-folder emulator profiles: [{id, name, emulator, args, rom_dir, extensions, recursive}]. */
   | { kind: 'rom-profiles' }
   /** A display, chosen from the host's displays (empty = automatic). */
@@ -166,6 +168,12 @@ export const NATIVE_ENCODERS = '@native_encoders';
  * later): false where it cannot, absent where the host does not say.
  */
 export const VIRTUAL_DISPLAY_OS = '@virtual_display_os';
+
+/**
+ * Not a setting: cautionWhen also gets, under this name, whether the installed virtual display
+ * driver takes the player's own sizes: absent where the host does not say.
+ */
+export const VIRTUAL_DISPLAY_SIZES = '@virtual_display_sizes';
 
 /**
  * Not a setting: visibleWhen also gets the image enhancements this host

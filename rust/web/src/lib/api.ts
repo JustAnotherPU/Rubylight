@@ -1,5 +1,6 @@
 // Typed client for the Rubylight admin API (/api on the console port).
 // Sessions live in HttpOnly cookies; writes carry the session's CSRF token.
+import type { BeforeSignIn } from './before-sign-in';
 import { polled } from './format';
 import { hostWords, t } from './i18n';
 import type {
@@ -749,6 +750,8 @@ export const api = {
   host: {
     autostart: () => get<{ enabled: boolean | null }>("/api/autostart"),
     setAutostart: (enabled: boolean) => post<{ enabled: boolean }>("/api/autostart", { enabled }),
+    beforeSignIn: () => get<BeforeSignIn>("/api/before-sign-in"),
+    setBeforeSignIn: (enabled: boolean) => post<BeforeSignIn>("/api/before-sign-in", { enabled }),
     restart: () => post<Ok>('/api/restart'),
     quit: () => post<Ok>('/api/quit'),
   },
