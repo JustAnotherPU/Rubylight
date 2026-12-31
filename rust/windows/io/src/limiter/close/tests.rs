@@ -89,6 +89,17 @@ fn lives(pid: u32) -> bool {
     let all = crate::process::processes().unwrap();
     all.iter().any(|process| process.pid == pid)
 }
+/// Windows may still list a process for a moment after its end.
+fn ends(pid: u32) -> bool {
+    let until = Instant::now() + Duration::from_secs(10);
+    while lives(pid) {
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
 fn end(pid: u32) {
     let pid = pid.to_string();
     let ended = std::process::Command::new("taskkill")
@@ -153,7 +164,7 @@ fn it_waits_for_the_users_limit_and_starts_over_with_each_stream() {
     assert!(host.looks(3141, &[], true), "a game runs");
     assert!(lives(pid));
     assert!(!host.looks(3142, &[], false));
-    assert!(!lives(pid));
+    assert!(ends(pid));
 }
 
 #[test]
