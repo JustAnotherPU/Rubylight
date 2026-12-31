@@ -73,6 +73,7 @@ Homebrew also keeps **Start at login** when you run `brew reinstall --cask rubyl
 Choose **Check for updates** from the menu, or open **Settings → This Mac → Updates**. Install now
 ends streams. Install when idle waits until streams and apps have stopped. The host checks the
 GitHub download and signing certificate, then restarts. Settings and pairings stay in your profile.
+If an update can't be installed, Home and the menu bar say why.
 To go back, quit Rubylight and replace it with the copy in the **Rubylight Previous** folder beside
 the app. Rubylight keeps the previous version only.
 
