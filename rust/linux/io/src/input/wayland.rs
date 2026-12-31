@@ -289,9 +289,11 @@ pub(super) fn keymap() -> Result<Vec<u8>> {
     Ok(keymap)
 }
 
-/// One turn of a wheel, up and left negative, 15 units a notch: as whole notches when it is made of
-/// nothing else, or as a distance alone. Programs add the two up when they get both, and X programs
-/// get their wheel clicks from either.
+/// One turn of a wheel, up and left negative: as whole notches when it is made of nothing else, or
+/// as a distance alone. Programs add the two up when they get both, and X programs get their wheel
+/// clicks from either.
+/// Whole notches come with the 15 units a real wheel has. A distance alone is 10 a notch, by which
+/// XWayland, SDL, Qt, GTK 3 and Chromium divide it. GTK 4 takes it for pixels.
 fn wheel(code: u16, value: i32) -> Option<(Axis, f64, Option<i32>)> {
     let (axis, value) = match code {
         // Evdev counts up as positive, Wayland as negative.
@@ -300,7 +302,14 @@ fn wheel(code: u16, value: i32) -> Option<(Axis, f64, Option<i32>)> {
         _ => return None,
     };
     let notches = (value % 120 == 0).then_some(value / 120);
-    (value != 0).then_some((axis, f64::from(value) * 15. / 120., notches))
+    let distance = if notches.is_some() {
+        f64::from(value) * 15. / 120.
+    } else {
+        // Wayland counts in 256ths and cuts off the rest, and three thirds would be no notch.
+        let parts = f64::from(value) * 10. * 256. / 120.;
+        parts.abs().ceil().copysign(parts) / 256.
+    };
+    (value != 0).then_some((axis, distance, notches))
 }
 
 #[test]
@@ -312,15 +321,20 @@ fn a_scroll_is_whole_notches_or_smooth_and_never_both() {
         each.collect()
     };
     let (up, right) = (Axis::VerticalScroll, Axis::HorizontalScroll);
-    // Three thirds of a notch, as the device reports them: the last one completes it.
-    assert_eq!(turned(&[(11, 40)]), [(up, -5., None)]);
-    assert_eq!(turned(&[(11, 40), (8, 1)]), [(up, -5., None)]);
+    // Halves of a notch, as the device reports them: the second one completes it.
+    assert_eq!(turned(&[(11, 60)]), [(up, -5., None)]);
+    assert_eq!(turned(&[(11, 60), (8, 1)]), [(up, -5., None)]);
     // More than a notch, but not two.
-    assert_eq!(turned(&[(11, -180), (8, -1)]), [(up, 22.5, None)]);
+    assert_eq!(turned(&[(11, -180), (8, -1)]), [(up, 15., None)]);
     // Two notches of a plain wheel.
     assert_eq!(turned(&[(12, 240), (6, 2)]), [(right, 30., Some(2))]);
     // No turn: a distance of zero would tell programs that the scrolling has ended.
     assert_eq!(turned(&[(11, 0)]), []);
+    // However finely a notch is divided, it is a whole one in the end and hardly more.
+    for steps in [2, 3, 4, 8, 12, 15] {
+        let sent = (wheel(12, 120 / steps).unwrap().1 * 256.) as i32 * steps;
+        assert!((2_560..2_600).contains(&sent), "{steps}: {sent}");
+    }
 }
 
 #[test]
