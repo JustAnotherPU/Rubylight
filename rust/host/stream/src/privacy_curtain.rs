@@ -72,6 +72,8 @@ enum ActiveCurtain {
 struct FakeCurtain {
     monitors: u32,
     total: u32,
+    /// Like Linux and macOS: another target needs new surfaces.
+    fixed: bool,
     on_drop: Option<Box<dyn FnOnce() + Send>>,
 }
 
@@ -95,7 +97,7 @@ impl ActiveCurtain {
             #[cfg(not(windows))]
             Self::Platform { .. } => false,
             #[cfg(test)]
-            Self::Fake(_) => true,
+            Self::Fake(fake) => !fake.fixed,
         }
     }
 
@@ -282,6 +284,7 @@ struct Inner {
     leases: HashMap<String, Lease>,
     retry_at: Option<Instant>,
     state: CurtainState,
+    /// What `handle` was raised for; None once a raise for something newer failed.
     active_key: Option<Key>,
     handle: Option<ActiveCurtain>,
     /// Monotonic generation bumped on every handle replacement or emergency dismiss so a
@@ -289,6 +292,20 @@ struct Inner {
     generation: u64,
     #[cfg(not(target_os = "macos"))]
     locale: String,
+}
+
+impl Inner {
+    /// Surfaces left from an earlier target cover the wrong monitors, however healthy they are.
+    fn coverage(&self) -> Coverage {
+        let mut sample = self
+            .handle
+            .as_ref()
+            .map_or_else(Coverage::default, ActiveCurtain::coverage);
+        if self.active_key.is_none() {
+            sample.covered = 0;
+        }
+        sample
+    }
 }
 
 /// Only the latest request matters. A pending task always samples the current
@@ -586,10 +603,7 @@ impl PrivacyCurtain {
     pub fn snapshot(&self, can_toggle: bool) -> CurtainSnapshot {
         let inner = self.lock();
         let desired = inner.state.desired();
-        let coverage = inner
-            .handle
-            .as_ref()
-            .map_or_else(Coverage::default, ActiveCurtain::coverage);
+        let coverage = inner.coverage();
         let active = desired.active && coverage.complete();
         let monitors_covered = if desired.active { coverage.covered } else { 0 };
         CurtainSnapshot {
@@ -656,21 +670,20 @@ impl PrivacyCurtain {
         if inner.leases.is_empty() {
             return;
         }
+        let up = inner.state.raised();
+        let coverage = if up {
+            inner.coverage()
+        } else {
+            Coverage::default()
+        };
         let Inner {
             state,
             leases,
             handle,
             retry_at,
+            active_key,
             ..
         } = &mut *inner;
-        let up = state.raised();
-        let coverage = if up {
-            handle
-                .as_ref()
-                .map_or_else(Coverage::default, ActiveCurtain::coverage)
-        } else {
-            Coverage::default()
-        };
         // The Windows worker can replace a missing popup between two session ticks.
         #[cfg(windows)]
         let repaired =
@@ -709,7 +722,7 @@ impl PrivacyCurtain {
         // Its own callback cannot join the thread that delivered the key.
         let retry = retry_at.is_none_or(|at| now >= at)
             && if up {
-                handle.as_ref().is_none_or(ActiveCurtain::needs_retry)
+                active_key.is_none() || handle.as_ref().is_none_or(ActiveCurtain::needs_retry)
             } else {
                 handle.is_some()
             };
@@ -887,6 +900,11 @@ impl PrivacyCurtain {
             }
             Err(error) => {
                 tracing::warn!(%error, "could not raise physical monitor privacy curtain");
+                // The earlier surfaces stay up meanwhile, and the session tick tries again.
+                let mut inner = self.lock();
+                if inner.generation == raise_gen {
+                    inner.active_key = None;
+                }
             }
         }
         persist(&self.inner, &self.writer, profile_dir);
@@ -910,12 +928,7 @@ impl StreamCurtainGuard {
             if !state.state.requested(&self.session_id) {
                 return true;
             }
-            if state.state.raised()
-                && state
-                    .handle
-                    .as_ref()
-                    .is_some_and(|h| h.coverage().complete())
-            {
+            if state.state.raised() && state.coverage().complete() {
                 return true;
             }
             let left = deadline.saturating_duration_since(Instant::now());
@@ -979,6 +992,7 @@ mod tests {
             Ok(ActiveCurtain::Fake(FakeCurtain {
                 monitors: self.monitors,
                 total: self.monitors,
+                fixed: false,
                 on_drop: None,
             }))
         }
@@ -1104,6 +1118,7 @@ mod tests {
                 Ok(ActiveCurtain::Fake(FakeCurtain {
                     monitors: 1,
                     total: 1,
+                    fixed: false,
                     on_drop: None,
                 }))
             }
@@ -1369,6 +1384,60 @@ mod tests {
         }
     }
 
+    /// Linux and macOS: the stream moved to another display, and the cover for it failed.
+    #[test]
+    fn a_cover_that_failed_for_a_new_target_is_tried_again() {
+        use crate::state::test_support::Fixture;
+        use butterpollo_session::session::Role;
+        struct FailsOnce(AtomicUsize);
+        impl Backend for FailsOnce {
+            fn raise(
+                &self,
+                _: &PrivacyCurtain,
+                _: &DesiredCurtain,
+                _: Arc<dyn Fn() + Send + Sync>,
+                _: &dyn Fn() -> bool,
+            ) -> anyhow::Result<ActiveCurtain> {
+                let n = self.0.fetch_add(1, Ordering::SeqCst);
+                anyhow::ensure!(n != 1, "display setup busy");
+                Ok(ActiveCurtain::Fake(FakeCurtain {
+                    monitors: 1,
+                    total: 1,
+                    fixed: true,
+                    on_drop: None,
+                }))
+            }
+        }
+        let f = Fixture::new();
+        let s = f.session(f.client(0), Role::Stream);
+        let backend = Arc::new(FailsOnce(AtomicUsize::new(0)));
+        let curtain = PrivacyCurtain::with_backend(backend.clone());
+        let config = Config::parse("privacy_curtain_mode = blank\n").unwrap();
+        let dir = &f.host.directory;
+        let _guard = curtain
+            .begin_stream(s.launch.id.clone(), &config, Some("A".into()), dir)
+            .watch(&s, true);
+        settled(&curtain);
+        assert!(curtain.snapshot(true).coverage_complete);
+
+        assert!(curtain.lock().state.retarget(&s.launch.id, "B".into()));
+        curtain.enqueue(dir);
+        settled(&curtain);
+        // The cover for A stays up, but nobody is told that the monitors are covered.
+        assert!(curtain.lock().handle.is_some());
+        assert!(!curtain.snapshot(true).coverage_complete);
+
+        let now = Instant::now();
+        curtain.tick_at(&f.host, now);
+        settled(&curtain);
+        assert_eq!(backend.0.load(Ordering::SeqCst), 3);
+        assert!(curtain.snapshot(true).coverage_complete);
+        curtain.tick_at(&f.host, now + Duration::from_secs(4));
+        settled(&curtain);
+        assert_eq!(backend.0.load(Ordering::SeqCst), 3);
+        assert!(!s.stopping());
+    }
+
     #[test]
     fn overlapping_apply_drops_replaced_handle_outside_lock_and_checks_full_key() {
         let dir = TempDir::new("overlap");
@@ -1416,6 +1485,7 @@ mod tests {
                 Ok(ActiveCurtain::Fake(FakeCurtain {
                     monitors: (n + 1) as u32,
                     total: (n + 1) as u32,
+                    fixed: false,
                     on_drop: Some(Box::new(move || {
                         // Must not deadlock / fail try_lock when replaced.
                         let _guard = inner_arc
