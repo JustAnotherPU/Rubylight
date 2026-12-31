@@ -156,6 +156,36 @@ RunLoop.main.run()
             self.assertEqual([run.split()[1:] for run in runs], [["first"], ["--background"]])
             self.assertNotEqual(runs[0].split()[0], runs[1].split()[0])
 
+    def test_a_new_program_tells_what_is_allowed(self):
+        # The menu app itself keeps the answer it got when it started.
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            program = root / "program"
+            program.write_text('#!/bin/sh\n[ "$1 $2" = "--preflight Privacy_ScreenCapture" ]\n')
+            program.chmod(0o755)
+            main = root / "main.swift"
+            main.write_text("""
+import AppKit
+final class Menu {
+    var checking: Timer?
+    var inputEnabled = true
+    var send: (String) -> Void = { _ in }
+}
+let bundle = Bundle.main
+let executable = URL(fileURLWithPath: CommandLine.arguments[1])
+allowed(.screen, by: executable) { screen in
+    allowed(.control, by: executable) { control in
+        print(screen, control)
+        exit(0)
+    }
+}
+RunLoop.main.run()
+""")
+            binary = root / "test"
+            subprocess.run(["xcrun", "swiftc", Path(__file__).with_name("Permissions.swift"), main, "-o", binary],
+                           check=True)
+            self.assertEqual(subprocess.check_output([binary, program], text=True), "true false\n")
+
     def test_library_paths_and_os_floor(self):
         with patch.object(package, "run"), patch.object(package.desktop, "minimum_version") as minimum, \
                 patch.object(package.desktop, "dependencies") as libraries:

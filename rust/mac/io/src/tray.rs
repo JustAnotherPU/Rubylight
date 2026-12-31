@@ -192,7 +192,12 @@ impl Tray {
     }
 }
 pub fn setup(port: u16, config: &butterpollo_config::config::Config) {
-    let _ = send(json!({"port":port,"input":crate::permission::needs_input(config)}));
+    settings_saved(config);
+    let _ = send(json!({"port":port}));
+}
+/// Whether the menu's Review permissions has to ask for control of the Mac too.
+pub fn settings_saved(config: &butterpollo_config::config::Config) {
+    let _ = send(json!({"input":crate::permission::needs_input(config)}));
 }
 pub fn open_web(port: u16) -> Result<()> {
     open_web_page(port, PAGE_HOME)

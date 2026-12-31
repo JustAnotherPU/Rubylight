@@ -40,14 +40,38 @@ enum Permission: String, CaseIterable {
     }
 }
 
+/// macOS answers a running program with what held when it started, so a new one asks.
+func allowed(_ permission: Permission, by program: URL, _ answer: @escaping (Bool) -> Void) {
+    let probe = Process()
+    probe.executableURL = program
+    probe.arguments = ["--preflight", permission.rawValue]
+    probe.terminationHandler = { process in
+        let yes = process.terminationReason == .exit && process.terminationStatus == 0
+        DispatchQueue.main.async { answer(yes) }
+    }
+    do { try probe.run() } catch {
+        answer(permission == .screen ? CGPreflightScreenCaptureAccess() : CGPreflightPostEventAccess())
+    }
+}
+
 extension Menu {
     func permissions(first: Bool = false) {
         checking?.invalidate()
-        if !CGPreflightScreenCaptureAccess() { ask(.screen) }
-        else if inputEnabled && !CGPreflightPostEventAccess() { ask(.control) }
-        else if !first {
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy")!)
+        allowed(.screen, by: executable) { screen in
+            guard screen else { return self.ask(.screen) }
+            // Allowed in System Settings meanwhile: only a new start can use it.
+            guard CGPreflightScreenCaptureAccess() else { return self.send("restart") }
+            self.review(control: self.inputEnabled) {
+                guard !first else { return }
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy")!)
+            }
         }
+    }
+
+    /// Asks for control where it is wanted and missing, and goes on otherwise.
+    private func review(control wanted: Bool, restart: Bool = false, _ next: @escaping () -> Void) {
+        guard wanted else { return next() }
+        allowed(.control, by: executable) { $0 ? next() : self.ask(.control, restart: restart) }
     }
 
     private func ask(_ permission: Permission, restart: Bool = false) {
@@ -64,21 +88,13 @@ extension Menu {
         let deadline = Date().addingTimeInterval(300)
         checking = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] timer in
             guard let self, Date() < deadline else { timer.invalidate(); return }
-            let probe = Process()
-            probe.executableURL = executable
-            probe.arguments = ["--preflight", permission.rawValue]
-            probe.terminationHandler = { process in
-                if process.terminationReason == .exit && process.terminationStatus == 0 {
-                    DispatchQueue.main.async {
-                        guard timer.isValid else { return }
-                        timer.invalidate()
-                        if permission == .screen && self.inputEnabled && !CGPreflightPostEventAccess() {
-                            self.ask(.control, restart: true)
-                        } else { self.send("restart") }
-                    }
+            allowed(permission, by: executable) { yes in
+                guard yes, timer.isValid else { return }
+                timer.invalidate()
+                self.review(control: permission == .screen && self.inputEnabled, restart: true) {
+                    self.send("restart")
                 }
             }
-            try? probe.run()
         }
     }
 }

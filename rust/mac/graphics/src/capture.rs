@@ -328,7 +328,7 @@ impl Capture {
         );
         ensure!(
             objc2_core_graphics::CGPreflightScreenCaptureAccess(),
-            "Allow Rubylight in System Settings > Privacy & Security > Screen & System Audio Recording, then restart Rubylight."
+            NOT_ALLOWED
         );
         let mut gpu = Device::for_display(
             name,
@@ -415,6 +415,8 @@ impl Capture {
         crate::device_loss::DeviceLost::capture(&self.gpu)
     }
 }
+
+const NOT_ALLOWED: &str = "Allow Rubylight in System Settings > Privacy & Security > Screen & System Audio Recording, then restart Rubylight.";
 
 /// Canonical HDR capture is available on Apple silicon from macOS 15.
 pub fn hdr_capture_available() -> bool {

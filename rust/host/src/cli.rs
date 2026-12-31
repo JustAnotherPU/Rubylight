@@ -66,6 +66,10 @@ pub struct Args {
     #[cfg(target_os = "macos")]
     #[arg(long, hide = true, exclusive = true, num_args = 2)]
     watch_mac_usb: Option<Vec<String>>,
+    /// Exits with what macOS allows a program that starts now.
+    #[cfg(target_os = "macos")]
+    #[arg(long, hide = true, exclusive = true)]
+    allowed: bool,
     /// Keeps this display the main one until standard input closes. The host runs it for a stream.
     #[cfg(target_os = "macos")]
     #[arg(long, hide = true, exclusive = true, value_name = "ID")]
@@ -185,6 +189,10 @@ pub fn run() -> Result<()> {
     #[cfg(target_os = "macos")]
     if let Some(profile) = &args.watch_mac_audio {
         return butterpollo_win_io::audio_route::watch_mac_audio(profile);
+    }
+    #[cfg(target_os = "macos")]
+    if args.allowed {
+        std::process::exit(butterpollo_win_io::permission::answer());
     }
     #[cfg(target_os = "macos")]
     if let Some(display) = args.hold_main_display {
