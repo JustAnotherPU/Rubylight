@@ -451,6 +451,37 @@ class Runs(unittest.TestCase):
         code, said = self.quiet(under_way='9.9.0')
         self.assertEqual((code, said.splitlines()[-1]), (0, 'go=false'))
 
+    def test_a_few_answers_that_did_not_come_cost_no_beta(self):
+        def flaky(failures, answer):
+            """Fails so often in a row, before each answer."""
+            asked = []
+
+            def ask(*_, **__):
+                asked.append(1)
+                if len(asked) % (failures + 1):
+                    raise RuntimeError('gh: HTTP 502')
+                return answer
+            return ask
+
+        def quiet(failures):
+            with patch.object(signed_files, 'others', flaky(failures, None)):
+                return self.call('quiet', 'v9.8.1-beta.1', 'c' * 40, tagged=flaky(failures, ['c' * 40]), under_way=flaky(failures, None),
+                                 releases=lambda: [release(f'v{FULL}')], signing_logins=type('Logins', (), {'refusal': flaky(failures, None)}))
+        self.assertEqual(quiet(9)[0], 0)
+        self.assertTrue(quiet(9)[1].endswith('go=true\n'))
+        # Without an answer in the end there is no login.
+        self.assertRaisesRegex(RuntimeError, 'HTTP 502', quiet, 10)
+
+        def clean(failures):
+            sent = []
+            with (patch.object(signed_files, 'kept', flaky(failures, [{'id': 1, 'run': 6, 'expired': False}])),
+                  patch.object(signed_files, 'artifacts', lambda *_: [])):
+                self.assertEqual(self.call('clean', '5', 'v9.8.1-beta.1', send=lambda *call, repository=None: sent.append(call),
+                                           releases=flaky(failures, []), tagged=flaky(failures, ['c']), api=flaky(failures, []))[0], 0)
+            return sent
+        self.assertEqual(clean(3), [('DELETE', 'git/refs/tags/v9.8.1-beta.1'), ('DELETE', 'actions/artifacts/1')])
+        self.assertRaisesRegex(RuntimeError, 'HTTP 502', clean, 10)
+
     def test_every_login_asks_right_before_it(self):
         sign = "${{ env.SIGN == 'true' }}"
         for workflow, job, script, condition in (

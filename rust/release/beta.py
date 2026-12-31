@@ -358,21 +358,33 @@ def ready(tag, commit):
         raise Refused(f'{tag} is not newer than the full release {full}')
 
 
+def patient(ask, tries=10):
+    """What `ask` answers. One answer of GitHub's that didn't come must not cost the beta, only ten in a row. A Refused is an answer."""
+    for left in reversed(range(tries)):
+        try:
+            return ask()
+        except (RuntimeError, ValueError, subprocess.SubprocessError) as reason:
+            if not left:
+                raise
+            print(f'asking again: {reason}', flush=True)
+            time.sleep(30)
+
+
 def quiet(tag, commit, minutes=180):
-    ready(tag, commit)
+    patient(lambda: ready(tag, commit))
     end = time.monotonic() + minutes * 60
     while True:
         try:
-            signed_files.others()
+            patient(signed_files.others)
             break
         except Refused as reason:
             if time.monotonic() > end:
                 raise
             print(reason, flush=True)
             time.sleep(180)
-    if why := signing_logins.refusal():
+    if why := patient(lambda: signing_logins.refusal()):
         raise Refused(why)
-    if version := under_way(newest(releases(), beta=False)):
+    if version := patient(lambda: under_way(newest(releases(), beta=False))):
         print(f'::notice::the release of {version} began meanwhile: the beta gives way')
         return output(go=False)
     output(go=True)
@@ -389,16 +401,9 @@ def start(workflow, values):
 
 
 def wait(run, minutes):
-    end, failures = time.monotonic() + minutes * 60, 0
+    end = time.monotonic() + minutes * 60
     while True:
-        try:
-            [now] = api(f'actions/runs/{run}', '{status, conclusion} | tojson')
-            failures = 0
-        except (RuntimeError, ValueError, subprocess.SubprocessError):
-            # One answer that didn't come must not cost the beta.
-            now, failures = {'status': None}, failures + 1
-            if failures == 10:
-                raise
+        [now] = patient(lambda: api(f'actions/runs/{run}', '{status, conclusion} | tojson'))
         if now['status'] == 'completed':
             if now['conclusion'] != 'success':
                 raise Refused(f'{PAGE}/actions/runs/{run} ended with {now["conclusion"]}')
@@ -426,7 +431,7 @@ def clean(run, tag, mac=None, minutes=60):
     """Also after a run that was stopped while the files were being signed: they come when the Signing check ends. Stops the Mac build."""
     if not (key(tag) and '-' in tag):
         raise Refused(f'{tag} is no beta')
-    made = [made for made in releases() if made['tag'] == tag]
+    made = [made for made in patient(releases) if made['tag'] == tag]
     if any(not one['draft'] for one in made):
         raise Refused(f'{tag} is published, so nothing of it is deleted')
     if mac:
@@ -434,16 +439,16 @@ def clean(run, tag, mac=None, minutes=60):
             send('POST', f'actions/runs/{mac}/cancel')
         except Refused as reason:
             print(reason)  # It had ended.
-    if delete(tag, made, tagged(tag)):
+    if delete(tag, made, patient(lambda: tagged(tag))):
         print(f'::notice::deleted what {tag} left, a beta that was not published')
     end = time.monotonic() + minutes * 60
     going = 'select(.status != "completed") | .id | tojson'
-    while busy := (api('actions/workflows/signing-check.yml/runs', f'.workflow_runs[] | {going}')
-                   + (api(f'actions/runs/{mac}', going) if mac else [])):
+    while busy := patient(lambda: api('actions/workflows/signing-check.yml/runs', f'.workflow_runs[] | {going}')
+                          + (api(f'actions/runs/{mac}', going) if mac else [])):
         if time.monotonic() > end:
             raise Refused(f'run {busy[0]} is still not done. Delete the signed files it may leave by hand: {signed_files.KEPT}{run}, {MAC_IMAGE}*')
         time.sleep(30)
-    forget([{'id': run}], macs=[{'id': mac}] if mac else [])
+    patient(lambda: forget([{'id': run}], macs=[{'id': mac}] if mac else []))
 
 
 def mac_images(run):
