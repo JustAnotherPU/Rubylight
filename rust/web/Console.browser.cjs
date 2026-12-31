@@ -1040,8 +1040,10 @@ test('Home keeps ordinary streaming separate from Work setup and protects edits 
   const main = page.getByRole('main');
   await main.getByRole('heading', { name: 'Ready to play' }).waitFor();
   assert.equal(reads, 0, 'Windows discovery belongs to Work');
-  const work = main.getByRole('link', { name: /Work.*Check availability/ });
-  await work.press('Enter');
+  // Until Work is set up on this PC, Home is about games: Work has its page in the menu.
+  assert.equal(await main.getByRole('navigation', { name: 'Work' }).count(), 0);
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('link', { name: 'Work', exact: true }).press('Enter');
   await main.getByRole('heading', { name: 'Set up Work' }).waitFor();
   await main.getByRole('heading', { name: 'Device access' }).waitFor();
   const button = await main.getByRole('button', { name: 'Set up', exact: true }).boundingBox();

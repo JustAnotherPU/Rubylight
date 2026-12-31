@@ -277,15 +277,10 @@
       ? workOverview.agent
       : null,
   );
+  // Home shows Work once this PC has it set up. Before that its page is in the menu: whoever came for games
+  // took the card for a step to do.
   const workCard = $derived.by(() => {
-    if (!workOverview) {
-      return {
-        href: '/workstations',
-        mode: 'Check availability',
-        detail: linuxHost ? 'Review device access for a private desktop.' : 'Review device access for a separate Windows desktop.',
-        tone: 'accent' as 'accent' | 'ok' | 'warn' | 'danger',
-      };
-    }
+    if (!workOverview || macHost) return null;
     const href = workOverview.next_action?.href ?? '/workstations';
     if (workOverview.emergency) {
       return {
@@ -718,15 +713,15 @@
 {/if}
 
 <!-- Opening Workstations checks the host. Home reads only additive summary fields from metadata/status. -->
-{#snippet workstations()}
+{#snippet workstations(card: NonNullable<typeof workCard>)}
   <nav class="work" aria-label="Work" bind:this={workElement} onpointerleave={placeWork} onfocusout={() => setTimeout(placeWork)}>
-    <a class="work-link" href={workCard.href} use:link>
+    <a class="work-link" href={card.href} use:link>
       <span class="work-icon"><Icon name="monitor" size={22} /></span>
       <span class="work-copy">
         <strong>Work</strong>
-        <span>{workCard.detail}</span>
+        <span>{card.detail}</span>
       </span>
-      <span class="mode {workCard.tone}">{workCard.mode}</span>
+      <span class="mode {card.tone}">{card.mode}</span>
       <Icon name="chevron" size={17} />
     </a>
     {#if workUrl || workAgent}
@@ -746,7 +741,7 @@
   </nav>
 {/snippet}
 
-{#if workFirst && !macHost}{@render workstations()}{/if}
+{#if workFirst && workCard}{@render workstations(workCard)}{/if}
 
 <section class="games" aria-label="Games">
   <div class="games-heading">
@@ -784,7 +779,7 @@
 {#if invites && paired}
   <InviteCard {invites} onchange={syncInvites} />
 {/if}
-{#if !workFirst && !macHost}{@render workstations()}{/if}
+{#if !workFirst && workCard}{@render workstations(workCard)}{/if}
 
 <style>
   .anchor {
