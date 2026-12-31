@@ -1124,6 +1124,12 @@ client/app/src/main/java/com/limelight/binding/video/: VendorLowLatencyKeys.java
 {MediaCodecSession,MediaCodecCodecSelector,MediaCodecDecoderRenderer}.java
 (Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
 
+2026-12-31 — Nightjar picks a display mode among those that show HDR, after
+qiin2333's commit ff50acee in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/502,
+GPL-3.0). Under client/app/src/main/java/com/limelight/: binding/video/DisplayModeChoice.java,
+GameVideoRefresh.java, GameStreamUiSetup.java and preferences/{PreferenceConfiguration,
+PreferenceReader,StreamSettingsDisplayOptions}.java (Moonlight Android, Cameron Gutman and contributors, GPL-3.0).
+
 2026-12-30 — Nightjar adapted the XRing HEVC options and fallback reported
 by KafuuChino657 in Moonlight V+ (https://github.com/qiin2333/moonlight-vplus/pull/1062,
 qiin2333 and contributors, GPL-3.0). Under client/app/src/main/java/com/limelight/
