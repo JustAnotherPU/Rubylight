@@ -8,8 +8,9 @@ curl -fsSL https://rubylight.de/install.sh | sh
 
 It downloads the package for your distribution from the
 [newest release](https://github.com/RamazanKara/Rubylight/releases/latest), checks it, installs it with
-your package manager and opens the console in your browser. Set a password there and pair your
-device. From then on Rubylight starts with your desktop.
+your package manager and opens the console in your browser. The browser warns once, because the page
+comes from your own PC: choose **Advanced**, then continue to localhost. Set a password there and pair
+your device. From then on Rubylight starts with your desktop.
 
 The same command updates an installed copy. [Read the script](../packaging/linux/install.sh) first if you
 like: it is short.
@@ -115,10 +116,12 @@ sudo modprobe -a uinput uhid && sudo udevadm control --reload && sudo udevadm tr
 
 ### If the first connection fails
 
-- **No console** — run `journalctl --user -u rubylight.service -b -n 30`. If another host
-  already uses the console port, `ss -ltnp 'sport = :47990'` identifies it. Stop that
-  host before running `rubylight-start`. If the user service manager is unavailable,
-  run `rubylight` in a terminal in your desktop session to see startup errors.
+- **No console** — run `journalctl --user -u rubylight.service -b -n 30`. If the user service manager
+  is unavailable, run `rubylight` in a terminal in your desktop session to see startup errors.
+- **The browser asks for a username and password in a window of its own** — that is another host on this
+  PC, such as Sunshine, which uses the same address. Open **Rubylight** from the applications menu
+  instead: beside another host, its first start takes ports of its own (from 48584) and opens the
+  right page. `ss -ltnp 'sport = :47990'` shows who has the usual port.
 - **The device cannot find the PC** — try its local address and check the console’s
   firewall warning. On a trusted network with the default ports, the streaming ports
   are TCP 47984, 47989 and 48010 and UDP 47998–48000. The admin console can stay local.
