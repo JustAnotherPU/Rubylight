@@ -241,6 +241,8 @@ and pyrowave_send/transport.rs. The PyroWave protocol attribution below applies.
 Nightjar shortened an internal output command name in
 client/protocol/desktop-media/src/steam_controller_2026/reports.rs and
 worker.rs. The Steam Controller (2026) attribution below applies.
+On 2026-12-31 it changed controller.rs, manager.rs and scan.rs in the same
+folder so what is held in Steam's menu waits until it is let go.
 
 For the Steam Machine receiver, Nightjar updated controller_identity.rs,
 sc26_hid.rs, the desktop steam_controller_2026 driver and Android's
