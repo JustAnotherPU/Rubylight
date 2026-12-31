@@ -228,6 +228,7 @@ fn follow_rate_change(
         let display = Arc::clone(prepared);
         let stream_rate = stream.fps_millihz();
         let client_name = s.launch.client.name.clone();
+        let policy = s.launch.limiter_policy.clone();
         if let Err(error) = std::thread::Builder::new()
             .name("retime-display".into())
             .spawn(move || {
@@ -238,6 +239,10 @@ fn follow_rate_change(
                     display.retime_virtual_live(target_rate, stream_rate, requested_hdr)
                 });
                 if applied.is_none() {
+                    let kept = display.given_refresh();
+                    if let (Some(kept), Some(policy)) = (kept, policy.lock().unwrap().as_mut()) {
+                        policy.display_rate = kept;
+                    }
                     tracing::warn!(
                         client = %client_name,
                         output = %output,

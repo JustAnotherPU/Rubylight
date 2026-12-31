@@ -1179,6 +1179,14 @@ impl Ready {
         self.live_retime_gen.load(Ordering::Acquire)
     }
 
+    /// The refresh the host last gave this stream's own virtual display. Where Windows refused
+    /// another one, a policy has to say this, or a game gets the blame for it (#460).
+    pub fn given_refresh(&self) -> Option<Rate> {
+        let prepared = self._state.lock().unwrap();
+        let (_, _, rate) = prepared.display.as_ref()?.virtual_current_mode()?;
+        Some(Rate(rate))
+    }
+
     /// Retime this stream's exclusively owned virtual display in place during a
     /// live FPS change, going through the virtual display lease so missing
     /// driver modes are offered, `VirtualDisplay` mode state stays synchronized,
@@ -1933,6 +1941,9 @@ pub fn retime(
                 wanted = %rate,
                 "the virtual display could not be raised to the stream's rate; keeping it, so the stream runs at its refresh"
             );
+            if let Some(kept) = display.given_refresh() {
+                display.framegen.lock().unwrap().display_rate = kept;
+            }
             return Ok(Ok(preparation));
         }
     };
