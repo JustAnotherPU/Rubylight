@@ -48,7 +48,7 @@ test('a report opens with what this PC knows filled in, in fields the form has',
   for (const field of ['version', 'pc']) assert.match(form, new RegExp(`^    id: ${field}$`, 'm'), field);
   // Without the PC's answer the form still opens, and no name or address of the PC is ever in it.
   assert.equal(new URL(reportUrl(null)).search, '?template=bug-report.yml');
-  assert.doesNotMatch(reportUrl({ ...pc, gpus: null, host_name: 'LIVINGROOM', pc_address: '192.168.4.20' }), /LIVINGROOM|192/);
+  assert.doesNotMatch(reportUrl({ ...pc, gpus: null, host_name: 'LIVINGROOM', pc_address: '192.168.6.20' }), /LIVINGROOM|192/);
   const { default: Panel } = await server.ssrLoadModule('/src/components/help/SupportBundlePanel.svelte');
   const { body } = render(Panel, { props: { metadata: pc } });
   assert.match(body, /<a class="button[^>]*href="https:\/\/github\.com\/RamazanKara\/Rubylight\/issues\/new\?[^>]*target="_blank"[^>]*rel="noreferrer"/);
@@ -83,7 +83,7 @@ test('Troubleshoot holds the recovery Help had, in the order of the page map, un
 test('Help draws this PC’s name and address with a copy button, and pairing one click away', async () => {
   const { default: ConnectionHelp } = await server.ssrLoadModule('/src/components/help/ConnectionHelp.svelte');
   const draw = (changes) =>
-    render(ConnectionHelp, { props: { metadata: { host_name: 'Gaming PC', pc_address: '192.168.4.20', pc_addresses: ['192.168.4.20', '10.0.0.7'], paired_devices: 2, ...changes } } }).body;
+    render(ConnectionHelp, { props: { metadata: { host_name: 'Gaming PC', pc_address: '192.168.6.20', pc_addresses: ['192.168.4.20', '10.0.0.7'], paired_devices: 2, ...changes } } }).body;
   const out = draw({});
   assert.match(out, /Gaming PC/);
   assert.match(out, /192\.168\.4\.20/);

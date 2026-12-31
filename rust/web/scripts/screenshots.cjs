@@ -87,7 +87,7 @@ const forms = process.env.SHOT_FORMS
   : { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } };
 
 const metadata = {
-  version: '3.0.0-rc.3', host_name: 'Gaming PC', pc_address: '192.168.4.20', pc_addresses: ['192.168.4.20'],
+  version: '3.0.0-rc.3', host_name: 'Gaming PC', pc_address: '192.168.6.20', pc_addresses: ['192.168.4.20'],
   paired_devices: 2, enable_pairing: false, warnings: JSON.parse(process.env.SHOT_WARNINGS || '[]'),
   encoder_status: { state: 'ready', h264: true, hevc: true, av1: true, pyrowave: true },
   capture_status: { displays: [{ display_name: 'DISPLAY1', adapter: 'AMD Radeon RX 7900 XT' }], virtual_display_configured: true },
