@@ -177,6 +177,8 @@ pub(crate) struct PacingConfig {
     /// tunnelled conventional one keeps its conservative WAN rate. `off` keeps its
     /// disabled software pacing, and a fixed rate keeps its own manual cap.
     pub wan_pacing: bool,
+    /// `packet_pacing = none`: Wi-Fi does not slow the stream either.
+    pub unpaced: bool,
 }
 
 impl PacingConfig {
@@ -191,11 +193,21 @@ impl PacingConfig {
                 config.packet_pacing(),
                 PacketPacing::Auto | PacketPacing::Always
             ),
+            unpaced: config.packet_pacing() == PacketPacing::Unpaced,
         }
     }
 
-    /// The receive buffer the sending rate keeps to. `packet_pacing = off` means off (#476), as it
-    /// does for the slower pace after a loss (`Config::keyframe_loss_pacing`).
+    /// Whether this stream is slowed as one over Wi-Fi.
+    pub(crate) fn paces_as_wireless(self, session: &Session, route: Link) -> bool {
+        !self.unpaced
+            && network_pacing::route_is_wireless(
+                route.wireless,
+                session.client_wireless_sets_route_pacing(),
+            )
+    }
+
+    /// The receive buffer the sending rate keeps to. `off` and `none` have none (#476), as they
+    /// have no slower pace after a loss (`Config::keyframe_loss_pacing`).
     pub(crate) fn recv_buf_kib(self, reported: u32) -> u32 {
         if self.manual_pacing_kbps > 0 || self.wan_pacing {
             reported
@@ -462,10 +474,7 @@ fn select_with_outer(
             pacing.manual_pacing_kbps,
             bitrate,
             route.bps,
-            network_pacing::route_is_wireless(
-                route.wireless,
-                session.client_wireless_sets_route_pacing(),
-            ),
+            pacing.paces_as_wireless(session, route),
             needed,
             client_link,
             pacing.follow_client_link,
@@ -618,6 +627,9 @@ fn preview_recovery_pace(
     route: Link,
 ) -> Pace {
     let mut pace = preview_pace_with(session, pacing, packetizer, period, peer, route);
+    if pacing.unpaced {
+        return pace;
+    }
     pace.bps = network_pacing::recovery_pace_bps(
         pace.bps,
         pace.safe,

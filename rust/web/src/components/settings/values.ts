@@ -135,7 +135,7 @@ export function textError(setting: Setting, text: string): string {
       ? ''
       : `“${clip(text.trim(), 20)}” is not a time of day. Enter one as HH:MM on the 24-hour clock, for example 03:00.`;
   }
-  if (setting.key === 'packet_pacing' && !/^(?:always|auto|off)$/i.test(text.trim())) return bitrateError(text);
+  if (setting.key === 'packet_pacing' && !/^(?:always|auto|none|off)$/i.test(text.trim())) return bitrateError(text);
   if (setting.key === 'gamescope_steam_profile') {
     return /^[a-zA-Z0-9_-]{1,64}$/.test(text) && !['__proto__', 'prototype', 'constructor'].includes(text)
       ? '' : 'Use a Steam profile name with up to 64 letters, numbers, underscores or hyphens.';

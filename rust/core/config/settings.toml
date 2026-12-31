@@ -2868,8 +2868,8 @@ category = "video"
 group = "Bitrate and network"
 label = "Packet pacing"
 description = "Controls how evenly video packets are spaced on the network. Set a fixed Mbps limit only for networks that drop traffic bursts."
-details = "Automatic enables adaptive pacing on Wi-Fi/cellular clients (H.264/HEVC/AV1) and route pacing on wired links. Always uses adaptive pacing for all streams including PyroWave. Off always keeps route pacing, even after losses or with a small receive buffer. A numeric value in Mbps sets a fixed pacing cap. Reconnect to apply."
-control = { kind = "text", placeholder = "120 Mbps", presets = [{ value = "auto", label = "Automatic (adaptive for Wi-Fi devices)" }, { value = "always", label = "Always adaptive" }, { value = "off", label = "Off" }] }
+details = "Automatic enables adaptive pacing on Wi-Fi/cellular clients (H.264/HEVC/AV1) and route pacing on wired links. Always uses adaptive pacing for all streams including PyroWave. Slower on Wi-Fi only sends at up to three times the bitrate over Wi-Fi and at full speed over a cable. Off sends every picture as fast as the network ports carry it, over Wi-Fi too, which can lose pictures on a weak connection. A numeric value in Mbps sets a fixed pacing cap. Reconnect to apply."
+control = { kind = "text", placeholder = "120 Mbps", presets = [{ value = "auto", label = "Automatic (adaptive for Wi-Fi devices)" }, { value = "always", label = "Always adaptive" }, { value = "off", label = "Slower on Wi-Fi only" }, { value = "none", label = "Off" }] }
 
 [[setting]]
 key = "bitrate_adaptation"

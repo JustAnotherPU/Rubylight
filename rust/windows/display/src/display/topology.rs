@@ -310,9 +310,31 @@ impl Topology {
         if !moved {
             return Ok(());
         }
-        self.restore()
-            .with_context(|| format!("placing {placed:?}"))?;
+        self.commit_positions(|paths, modes, flags| {
+            // SAFETY: The path and compacted mode slices live through this synchronous call.
+            unsafe { SetDisplayConfig(Some(paths), Some(modes), flags) }
+        })
+        .with_context(|| format!("placing {placed:?}"))?;
         super::end_trace::committed("positions", false);
+        Ok(())
+    }
+    /// Only positions changed, so ask Windows for the running timings first. Allowed to change
+    /// them, it retimes displays that stay on: a TV at 1080p120 fell to 60 Hz, at a stream's
+    /// start for as long as it lasted.
+    fn commit_positions(
+        &self,
+        mut submit: impl FnMut(
+            &[DISPLAYCONFIG_PATH_INFO],
+            &[DISPLAYCONFIG_MODE_INFO],
+            SET_DISPLAY_CONFIG_FLAGS,
+        ) -> i32,
+    ) -> Result<()> {
+        let (paths, modes) = super::hotplug::referenced_modes(&self.paths, &self.modes)?;
+        let exactly = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG;
+        if submit(&paths, &modes, exactly) != 0 {
+            check(submit(&paths, &modes, exactly | SDC_ALLOW_CHANGES))?;
+        }
+        Self::layout_written();
         Ok(())
     }
     pub fn query() -> Result<Self> {
