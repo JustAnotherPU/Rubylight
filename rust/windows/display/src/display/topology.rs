@@ -42,8 +42,8 @@ thread_local! {
     static LAYOUT_WRITES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 /// Submits a layout as it is, and only where Windows refuses that lets it adjust the modes. With
-/// `SDC_ALLOW_CHANGES` it retimes displays nobody asked it to: a monitor that only made room for
-/// the virtual display fell from 120 to 60 Hz for the whole stream.
+/// `SDC_ALLOW_CHANGES` it retimes displays nobody asked it to: a monitor beside the virtual display
+/// fell from 120 to 60 Hz when that one was placed or got another refresh.
 fn exactly_or_adjusted(submit: &mut dyn FnMut(SET_DISPLAY_CONFIG_FLAGS) -> i32) -> i32 {
     let exact = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG;
     match submit(exact) {
@@ -484,7 +484,7 @@ impl Topology {
                 Ok((topology, monitors))
             },
             mode,
-            Self::restore,
+            |topology| topology.submit(exactly_or_adjusted),
             |name, next| apply_mode_with(name, next, CDS_TYPE(0)),
         )
     }
