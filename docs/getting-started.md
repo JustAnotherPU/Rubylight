@@ -19,12 +19,12 @@ Upgrading an existing host: see [Upgrading](#upgrading). Moving a portable Apoll
 
 ## Install or run portable
 
-Choose the installer or ZIP from the [latest stable download](https://github.com/RamazanKara/Rubylight/releases/latest). Match the version number to your download. The examples below use the [release](https://github.com/RamazanKara/Rubylight/releases/tag/v8.3.0) that matches this source tree.
+Choose the installer or ZIP from the [latest stable download](https://github.com/RamazanKara/Rubylight/releases/latest). Match the version number to your download. The examples below use the [release](https://github.com/RamazanKara/Rubylight/releases/tag/v8.3.1) that matches this source tree.
 
 | Package | How to start | Use |
 | --- | --- | --- |
-| `rubylight-setup-8.3.0.exe` | Run the installer, then open **Rubylight** from the Start menu. | Normal use: the Windows service, start with Windows, virtual displays and virtual controllers. |
-| `rubylight-8.3.0-windows-x64.zip` | Extract the whole archive and open **Start Rubylight.exe**. | Trying the host on a physical display without installing anything. |
+| `rubylight-setup-8.3.1.exe` | Run the installer, then open **Rubylight** from the Start menu. | Normal use: the Windows service, start with Windows, virtual displays and virtual controllers. |
+| `rubylight-8.3.1-windows-x64.zip` | Extract the whole archive and open **Start Rubylight.exe**. | Trying the host on a physical display without installing anything. |
 
 The installer sets up the host, the Windows service, Rubylight's virtual display driver and the virtual gamepad driver for controllers. It is one page: choose **Install Rubylight**, then **Open Rubylight Console**. **Options…** on that page is for the rest: leave the gamepad driver out; **Install USB audio and haptics support**, which adds DualSense and Steam Deck USB audio and haptics through usbip-win2 (it can reconnect USB devices and may need a restart; see [DualSense USB audio and haptics](dualsense-haptics.md)); and **Turn on Wake-on-LAN**, which sets up the wired network adapters so a client can wake the PC. The last two are off by default, and the console offers Wake-on-LAN once a device is paired. Running a newer installer keeps your choices. If setup finds Vibepollo, Apollo or Sunshine, it asks: **replace** it, which imports its settings and paired devices and uninstalls it (the default), or [**keep it and install alongside**](#keep-another-host-and-install-alongside).
 

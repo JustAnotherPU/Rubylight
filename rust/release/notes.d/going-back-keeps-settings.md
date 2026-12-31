@@ -1,1 +1,0 @@
-- **Work and background games survive going back to 8.2.1.** One AMD setting left on its default was saved in a form 8.2.1 doesn't know, and those streams then didn't start there. The default is no longer written into the settings file.

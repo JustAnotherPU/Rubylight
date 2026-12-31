@@ -1,1 +1,0 @@
-- **“Ready to play” as soon as you are.** Home no longer warns about a codec your graphics card was built without, and what Rubylight merely chose for you no longer looks like a fault: it is listed under **Good to know**. Work appears on Home once you have set it up. Until then it is in the menu.

@@ -1,1 +1,0 @@
-- **All your games show again.** The game list limits are gone, so Moonlight and Nightjar list every game in your library again. To hide one, remove it under **Games**, or add it to **Excluded games** in its launcher’s options, behind the gear under **Games → Where your games come from**.
