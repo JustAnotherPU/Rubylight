@@ -1,7 +1,8 @@
 //! Which Steam game a stream shows (0x555D), so that Steam on the player's device can use that
 //! game's controller layout. Only for a launch that asked and plays at the PC
 //! (`extensions::running_game_stream`): the game Steam says runs, and until Steam has named one,
-//! the game the launch started.
+//! the game the launch started. While somebody else has a game of their own on this PC, Steam's
+//! answer may be that one, and nobody is told of it.
 
 use super::super::*;
 use super::peer::ControlPeer;
@@ -9,7 +10,7 @@ use super::socket::ControlSocket;
 use rubylight_protocol::running_game::{RUNNING_GAME_MESSAGE_TYPE, encode, is_store_number};
 use std::sync::atomic::AtomicU64;
 
-/// How often the PC's Steam is asked. A game takes seconds to start.
+/// How often the PC's Steam is asked, and who else plays. A game takes seconds to start.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
 /// Asks Steam off the control thread for as long as the peer holds it.
@@ -22,6 +23,9 @@ const SILENT: u64 = u64::MAX - 1;
 
 impl Watch {
     fn start() -> std::io::Result<Self> {
+        if cfg!(target_os = "macos") {
+            return Ok(Self(Arc::new(AtomicU64::new(SILENT))));
+        }
         let app = Arc::new(AtomicU64::new(UNASKED));
         let told = app.clone();
         std::thread::Builder::new()
@@ -37,19 +41,20 @@ impl Watch {
     }
 }
 
-/// One peer's running game: whether its stream asked, what Steam said last, and whether it ever
-/// named a game.
+/// One peer's running game: whether its stream asked, when to look again, what the device was told
+/// last, and whether Steam ever named a game.
 #[derive(Default)]
 pub(in crate::stream) struct PeerGame {
     checked: bool,
     watch: Option<Watch>,
-    heard: Option<u64>,
+    look_at: Option<Instant>,
+    told: Option<Option<u32>>,
     named: bool,
 }
 
 impl PeerGame {
     /// What the device is told when Steam says `steam` and the launch started the game `own`.
-    /// With `others` playing in the background, Steam's game may be theirs.
+    /// With `others` playing on their own, Steam's game may be theirs.
     fn shown(&mut self, steam: u64, own: Option<u32>, others: bool) -> Option<u32> {
         match u32::try_from(steam) {
             Ok(app) if app != 0 && !others => {
@@ -84,9 +89,14 @@ pub(super) fn send(
         return;
     };
     let steam = watch.0.load(Ordering::Acquire);
-    if steam == UNASKED || p.running_game.heard == Some(steam) {
+    let now = Instant::now();
+    if steam == UNASKED || p.running_game.look_at.is_some_and(|at| now < at) {
         return;
     }
+    p.running_game.look_at = Some(now + LOOK_EVERY);
+    let Some(others) = others_play(h, s) else {
+        return;
+    };
     let own = h
         .apps
         .read()
@@ -94,30 +104,47 @@ pub(super) fn send(
         .iter()
         .find(|app| app.id() == s.launch.app_id)
         .and_then(butterpollo_session::native::steam_app_id);
-    let app = p.running_game.shown(steam, own, others_play(h, s));
-    // A failed send leaves it due on the next pass.
+    let app = p.running_game.shown(steam, own, others);
+    if p.running_game.told == Some(app) {
+        return;
+    }
+    // A failed send leaves it due on the next look.
     if let Ok(message) = p.encrypt(s, RUNNING_GAME_MESSAGE_TYPE, &encode(app))
         && host
             .peer_mut(peer_id)
             .send(0, &Packet::new(message, PacketKind::Reliable))
             .is_ok()
     {
-        p.running_game.heard = Some(steam);
+        p.running_game.told = Some(app);
     }
 }
 
-/// Whether another device plays a game of its own beside this stream.
-fn others_play(h: &Shared, own: &Session) -> bool {
+/// Whether somebody else has a game of their own on this PC beside this stream. Their game runs on
+/// while they are away, and begins before their stream does. None while a game starts or ends.
+fn others_play(h: &Shared, own: &Session) -> Option<bool> {
+    // This stream plays at the PC, so neither of the two is its own.
+    #[cfg(target_os = "linux")]
+    if butterpollo_win_io::process::gamescope::reserved() {
+        return Some(true);
+    }
+    let current = h.current_app.try_lock().ok()?;
+    if current.as_ref().is_some_and(|app| app.background) {
+        return Some(true);
+    }
+    drop(current);
+    let apart = |launch: &Launch| {
+        launch.id != own.launch.id && (launch.runs_apart() || launch.background == Some(true))
+    };
     let sessions = h.sessions.lock().unwrap_or_else(PoisonError::into_inner);
-    sessions.active.values().any(|other| {
-        other.launch.id != own.launch.id
-            && (other.launch.runs_apart() || other.launch.background == Some(true))
-    })
+    let mut starting = sessions.pending.values().filter(|launch| launch.live());
+    let mut streams = sessions.active.values();
+    Some(starting.any(apart) || streams.any(|other| apart(&other.launch)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::test_support::Fixture;
 
     const PORTAL: Option<u32> = Some(620);
 
@@ -148,5 +175,57 @@ mod tests {
         let mut game = PeerGame::default();
         assert_eq!(game.shown(730, PORTAL, true), PORTAL);
         assert_eq!(game.shown(730, None, true), None);
+    }
+
+    #[test]
+    fn a_game_of_somebody_elses_is_noticed_before_during_and_after_their_stream() {
+        let f = Fixture::new();
+        let own = f.session(f.client(u32::MAX), Role::Stream);
+        let others = || others_play(&f.host, &own);
+        assert_eq!(others(), Some(false));
+        let theirs = |id: &str, change: fn(&mut Launch)| {
+            let mut launch = f.launch(f.client(u32::MAX), Role::Stream);
+            launch.id = id.into();
+            change(&mut launch);
+            launch
+        };
+        let sessions = || f.host.sessions.lock().unwrap();
+        // Somebody who watches or helps at the PC plays the same game.
+        let beside = theirs("beside", |_| {});
+        sessions().pending.insert("beside".into(), beside);
+        assert_eq!(others(), Some(false));
+        let marks: [fn(&mut Launch); 2] = [|l| l.background = Some(true), |l| l.isolated = true];
+        for change in marks {
+            let starts = theirs("theirs", change);
+            sessions().pending.insert("theirs".into(), starts);
+            assert_eq!(others(), Some(true), "before their picture");
+            sessions().pending.remove("theirs");
+            let streams = Session::new(theirs("theirs", change), Default::default());
+            sessions().active.insert("theirs".into(), streams);
+            assert_eq!(others(), Some(true), "while they stream");
+            sessions().active.remove("theirs");
+            assert_eq!(others(), Some(false));
+        }
+        // They are away, and their game runs on.
+        let mut app = crate::process::RunningApp::with_environment(
+            &butterpollo_session::state::App::desktop(),
+            Default::default(),
+        )
+        .unwrap();
+        app.background = true;
+        *f.host.current_app.lock().unwrap() = Some(app);
+        assert_eq!(others(), Some(true));
+        // While a game starts or ends nobody can say, and the control loop doesn't wait for it.
+        let busy = f.host.current_app.lock().unwrap();
+        assert_eq!(others(), None);
+        drop(busy);
+        *f.host.current_app.lock().unwrap() = None;
+        #[cfg(target_os = "linux")]
+        {
+            let private = butterpollo_win_io::process::gamescope::reserve(7).unwrap();
+            assert_eq!(others(), Some(true), "a private display");
+            drop(private);
+            assert_eq!(others(), Some(false));
+        }
     }
 }

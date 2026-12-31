@@ -486,7 +486,7 @@ The host says which game of the Steam store runs, so that Steam on the device ca
 
 It goes out on encrypted, reliable, ordered ENet channel 0 when the control connection starts and after each change. The number comes from the launched app while that runs, and from Steam on the PC (`RunningAppID` on Windows, Steam's own `reaper` process on Linux) for a game started during the stream. A Mac knows only the launched app. The host looks once a second, and only while a stream asked. Games added to Steam by hand have numbers above that range, which mean something on this one PC only: they count as none.
 
-Only the device that streams the desktop or the game hears it: no guest, co-op player, browser, remote monitor or second screen, and no stream that runs beside the PC's own screen. While another stream runs in the background, the host names only the stream's own launched game. A client ignores a message that is too short or has another version, and accepts extra bytes.
+Only the device that streams the desktop or the game hears it: no guest, co-op player, browser, remote monitor or second screen, and no stream that runs beside the PC's own screen. While somebody else has a game of their own on the PC (in the background, a private Gamescope display, a co-op instance or a Windows session of its own), the host names only the stream's own launched game. That holds from the start of their launch until their game ends, also while they are away. A client ignores a message that is too short or has another version, and accepts extra bytes.
 
 ### 0x555F guests changed (1 byte)
 
