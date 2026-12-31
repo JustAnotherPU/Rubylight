@@ -283,6 +283,95 @@ fn disabling_automatic_updates_cancels_an_automatic_queue_only() {
     assert_eq!(status(h)["update_check_interval"], 0);
     assert!(queue(h, false, false, None).is_err());
 }
+/// What a release check leaves while a full release and a newer beta are out.
+fn found_a_beta(h: &Shared, phase: &str) {
+    let release = |tag: &str| {
+        let version = tag.trim_start_matches('v');
+        json!({"tag_name":tag,"prerelease":tag.contains('-'),"assets":[
+            {"name":format!("rubylight-setup-{version}.exe")},
+            {"name":format!("rubylight-{version}-linux-x86_64.deb")}]})
+    };
+    *h.updates.lock().unwrap() = json!({"checking":false,"checked_at":now(),"phase":phase,
+        "queued_version":"v900.0.1-beta.2","download_id":"d","partial":"setup.exe",
+        "update_available":true,"latest_version":"v900.0.1-beta.2",
+        "releases":[release("v900.0.1-beta.2"), release("v900.0.0")]});
+}
+/// Saves Beta releases as the console does.
+fn switch_betas(h: &Shared, on: bool) {
+    let before = h.config.read().unwrap().clone();
+    h.config
+        .write()
+        .unwrap()
+        .values
+        .insert("notify_pre_releases".into(), on.to_string());
+    crate::maintenance::settings_saved(h, &before);
+}
+#[test]
+fn turning_beta_releases_off_takes_a_beta_back_everywhere() {
+    let f = Fixture::new();
+    let h = &f.host;
+    // A stream holds back the check that would follow, so nothing is asked here.
+    h.sessions
+        .lock()
+        .unwrap()
+        .queue(launch(butterpollo_session::session::Role::Stream))
+        .unwrap();
+    switch_betas(h, true);
+    for (phase, after) in [
+        ("waiting", "idle"),
+        ("downloading", "idle"),
+        ("ready", "idle"),
+        ("installing", "installing"),
+    ] {
+        found_a_beta(h, phase);
+        switch_betas(h, false);
+        let state = status(h);
+        assert_eq!(state["latest_version"], "v900.0.0", "{phase}");
+        assert_eq!(state["releases"].as_array().unwrap().len(), 1);
+        assert_eq!(state["update_available"], true);
+        assert_eq!(state["phase"], after);
+        assert_eq!(state["download_id"].is_null(), after == "idle");
+        switch_betas(h, true);
+    }
+    // Nothing else is out: nothing is offered.
+    found_a_beta(h, "idle");
+    h.updates.lock().unwrap()["releases"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    switch_betas(h, false);
+    assert_eq!(status(h)["update_available"], false);
+    assert!(status(h)["latest_version"].is_null());
+}
+#[test]
+fn switching_beta_releases_checks_at_once_or_after_the_stream() {
+    let f = Fixture::new();
+    let h = &f.host;
+    h.sessions
+        .lock()
+        .unwrap()
+        .queue(launch(butterpollo_session::session::Role::Stream))
+        .unwrap();
+    for time in ["", "04:00"] {
+        set_time(h, time);
+        for on in [true, false] {
+            found_a_beta(h, "idle");
+            assert_ne!(next_check(h), Some(0));
+            switch_betas(h, on);
+            assert_eq!(status(h)["deferred"], true, "{time:?} {on}");
+            assert_eq!(next_check(h), Some(0));
+            // Another setting is no reason.
+            found_a_beta(h, "idle");
+            let before = h.config.read().unwrap().clone();
+            crate::maintenance::settings_saved(h, &before);
+            assert_ne!(next_check(h), Some(0));
+        }
+    }
+    // Automatic checks are off: the player looks with Check now.
+    set_interval(h, "0");
+    switch_betas(h, true);
+    assert_eq!(next_check(h), None);
+}
 fn set_interval(h: &Shared, seconds: &str) {
     h.config
         .write()

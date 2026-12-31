@@ -1,6 +1,6 @@
 <script lang="ts">
   import FailureText from '../FailureText.svelte';
-  import { onDestroy, onMount, type Snippet } from 'svelte';
+  import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
   import Button from '../Button.svelte';
   import Disclosure from '../Disclosure.svelte';
   import Icon from '../Icon.svelte';
@@ -15,8 +15,8 @@
   import { refreshMetadata, session } from '../../lib/session.svelte';
   import { localTime, reason } from './util';
 
-  /** `settings`: update settings shown above the status. */
-  let { title = 'Updates', id, settings }: { title?: string; id?: string; settings?: Snippet } = $props();
+  /** `settings`: update settings shown above the status. `betas`: Beta releases as saved, which changes the status. */
+  let { title = 'Updates', id, settings, betas }: { title?: string; id?: string; settings?: Snippet; betas?: unknown } = $props();
 
   let updates = $state<UpdatesState | null>(null);
   let loadError = $state('');
@@ -77,6 +77,12 @@
     catch (error) { failed('Update request failed', error); }
     finally { acting = null; }
   }
+  let shown = untrack(() => betas);
+  $effect(() => {
+    if (betas === shown) return;
+    shown = betas;
+    untrack(() => void load());
+  });
   onMount(() => {
     const visibility = () => {
       clearTimeout(timer);

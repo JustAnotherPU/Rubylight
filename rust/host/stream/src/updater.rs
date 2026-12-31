@@ -171,13 +171,18 @@ fn next_check(h: &Shared) -> Option<u64> {
             time: config.update_check_time(),
         }
     };
-    let (mut checked_at, failures) = {
+    let (mut checked_at, failures, recheck) = {
         let state = h.updates.lock().unwrap();
         (
             state["checked_at"].as_u64().unwrap_or(0),
             state["check_failures"].as_u64().unwrap_or(0),
+            state["recheck"] == true,
         )
     };
+    // Beta releases was switched since the last check.
+    if recheck && schedule.interval > 0 {
+        return Some(0);
+    }
     // With an interval the host checks whenever it starts. With a time of day
     // it must not, or a PC switched on in the evening would check and install
     // then: the last check from before the restart counts.
@@ -381,6 +386,31 @@ pub fn cancel(h: &Shared) -> Result<()> {
     Ok(())
 }
 
+/// The settings no longer want the update under way.
+fn give_up(state: &mut Value) {
+    state["phase"] = json!("idle");
+    state["download_id"] = Value::Null;
+    // A half-finished download is not resumed: its folder goes at the next
+    // tidy, which skips a download it believes is still running.
+    state["partial"] = Value::Null;
+    tidy_soon();
+}
+/// [`give_up`] for a beta that isn't being installed yet, once Beta releases is off.
+pub(crate) fn give_up_beta(state: &mut Value) {
+    let queued = matches!(
+        state["phase"].as_str(),
+        Some("waiting" | "downloading" | "ready")
+    );
+    let beta = state["releases"].as_array().is_some_and(|releases| {
+        releases
+            .iter()
+            .any(|r| r["prerelease"] == true && r["tag_name"] == state["queued_version"])
+    });
+    if queued && beta {
+        give_up(state);
+    }
+}
+
 /// Called by maintenance. All admission checks and the final handoff share the
 /// Moonlight launch lock, so a connection cannot slip between the check and setup.
 pub fn poll(h: &Shared) {
@@ -443,12 +473,7 @@ fn poll_with(h: &Shared, hashed: Option<Hashed>, hash: &dyn Fn(&std::path::Path)
             .as_ref()
             .is_some_and(|r| r["prerelease"] == true && !prereleases)
     {
-        state["phase"] = json!("idle");
-        state["download_id"] = Value::Null;
-        // A half-finished download is not resumed: its folder goes at the next
-        // tidy, which skips a download it believes is still running.
-        state["partial"] = Value::Null;
-        tidy_soon();
+        give_up(&mut state);
         return;
     }
     drop(state);
