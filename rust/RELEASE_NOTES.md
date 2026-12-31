@@ -100,7 +100,7 @@ Nightjar 8.3.1 has changes by **NickMagic25**, **JustAnotherPU**, **Randy Kim**,
 - **Rubylight notices a permission that was taken away.** Home says so at once, and **Review permissions…** in the menu asks for exactly what is missing, also after you turn keyboard or mouse on later. Until now both kept to what held when Rubylight started.
 - **Updates say how they ended.** If an update can't be installed, Home and the menu bar now tell you why. Everything else keeps working while it installs, an update that hangs gives up by itself, and no download is left behind.
 
-#### 38 more fixes
+#### 40 more fixes
 
 <details><summary><b>Show all fixes</b>: picture, controllers, Linux, Mac and more</summary>
 
@@ -112,6 +112,7 @@ Nightjar 8.3.1 has changes by **NickMagic25**, **JustAnotherPU**, **Randy Kim**,
 - **No more endless flicker when something keeps switching the streamed display off.** With the Exclusive monitor layout, another program on the PC could switch the stream’s display off again and again, and Rubylight kept putting it back. From the third time within a minute, it now leaves your monitors on and only switches the streamed display back on, after a wait of a few seconds. The stream’s card in the console tells you so, and what to try. A single interruption is over as fast as before.
 - **A stutter every few seconds now tells you its cause.** A game in fullscreen can set the streamed display to the stream's own frame rate, and then pictures get lost every few seconds. The stream's card now says so and what helps: borderless instead of fullscreen in the game, or Windows Graphics Capture for this app (#460).
 - **HEVC from Intel Arc cards shows a picture.** The card put so much ahead of the first picture that a device did not find it, and the stream ended with “no complete video frame”. Rubylight now asks the card to leave that out, and the new Nightjar finds the picture either way.
+- **A virtual display always starts upright.** If you had turned it in Windows, a later stream could begin sideways and in the wrong size, such as 720x1280 instead of 1280x720. Now every stream starts upright. If you turn it while you play, it stays that way, and your own monitors keep their rotation.
 
 ##### Playing together
 
@@ -139,6 +140,7 @@ Nightjar 8.3.1 has changes by **NickMagic25**, **JustAnotherPU**, **Randy Kim**,
 - **Your own sound output and microphone come back.** They now return after a stream even when PipeWire restarted during it and needs a while. If you choose another device in the meantime, that one stays.
 - **The tray names the right firewall.** When a firewall blocks Rubylight on Linux, the tray no longer blames Windows Firewall.
 - **Build a beta on Arch yourself.** `packaging/arch/build.sh` now also makes a package of a beta version, and pacman replaces it with the final release. Keyboard, mouse and controllers of a stream work right after the installation, without a restart.
+- **The first stream on Intel graphics starts cleanly on Linux.** After an installation or a driver update, Intel's driver needs almost a second to get ready for the first picture. Rubylight took that for a stuck encoder and started it again. Now it has this ready before the stream begins, and gives the first picture the time it needs.
 
 ##### On the Mac
 

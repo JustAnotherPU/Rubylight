@@ -1,1 +1,0 @@
-- **The first stream on Intel graphics starts cleanly on Linux.** After an installation or a driver update, Intel's driver needs almost a second to get ready for the first picture. Rubylight took that for a stuck encoder and started it again. Now it has this ready before the stream begins, and gives the first picture the time it needs.
