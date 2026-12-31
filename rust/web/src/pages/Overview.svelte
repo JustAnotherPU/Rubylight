@@ -11,7 +11,7 @@
   import InviteCard from '../components/overview/InviteCard.svelte';
   import { coverPath, coverStyle } from '../components/library/app';
   import { launcherOf, LAUNCHER_NAMES } from '../components/library/selection.svelte';
-  import { homeLead, problems } from '../lib/host-readiness';
+  import { homeLead, notes, problems } from '../lib/host-readiness';
   import { errorMessage as reason } from '../lib/errors';
   import { dismissWarning, fixes } from '../lib/host-fixes.svelte';
   import HostAddress from '../components/HostAddress.svelte';
@@ -196,8 +196,10 @@
   const limited = $derived(lead === 'problem' && metadata?.encoder_status.state === 'ready' &&
     found.every((item) => item.id === 'wake' || item.id === 'audio'));
   const heroProblem = $derived(!firstRun && !nextStep && !checking && !limited && (lead === 'blocked' || lead === 'problem') ? top : undefined);
-  /** The checks list itself: for the problems the hero doesn't name, or on request. */
-  const showChecks = $derived(detailsOpen || found.length > (heroProblem ? 1 : 0));
+  // Good to know, but not before a device is paired: until then Home has one thing to say.
+  const noted = $derived(metadata && (paired || detailsOpen) ? notes(metadata, fixes.dismissed) : []);
+  /** The checks list itself: for the problems the hero doesn't name, for what is good to know, or on request. */
+  const showChecks = $derived(detailsOpen || found.length > (heroProblem ? 1 : 0) || noted.length > 0);
   // A stream of the desktop shows no last-played game as if it were playing.
   const game = $derived.by(() => {
     const current = paired ? heroGame(apps, status) : null;
@@ -275,15 +277,10 @@
       ? workOverview.agent
       : null,
   );
+  // Home shows Work once this PC has it set up. Before that its page is in the menu: whoever came for games
+  // took the card for a step to do.
   const workCard = $derived.by(() => {
-    if (!workOverview) {
-      return {
-        href: '/workstations',
-        mode: 'Check availability',
-        detail: linuxHost ? 'Review device access for a private desktop.' : 'Review device access for a separate Windows desktop.',
-        tone: 'accent' as 'accent' | 'ok' | 'warn' | 'danger',
-      };
-    }
+    if (!workOverview || macHost) return null;
     const href = workOverview.next_action?.href ?? '/workstations';
     if (workOverview.emergency) {
       return {
@@ -667,7 +664,7 @@
 {#snippet checks()}
   <div id="checks" class="anchor">
     <HostReadiness {metadata} power={wakePower} error={metadataError} checking={rechecking} onrecheck={recheck}
-      compact={!detailsOpen}
+      compact={!detailsOpen} {noted}
       onfixed={fixed} skip={detailsOpen ? undefined : heroProblem?.id} />
   </div>
 {/snippet}
@@ -716,15 +713,15 @@
 {/if}
 
 <!-- Opening Workstations checks the host. Home reads only additive summary fields from metadata/status. -->
-{#snippet workstations()}
+{#snippet workstations(card: NonNullable<typeof workCard>)}
   <nav class="work" aria-label="Work" bind:this={workElement} onpointerleave={placeWork} onfocusout={() => setTimeout(placeWork)}>
-    <a class="work-link" href={workCard.href} use:link>
+    <a class="work-link" href={card.href} use:link>
       <span class="work-icon"><Icon name="monitor" size={22} /></span>
       <span class="work-copy">
         <strong>Work</strong>
-        <span>{workCard.detail}</span>
+        <span>{card.detail}</span>
       </span>
-      <span class="mode {workCard.tone}">{workCard.mode}</span>
+      <span class="mode {card.tone}">{card.mode}</span>
       <Icon name="chevron" size={17} />
     </a>
     {#if workUrl || workAgent}
@@ -744,7 +741,7 @@
   </nav>
 {/snippet}
 
-{#if workFirst && !macHost}{@render workstations()}{/if}
+{#if workFirst && workCard}{@render workstations(workCard)}{/if}
 
 <section class="games" aria-label="Games">
   <div class="games-heading">
@@ -782,11 +779,12 @@
 {#if invites && paired}
   <InviteCard {invites} onchange={syncInvites} />
 {/if}
-{#if !workFirst && !macHost}{@render workstations()}{/if}
+{#if !workFirst && workCard}{@render workstations(workCard)}{/if}
 
 <style>
   .anchor {
     display: grid;
+    gap: inherit;
     scroll-margin-top: var(--space-4);
   }
   .summary {

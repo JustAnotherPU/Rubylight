@@ -118,7 +118,9 @@ fn rdna1_lacks_av1_and_explains_it() {
     assert!(missing[0].reason.contains("VCN 2.0"));
     assert!(missing[0].reason.contains("AMF_NOT_SUPPORTED"));
     assert_eq!(missing[1].codec, AV110);
-    assert!(warning(&missing).unwrap().contains("AV1"));
+    // Known hardware without the encoder is a healthy PC: no warning.
+    assert_eq!(missing[0].cause, Cause::NotOnThisGpu);
+    assert_eq!(warning(&missing), None);
 }
 
 #[test]
@@ -349,12 +351,13 @@ fn a_gpu_without_the_encoder_is_not_reported_as_a_driver_fault() {
     ];
     let missing = explain_all_with_backend("Intel(R) UHD Graphics 620", "qsv", &outcomes);
     assert_eq!(missing.len(), 2);
-    // Said once for 8 and 10 bit, without advice that cannot help.
+    // Nothing to repair, so nothing to warn of: only a device that asks for it is told.
+    assert_eq!(warning(&missing), None);
     assert_eq!(
-        warning(&missing).unwrap(),
+        refusal_for(&missing, 2, false, false),
         "AV1 encoding is not available: Intel(R) UHD Graphics 620 has no encoder for it. Nothing is wrong with the driver, and streams use another codec."
     );
-    // Two different faults are still both named.
+    // A fault beside it is still named, alone.
     let faults = explain_all_with_backend(
         "Intel(R) UHD Graphics 620",
         "qsv",
@@ -368,9 +371,28 @@ fn a_gpu_without_the_encoder_is_not_reported_as_a_driver_fault() {
     );
     let text = warning(&faults).unwrap();
     assert!(
-        text.contains("no runtime") && text.contains("has no encoder"),
+        text.contains("no runtime") && !text.contains("has no encoder"),
         "{text}"
     );
+}
+
+#[test]
+fn a_radeon_driver_without_an_encoder_the_gpu_has_still_warns() {
+    let missing = explain_all_with_backend(
+        "AMD Radeon RX 7900 XT",
+        "amf",
+        &[(H264, Outcome::Available), (AV1, Outcome::NoEncoder)],
+    );
+    let text = warning(&missing).unwrap();
+    assert!(text.contains("Update the Radeon driver"), "{text}");
+    assert!(!text.contains("Nothing is wrong"), "{text}");
+    // One the table does not know is taken at its word.
+    let unknown = explain_all_with_backend(
+        "AMD Radeon(TM) Graphics",
+        "amf",
+        &[(H264, Outcome::Available), (AV1, Outcome::NoEncoder)],
+    );
+    assert_eq!(warning(&unknown), None);
 }
 
 #[test]

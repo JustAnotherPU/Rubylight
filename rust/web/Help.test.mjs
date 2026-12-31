@@ -24,15 +24,35 @@ test('Help and Troubleshoot import no Updates, Power, Password or Sessions panel
   }
 });
 
-test('Help is connecting, log findings and the support bundle, and links to Troubleshoot', async () => {
+test('Help is connecting, log findings and reporting a problem, and links to Troubleshoot', async () => {
   const help = await source('pages/Help.svelte');
-  assert.match(help, /<PageHeader title="Help" subtitle="Connection, log findings and the support bundle\.">/);
+  assert.match(help, /<PageHeader title="Help" subtitle="Connection, log findings and how to report a problem\.">/);
   assert.match(help, /<Button href="\/troubleshoot" icon="maintenance">Troubleshoot<\/Button>/);
   inOrder(help, ['<ConnectionHelp', '<LogAnalysisPanel', '<SupportBundlePanel']);
   // Recovery is Troubleshoot's, and co-op's folder has its own home.
   for (const tag of ['<HostPanel', '<DisplaysPanel', '<WindowsSessionPanel', '<CoopHelpPanel', '<CrashPanel', '<NucleusFolder']) {
     assert.doesNotMatch(help, new RegExp(tag), tag);
   }
+});
+
+test('a report opens with what this PC knows filled in, in fields the form has', async () => {
+  const { reportUrl } = await server.ssrLoadModule('/src/components/help/report.ts');
+  const pc = { version: '8.4.0-beta.1', platform: 'windows', gpus: [{ name: 'AMD Radeon RX 7900 XT' }, { name: 'AMD Radeon RX 7900 XT' }, { name: 'AMD Radeon(TM) Graphics' }] };
+  const url = new URL(reportUrl(pc));
+  assert.equal(url.origin + url.pathname, 'https://github.com/RamazanKara/Rubylight/issues/new');
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    template: 'bug-report.yml', version: '8.4.0-beta.1', pc: 'Windows, AMD Radeon RX 7900 XT, AMD Radeon(TM) Graphics',
+  });
+  // GitHub fills a field by its id and drops what the form doesn't have.
+  const form = await readFile(new URL('../../.github/ISSUE_TEMPLATE/bug-report.yml', import.meta.url), 'utf8');
+  for (const field of ['version', 'pc']) assert.match(form, new RegExp(`^    id: ${field}$`, 'm'), field);
+  // Without the PC's answer the form still opens, and no name or address of the PC is ever in it.
+  assert.equal(new URL(reportUrl(null)).search, '?template=bug-report.yml');
+  assert.doesNotMatch(reportUrl({ ...pc, gpus: null, host_name: 'LIVINGROOM', pc_address: '192.168.4.20' }), /LIVINGROOM|192/);
+  const { default: Panel } = await server.ssrLoadModule('/src/components/help/SupportBundlePanel.svelte');
+  const { body } = render(Panel, { props: { metadata: pc } });
+  assert.match(body, /<a class="button[^>]*href="https:\/\/github\.com\/RamazanKara\/Rubylight\/issues\/new\?[^>]*target="_blank"[^>]*rel="noreferrer"/);
+  assert.match(body, /Download support bundle[\s\S]*Open a report/);
 });
 
 test('Troubleshoot holds the recovery Help had, in the order of the page map, under Advanced', async () => {

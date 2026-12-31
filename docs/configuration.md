@@ -144,7 +144,7 @@ Each default below is what a fresh install uses, checked against the host code. 
 | Sleep after idle — `sleep_after_idle_minutes` | `0` (off) | The PC sleeps only when you ask it to. |
 | Lock PC after streaming — `lock_on_last_disconnect` | `false` | Locking changes what you find at the PC after a stream, so it waits for you to ask. |
 | Automatic updates — `updates` | `tell_me` | The host checks for a new release and tells you; you install it when you choose. |
-| Update check frequency — `update_check_interval` | `3600` seconds | Once an hour. |
+| Update check frequency — `update_check_interval` | `86400` seconds | Once a day: a new version comes out every week. |
 | Daily check time — `update_check_time` | empty | The interval decides when the host checks, not a time of day. |
 | Beta releases — `notify_pre_releases` | `false` | You get the weekly version; the daily beta releases are offered only when you ask for them. |
 
@@ -1389,7 +1389,7 @@ If you choose **Install automatically**, the installed Windows service waits for
 
 On Linux the same choices apply to a [release package](linux-install.md#update) running as the user service: your package manager installs the update and the host starts again. While nobody is signed in at the PC, the system asks for an administrator and the installation fails with that reason.
 
-**Update check frequency** (`update_check_interval`, default `3600` seconds, which is also the minimum) sets how often the host checks; it shows unless Automatic updates is **Off**. With Automatic updates **Off** there are no scheduled checks and no automatic installation; manual checks remain available.
+**Update check frequency** (`update_check_interval`, default `86400` seconds, once a day; at least `3600`) sets how often the host checks; it shows unless Automatic updates is **Off**. Restarting the PC or Rubylight brings no extra check: what the last one found counts until the next one is due. With Automatic updates **Off** there are no scheduled checks and no automatic installation; manual checks remain available.
 
 To check at a time of day instead, choose **Daily at a set time** under **Update check frequency** and enter a time on the 24-hour clock such as `03:00`; it is stored in `update_check_time`. The host then checks once a day, at the first moment it is free at or after that time on the PC's own clock, and with Automatic updates on **Install automatically** a new release installs after that check under the same idle rule. If the PC is off, asleep or streaming at that time, the check runs as soon as it can afterwards, not a day later. The time follows the PC's time zone and daylight saving time. While a time is set the interval's length is not used, and Automatic updates **Off** still turns scheduled checks off. A value that is not a time (`3am`, `25:00`) is reported in the host log and ignored, and the interval decides. An empty value, the default, keeps the interval.
 

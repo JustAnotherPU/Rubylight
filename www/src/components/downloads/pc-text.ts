@@ -57,7 +57,7 @@ const en = {
   linux: {
     get: 'Rubylight for Linux',
     line: 'Copy this line into a terminal.',
-    then: 'It finds the package for your Linux and opens Rubylight in your browser. Then go on below with step 3.',
+    then: 'It finds the package for your Linux and opens Rubylight in your browser. The browser warns once, because the page comes from your own PC: choose “Advanced”, then continue. Then go on below with step 3.',
     guide: 'More about it',
     play: 'Your games are on another PC?',
     nightjar: 'Get Nightjar for Linux',
@@ -270,7 +270,7 @@ const de: PcText = {
   linux: {
     get: 'Rubylight für Linux',
     line: 'Kopier diese Zeile in ein Terminal.',
-    then: 'Sie findet das Paket für dein Linux und öffnet Rubylight im Browser. Danach geht es unten mit Schritt 3 weiter.',
+    then: 'Sie findet das Paket für dein Linux und öffnet Rubylight im Browser. Der warnt einmal, weil die Seite von deinem eigenen PC kommt: Wähl „Erweitert“ und dann „Weiter“ oder „Fortfahren“. Danach geht es unten mit Schritt 3 weiter.',
     guide: 'Mehr dazu (Englisch)',
     play: 'Deine Spiele sind auf einem anderen PC?',
     nightjar: 'Nightjar für Linux holen',
