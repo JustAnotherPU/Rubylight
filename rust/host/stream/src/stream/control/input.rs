@@ -475,7 +475,9 @@ pub(super) fn apply_input(
         && s.launch.role == butterpollo_session::session::Role::Stream
         && !butterpollo_input_policy::couch_menu::Shared::is_open(s.couch_menu.load())
     {
-        p.first_pointer
+        s.first_pointer
+            .lock()
+            .unwrap()
             .bring(&mut p.inputs, || i.pointer_elsewhere());
     }
     #[cfg(windows)]
