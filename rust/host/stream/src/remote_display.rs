@@ -302,6 +302,8 @@ pub fn activate(
         skip_hotplug_settle: false,
         #[cfg(windows)]
         swap_chain: crate::win_bridge::swap_chain_options(&device_config),
+        #[cfg(windows)]
+        own_sizes: crate::win_bridge::own_sizes(&device_config),
         screens: None,
     };
     // Read while the display is not there yet: Windows can recall a saved layout
