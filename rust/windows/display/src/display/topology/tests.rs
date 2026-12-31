@@ -1102,6 +1102,22 @@ fn ending_an_extended_stream_keeps_the_second_screens_exact_timing() {
     ));
 }
 
+#[test]
+fn a_moved_layout_keeps_every_refresh_unless_windows_refuses_it_as_it_is() {
+    let exact = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG;
+    let run = |refused: i32, adjusted: i32| {
+        let mut asked = Vec::new();
+        let result = exactly_or_adjusted(&mut |flags| {
+            asked.push(flags);
+            if flags == exact { refused } else { adjusted }
+        });
+        (result, asked)
+    };
+    assert_eq!(run(0, 5), (0, vec![exact]));
+    assert_eq!(run(87, 0), (0, vec![exact, exact | SDC_ALLOW_CHANGES]));
+    assert_eq!(run(87, 31).0, 31);
+}
+
 fn test_path(
     adapter: u32,
     source: u32,
