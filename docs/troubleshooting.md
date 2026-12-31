@@ -300,9 +300,9 @@ The host guards against creating a virtual display waking a dormant monitor. If 
 
 ## A game hitches only in exclusive fullscreen
 
-Compare the same scene in windowed mode. An exclusive game can switch the virtual display to 60 Hz. At that rate the automatic 60 fps limit steps aside.
+Update the virtual display driver first. Older ones listed 60 Hz beside the fast refresh, and an exclusive game could switch the virtual display to it: in a 60 fps stream pictures then get lost every few seconds. The current driver lists only the fast refresh. If it still happens, choose borderless in the game.
 
-Try **Virtual display refresh rate → Off (match stream rate)** on the tile you actually start. If you start Playnite and pick a game inside it, change Playnite's settings or launch the game's own tile directly. The game's settings apply when you start its tile. In the host log, check the first `virtual display mode applied` line for the session. A 60 fps stream should start near 60 Hz. If the hitch remains, send a support bundle with the time of a hitch and the game's resolution and fullscreen setting.
+If a game insists on 60 Hz and doesn't start, or stays black, in fullscreen, use a 60 fps stream and choose **Virtual display refresh rate → Off (match stream rate)** on the tile you actually start. If you start Playnite and pick a game inside it, change Playnite's settings or launch the game's own tile directly. The game's settings apply when you start its tile. In the host log, check the first `virtual display mode applied` line for the session. With Off, a 60 fps stream should start near 60 Hz. If the hitch remains, send a support bundle with the time of a hitch and the game's resolution and fullscreen setting.
 
 ## Windows refuses the virtual display's requested mode
 
