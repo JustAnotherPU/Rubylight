@@ -1,0 +1,2 @@
+# Linux
+- **Rubylight on NixOS.** Add the flake from the repository and turn on `services.rubylight.enable`. The host starts with your desktop, or with the PC on a server without a screen, and the virtual display module builds for your kernel. The [NixOS page](https://github.com/RamazanKara/Rubylight/blob/main/docs/linux-nixos.md) has the lines to copy. Thanks to [@mrtnvgr](https://github.com/RamazanKara/Rubylight/issues/481) for asking.

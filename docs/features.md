@@ -66,6 +66,7 @@ Everything the current Rubylight release does, by area, with a link to where eac
 - **The PC takes your screen's shape** and goes back afterwards, ultrawide screens too (virtual displays need Windows 11 23H2 or later). Nightjar asks for the device screen's own resolution by default.
 - **A virtual display for each device**, one shared by all devices, or none, with exclusive, extended, primary and isolated layouts, HDR (reporting peak, full-frame brightness and 0.05-nit black level), 480 Hz and 1000 Hz modes, and the device's resolution and refresh rate without advertising faster fallback refresh rates from earlier streams ([Displays and RTSS](configuration.md#displays-and-rtss)).
 - **Your monitors as you left them.** The saved monitor layout, orientation and each monitor's Windows DPI scale are restored after a stream or a crash (re-checking scales for up to 1.5 seconds after teardown), and **Advanced → Troubleshoot → Displays** or a restore hotkey (`dd_snapshot_restore_hotkey`) restores them on demand. A monitor that keeps dropping its signal is left on after its third return within five minutes, instead of blanking the stream each time.
+- **Sizes for older games.** The virtual display lists common 16:9 and 4:3 sizes beside your screen's own, and on Windows you can add up to 8 of your own, such as 1280×1024 ([Displays and RTSS](configuration.md#displays-and-rtss)).
 - **Client-side display choice.** A Rubylight client can request, per PC, the virtual display alone, a virtual display beside your monitors, or no virtual display, without changing the host's settings ([Configuration](configuration.md#display-choice-from-the-client)).
 - **Rotation.** A device's own virtual display takes the stream's portrait or landscape orientation, and a monitor rotates to match and back after the stream; with **Display rotation** on **Match device**, the display follows a device as it turns ([Configuration](configuration.md#displays-and-rtss)).
 - **Monitors stay off while a device is away** (**Keep monitors off while paused**, off by default). With an exclusive layout, the monitors stay off while a device is disconnected, even one that wakes over HDMI, until the device returns or its display is no longer kept (**Paused display timeout**). The restore hotkey still brings them back ([#56](https://github.com/RamazanKara/Rubylight/issues/56)).
@@ -222,6 +223,8 @@ These stay off until you turn them on in the console on the PC.
 [Rubylight on Linux](linux.md) covers installation, GPU drivers, capture and input permissions,
 Gamescope and the features that need a particular desktop or operating system.
 
+- **Private games before sign-in.** After a restart, Gamescope games stream without anybody signing in at the
+  PC, with controllers once you allow them ([Private games before sign-in](linux-install.md#private-games-before-sign-in)).
 - **Bitrate changes without a keyframe.** The Linux packages change the bitrate of a running VA-API stream in
   place ([Picture and latency](linux.md#picture-and-latency)).
 - **The host in Quick Access.** An optional Decky Loader plugin starts, stops and restarts the host, pairs

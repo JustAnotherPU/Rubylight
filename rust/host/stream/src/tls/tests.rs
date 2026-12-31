@@ -197,6 +197,7 @@ async fn serve_listener_keeps_a_bound_pairing_peer_on_wan_after_registration_end
         "/",
         get(|Extension(c): Extension<Connection>| async move {
             assert!(!crate::network::peer_at_home(c.peer, c.local));
+            assert!(rubylight_traverse::peers::on_tailnet(c.peer.ip()));
             c.peer.to_string()
         }),
     );

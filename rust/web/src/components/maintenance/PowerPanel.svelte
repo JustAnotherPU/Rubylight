@@ -1,6 +1,6 @@
 <script lang="ts">
   import FailureText from '../FailureText.svelte';
-  import { windowsHost, macHost } from '../../lib/platform';
+  import { linuxHost, windowsHost, macHost } from '../../lib/platform';
   import { onDestroy, onMount, type Snippet } from 'svelte';
   import Button from '../Button.svelte';
   import Icon, { type IconName } from '../Icon.svelte';
@@ -9,6 +9,7 @@
   import StatusPill from '../StatusPill.svelte';
   import Toggle from '../Toggle.svelte';
   import Autostart from "./Autostart.svelte";
+  import BeforeSignIn from "./BeforeSignIn.svelte";
   import { hostText } from '../../lib/i18n';
   import { api, ApiError, type PowerStatus } from '../../lib/api';
   import { failed, notify } from '../../lib/feedback.svelte';
@@ -29,6 +30,8 @@
   /** `fix.last.at` before this console asked for a fix; a new one is its result. */
   let awaiting = $state<{ previous: number | null } | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Starting before sign-in takes over from starting with the desktop: read that switch again. */
+  let startupChanges = $state(0);
   let alive = true;
   let requestId = 0;
   onDestroy(() => { alive = false; clearTimeout(timer); });
@@ -151,7 +154,8 @@
   {#snippet actions()}
     {#if ready}<StatusPill status={ready.status} label={ready.label} />{/if}
   {/snippet}
-  <Autostart />
+  {#key startupChanges}<Autostart />{/key}
+  {#if linuxHost}<BeforeSignIn onchange={() => (startupChanges += 1)} />{/if}
   {#if settings}<div class="settings">{@render settings()}</div>{/if}
   {#if power && ready && idle}
     <div class="stack">

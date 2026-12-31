@@ -1,3 +1,12 @@
+# udev reads the group's number together with the rule that names it, so it comes before the files.
+pre_install() {
+	echo 'g rubylight-input -' | systemd-sysusers - 2>/dev/null || true
+}
+
+pre_upgrade() {
+	pre_install
+}
+
 post_install() {
 	setcap cap_sys_nice=ep /usr/lib/rubylight/rubylight-encode-worker 2>/dev/null || echo "Rubylight GPU worker unavailable. Normal GPU priority remains available."
 	cat <<-'MSG'
@@ -13,4 +22,18 @@ post_upgrade() {
 
 pre_remove() {
 	echo "  Settings, pairings and game data are kept in each user's profile."
+}
+
+# The devices keep the group until a restart, also without the rules that gave it
+# (packaging/linux/postremove.sh).
+post_remove() {
+	local device
+	for device in uinput uhid; do
+		[ "$(stat -c %G /dev/$device 2>/dev/null)" = rubylight-input ] || continue
+		chown root:root /dev/$device
+		chmod 0600 /dev/$device
+		# What another package's rules give is back at once.
+		udevadm control --reload 2>/dev/null
+		udevadm trigger --settle --action=add --name-match=$device 2>/dev/null
+	done
 }
