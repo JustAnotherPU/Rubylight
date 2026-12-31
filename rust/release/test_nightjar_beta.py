@@ -143,6 +143,20 @@ class Nightjar(unittest.TestCase):
             'releases/11', 'git/refs/tags/v9.7.1-beta.1', 'releases/12', 'git/refs/tags/v9.8.1-beta.1',
             'releases/14', 'git/refs/tags/v9.8.1-rc.70')])
 
+    def test_the_newest_seven_betas_stay(self):
+        # Nightjar up to 8.3.1 reads only the newest ten releases, so a full one has to stay among them.
+        numbers = range(9, 0, -1)
+        self.app = [*(release(f'v9.8.1-beta.{number}') for number in numbers), release('v9.8.0')]
+        for number in reversed(numbers):
+            self.tag(f'v9.8.1-beta.{number}')
+        self.commit('fix: x', {'app/src/App.java': 'x'})
+        deleted = [f'deleted v9.8.1-beta.{number}' for number in (1, 2)]
+        said = self.call('9.8.1-beta.10').splitlines()
+        self.assertEqual([line for line in said if line.startswith('deleted')], deleted)
+        # Somebody else's are not ours to delete.
+        self.app = [*(release(f'v9.8.1-beta.{number}', bot=False) for number in numbers), release('v9.8.0')]
+        self.assertNotIn('deleted', self.call('9.8.1-beta.11'))
+
 
 class Today(unittest.TestCase):
     def test_the_text_fits_the_packages_a_release_has(self):

@@ -526,7 +526,7 @@ fn the_daily_check_counts_the_last_check_before_a_restart() {
 #[ignore = "downloads the official public installer; never executes it"]
 async fn official_release_download_verifies_with_github_digest() -> Result<()> {
     let f = Fixture::new();
-    let releases = release_list(&client(Duration::from_secs(35))?).await?;
+    let releases = release_list(&client(Duration::from_secs(35))?, false).await?;
     let candidate = releases
         .iter()
         .find_map(|r| installer(r).ok())

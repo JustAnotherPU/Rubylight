@@ -107,7 +107,12 @@ pub fn trigger_update(h: &Shared) {
     tokio::spawn(async move {
         let result = async {
             let client = crate::updater::client(Duration::from_secs(35))?;
-            let releases = crate::updater::release_list(&client).await?;
+            let betas = h
+                .config
+                .read()
+                .unwrap()
+                .boolean("notify_pre_releases", false);
+            let releases = crate::updater::release_list(&client, betas).await?;
             // This executable must never advertise an installer for the former C++ host.
             Ok::<_, anyhow::Error>(
                 releases

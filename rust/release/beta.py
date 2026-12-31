@@ -22,9 +22,10 @@ quiet    asks what ready does, for someone may run failed jobs again after `clea
          that nobody cleared (client/scripts/signing_logins.py), and writes go=false if a release began meanwhile.
 start    starts a workflow on main and writes its run. `wait` ends with 0 only if that run ends green.
 clean    deletes the tag, the draft and the kept signed files of a beta that wasn't published.
-prune    deletes the betas older than the newest full release, and the release candidates of before 8.3.2 that a published
-         beta contains: a host reads only the newest 30 releases, and the weekly version has to stay among them. Also what
-         a beta left that stopped before `clean` could: its tag, its draft and its kept signed files.
+prune    deletes the betas older than the newest full release, of the newer ones all but the newest seven, and the release
+         candidates of before 8.3.2 that a published beta contains: hosts up to 8.3.1 read only the newest 30 releases, and
+         the weekly version has to stay among them. Only betas that this workflow published. Also what a beta left that
+         stopped before `clean` could: its tag, its draft and its kept signed files.
 
 X.Y.Z is the version in the file next-version, or the patch after the newest full release once that is as new. So
 8.3.1 < 8.3.2-beta.1 < 8.3.2-beta.2 < 8.3.2, also when 8.3.1 comes out between the two betas. The version commit is on
@@ -44,6 +45,7 @@ PAGE = f'https://github.com/{REPOSITORY}'
 NIGHTJAR = 'RamazanKara/nightjar'
 TAG = re.compile(r'v(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?')
 CANDIDATE = re.compile(r'v\d+\.\d+\.\d+-rc\.\d+')
+KEEP = 7  # Betas newer than the full release.
 # The files that carry the workspace version.
 VERSIONED = ('Cargo.toml', 'Cargo.lock', 'rust/web/package.json', 'rust/web/package-lock.json')
 # What the host is made of: rust-windows.yml's paths and the Mac app, less what only tests or releases it.
@@ -428,10 +430,13 @@ def forget(betas, dry_run=False):
 
 def outdated(every):
     full, last = newest(every, beta=False), newest(every, beta=True)
-    for made in every:
-        tag = made['tag']
-        if made['pre'] and not made['draft'] and (
-                key(tag) and '-' in tag and full and key(tag) < key(full) or CANDIDATE.fullmatch(tag) and last and contains(last, tag)):
+    published = [made for made in every if made['pre'] and not made['draft']]
+    betas = sorted((made for made in published if key(made['tag']) and '-' in made['tag']), key=lambda made: key(made['tag']), reverse=True)
+    for at, made in enumerate(betas):
+        if full and made['bot'] and (key(made['tag']) < key(full) or at >= KEEP):
+            yield made
+    for made in published:
+        if CANDIDATE.fullmatch(made['tag']) and last and contains(last, made['tag']):
             yield made
 
 

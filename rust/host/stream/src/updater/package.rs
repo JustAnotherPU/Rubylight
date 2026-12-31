@@ -8,8 +8,8 @@
 //! SteamOS takes no packages. There the Arch package is unpacked into the home folder, and its
 //! `rubylight-home` (packaging/linux/rubylight-home.sh) replaces the copy without root.
 use super::{
-    Installer, client, failed, installer, release_list, remove_download, report_failed_install,
-    verify,
+    Installer, client, failed, installer, release::tagged_release, remove_download,
+    report_failed_install, verify,
 };
 use crate::state::Shared;
 use anyhow::{Context, Result, bail, ensure};
@@ -263,14 +263,9 @@ pub fn install_as_root(version: &str) -> Result<()> {
     result
 }
 
-/// The package of the release `version` as GitHub lists it.
+/// The package of the release `version` as GitHub names it.
 async fn published(version: &str) -> Result<Installer> {
-    let releases = release_list(&client(Duration::from_secs(35))?).await?;
-    let release = releases
-        .iter()
-        .find(|release| release["tag_name"] == version && release["draft"] != true)
-        .context("GitHub lists no such release")?;
-    installer(release)
+    installer(&tagged_release(&client(Duration::from_secs(35))?, version).await?)
 }
 
 /// Reads the package and checks it. From then on only this program can change it.
