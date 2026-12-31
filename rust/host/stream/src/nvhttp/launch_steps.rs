@@ -520,15 +520,20 @@ pub(super) fn pause_before_launch<'a>(
         .ok_or(LaunchFailure(409, REFUSED))?;
     Ok(Some(switch))
 }
-/// Whether another device than `client`'s shows the running app: its stream ends when the app is
-/// replaced.
+/// Whether another device than `client`'s shows the running app, or is still connecting to it: its
+/// stream ends when the app is replaced.
 pub(super) fn streams_elsewhere(h: &Shared, client: &Client) -> bool {
-    h.sessions.lock().unwrap().active.values().any(|session| {
-        !session.stopping()
-            && session.launch.role == Role::Stream
-            && !session.launch.runs_apart()
-            && !same_device(&session.launch.client.uuid, &client.uuid)
-    })
+    let elsewhere = |launch: &Launch| {
+        launch.role == Role::Stream
+            && !launch.runs_apart()
+            && !same_device(&launch.client.uuid, &client.uuid)
+    };
+    let sessions = h.sessions.lock().unwrap();
+    sessions.pending.values().any(|p| p.live() && elsewhere(p))
+        || sessions
+            .active
+            .values()
+            .any(|s| !s.stopping() && elsewhere(&s.launch))
 }
 pub(super) fn replace_launch_app(
     h: &Shared,

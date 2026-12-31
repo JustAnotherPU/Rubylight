@@ -443,6 +443,51 @@ fn a_left_desktop_is_replaced_without_asking() {
         }
     }
 }
+/// A device that has its launch reply but not its stream yet would lose the connection it is making.
+/// A launch its client never took is no such device, nor is one that starts no stream of the app.
+#[test]
+fn a_desktop_another_device_is_connecting_to_is_asked_for() {
+    use crate::state::test_support::Fixture;
+    use butterpollo_session::{
+        remote::Owner,
+        session::{LAUNCH_WAIT, Role},
+    };
+    for (uuid, role, gave_up, asks) in [
+        ("another", Role::Stream, false, true),
+        ("another", Role::Stream, true, false),
+        ("another", Role::RemoteMonitor, false, false),
+        ("parity-device", Role::Stream, false, false),
+    ] {
+        let f = Fixture::new();
+        running_desktop(&f, uuid);
+        let client = f.client(u32::MAX);
+        let mut connects = client.clone();
+        connects.uuid = uuid.into();
+        let mut pending = f.launch(connects, role);
+        if gave_up {
+            pending.created -= LAUNCH_WAIT;
+        }
+        let id = pending.id.clone();
+        let sessions = &f.host.sessions;
+        sessions.lock().unwrap().pending.insert(id.clone(), pending);
+        let mut launch = f.launch(client, Role::Stream);
+        launch.app_id = f.host.current_app.lock().unwrap().as_ref().unwrap().id + 1;
+        launch.options.insert("rlConfirmReplace".into(), "0".into());
+        assert_eq!(
+            super::streams_elsewhere(&f.host, &launch.client),
+            asks,
+            "{uuid} {role:?}, gave up: {gave_up}"
+        );
+        if asks {
+            let error = super::replace_launch_app(&f.host, &launch, false, Owner::None)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("already running"), "{error}");
+            assert!(f.host.current_app.lock().unwrap().is_some());
+            assert!(sessions.lock().unwrap().pending.contains_key(&id));
+        }
+    }
+}
 /// Only what is a desktop now is named as one: to the device it runs for, in the launch reply of
 /// its stream, and never for a game, also one that waits for somebody to sign in on the PC.
 #[tokio::test]
