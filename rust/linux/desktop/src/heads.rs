@@ -31,6 +31,8 @@ pub struct Head {
     pub primary: bool,
     /// Whether HDR is on; `None` when the desktop does not offer it for the display.
     pub hdr: Option<bool>,
+    /// Whether SDR is shown in the display's own colours (GNOME 50's `sdr-native`).
+    pub native_sdr: bool,
 }
 impl Head {
     /// The size the display takes on the desktop.
@@ -58,6 +60,8 @@ pub struct Change {
     pub transform: Option<u32>,
     pub primary: Option<bool>,
     pub hdr: Option<bool>,
+    /// Without HDR, back to SDR in the display's own colours, where it still offers them.
+    pub native_sdr: bool,
 }
 impl Change {
     pub fn of(name: &str) -> Self {
@@ -88,6 +92,7 @@ impl Change {
                 && self.transform.is_none_or(|turn| turn == head.transform)
                 && self.primary.is_none_or(|primary| primary == head.primary)
                 && self.hdr.is_none_or(|hdr| head.hdr == Some(hdr))
+                && (!self.native_sdr || self.hdr == Some(true) || head.native_sdr)
     }
 }
 
@@ -275,6 +280,7 @@ fn from_output(output: &Output) -> Head {
         transform: output.transform,
         primary: output.primary,
         hdr: None,
+        native_sdr: false,
     }
 }
 /// A desktop without a primary display: the one at the origin, else the leftmost.

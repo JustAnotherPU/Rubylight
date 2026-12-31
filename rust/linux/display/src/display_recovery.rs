@@ -30,6 +30,8 @@ struct Settings {
     scale: f64,
     transform: u32,
     hdr: Option<bool>,
+    #[serde(default)]
+    native_sdr: bool,
 }
 impl Settings {
     fn of(head: &Head) -> Self {
@@ -42,6 +44,7 @@ impl Settings {
             scale: head.scale,
             transform: head.transform,
             hdr: head.hdr,
+            native_sdr: head.native_sdr,
         }
     }
     fn verify(&self, id: &str, heads: &[Head]) -> Result<()> {
@@ -69,6 +72,7 @@ impl Settings {
             scale: (self.scale > 0.).then_some(self.scale),
             transform: Some(self.transform),
             hdr: self.hdr,
+            native_sdr: self.native_sdr,
             ..Change::of(&self.name)
         }
     }
