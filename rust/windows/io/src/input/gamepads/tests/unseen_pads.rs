@@ -195,6 +195,7 @@ fn a_game_sees_automatic_and_the_pressed_type_on_any_windows() {
     println!("Windows' Xbox driver is missing: {missing}");
     let open = |profile| {
         let mut pads = Gamepads::open(profile).unwrap();
+        pads.sight.no_xbox_driver = missing;
         arrive(&mut pads, 0, 1);
         pads
     };
