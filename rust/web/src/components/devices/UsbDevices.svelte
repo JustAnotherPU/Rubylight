@@ -14,6 +14,7 @@
     devices,
     host = null,
     hostError = null,
+    restartMayHelp = false,
     error = '',
     busy = null,
     acting = false,
@@ -26,6 +27,8 @@
     host?: UsbHostState | null;
     /** Why the last set up failed. */
     hostError?: string | null;
+    /** The driver works since its first installation, without the restart its installer asks for. */
+    restartMayHelp?: boolean;
     /** Why the list could not be loaded. */
     error?: string;
     /** The attachment being given back. */
@@ -42,7 +45,8 @@
   const unset = $derived(host === 'needs_setup' || host === 'setting_up' || host === 'needs_administrator');
 </script>
 
-<Panel title="USB devices" description={unset ? 'Use a wheel, stick or headset plugged into your device on this PC.' : undefined} flush>
+<Panel title="USB devices" description={unset ? 'Use a wheel, stick or headset plugged into your device on this PC.'
+  : host === 'ready' && restartMayHelp ? 'If a USB device does not appear, restart this PC once.' : undefined} flush>
   {#if error}
     <div class="notice danger usb-error" role="alert">
       <FailureText title="Could not load USB devices." detail={error} />
