@@ -535,26 +535,28 @@ pub(super) fn streams_elsewhere(h: &Shared, client: &Client) -> bool {
             .values()
             .any(|s| !s.stopping() && elsewhere(&s.launch))
 }
-pub(super) fn replace_launch_app(
+/// Whether `launch` closes `running` to start another app.
+fn replaces(launch: &Launch, resume: bool, running: &crate::process::RunningApp) -> bool {
+    launch.role == Role::Stream && !resume && !launch.is_guest_room() && running.id != launch.app_id
+}
+/// Refuses a launch that would close what runs, until its player agrees. Before the launch ends
+/// any stream: a device that is asked for keeps its own, and one whose stream has ended would no
+/// longer be asked for.
+pub(super) fn ask_before_replacing(
     h: &Shared,
     launch: &Launch,
     resume: bool,
     owner: remote::Owner,
 ) -> Result<()> {
-    if launch.is_guest_room() {
-        return Ok(());
-    }
     // Asked before the running app is locked, which a claim reads too.
     let claimed = h.claimed_by_other(&launch.client.uuid);
-    let mut current = h.current_app.lock().unwrap();
-    if launch.role == Role::Stream
-        && !resume
-        && current.as_ref().is_some_and(|a| a.id != launch.app_id)
+    let current = h.current_app.lock().unwrap();
+    if let Some(running) = current.as_ref()
+        && replaces(launch, resume, running)
     {
         if owner != remote::Owner::None {
             return Err(LaunchFailure(409, "Remote Input or Remote Monitor is running. Open Terminate first, then start this app.").into());
         }
-        let running = current.as_ref().unwrap();
         // The desktop loses nothing when another app replaces it, so only a device that shows it
         // is worth asking for.
         let asks = !running.is_only_desktop() || claimed || streams_elsewhere(h, &launch.client);
@@ -568,6 +570,19 @@ pub(super) fn replace_launch_app(
         {
             return Err(LaunchFailure(410, "An app is already running. Launch this app again within 60 seconds to confirm that you want to close it.").into());
         }
+    }
+    Ok(())
+}
+/// Closes the running app for a launch of another one that [`ask_before_replacing`] let through.
+pub(super) fn replace_launch_app(h: &Shared, launch: &Launch, resume: bool) -> Result<()> {
+    if launch.is_guest_room() {
+        return Ok(());
+    }
+    let mut current = h.current_app.lock().unwrap();
+    if current
+        .as_ref()
+        .is_some_and(|running| replaces(launch, resume, running))
+    {
         h.confirmations
             .lock()
             .unwrap()
@@ -1665,8 +1680,9 @@ mod launch_mode_rate_tests {
 
         let mut launch = f.launch(f.client(u32::MAX), Role::Stream);
         launch.app_id = app.id() + 1;
-        assert!(super::replace_launch_app(&f.host, &launch, false, Owner::None).is_err());
-        super::replace_launch_app(&f.host, &launch, false, Owner::None).unwrap();
+        assert!(super::ask_before_replacing(&f.host, &launch, false, Owner::None).is_err());
+        super::ask_before_replacing(&f.host, &launch, false, Owner::None).unwrap();
+        super::replace_launch_app(&f.host, &launch, false).unwrap();
 
         assert!(
             f.host.notes.launcher_notice("owner").is_none(),

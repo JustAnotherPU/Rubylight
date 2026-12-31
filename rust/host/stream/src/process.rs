@@ -198,6 +198,9 @@ pub struct RunningApp {
     /// Whether the app starts a program, and when its own command started, after the
     /// preparation commands (100 ns since 1601, as process creation times).
     launches: bool,
+    /// What the app list says of the entry ([`opens_desktop`]), before the host's preparation
+    /// commands for every app joined its own.
+    opens_desktop: bool,
     #[cfg(any(windows, test))]
     launched_at: u64,
     /// Fullscreen games on the stream's display that another program, such
@@ -319,13 +322,9 @@ impl RunningApp {
         !self.launches && !self.has_game_process()
     }
     /// Whether devices may be told that this is the desktop, with no game to quit. A game that
-    /// waits for someone to sign in looks like one until then.
+    /// waits for someone to sign in shows it until then, but is none.
     pub fn is_only_desktop(&self) -> bool {
-        self.is_desktop()
-            && self
-                .deferred
-                .as_ref()
-                .is_none_or(|(waiting, _)| opens_desktop(waiting))
+        self.is_desktop() && self.opens_desktop
     }
     /// The verified game processes (pid → creation time) among `processes`
     /// that Quick Suspend starts from; none for Desktop or a detached command.
@@ -513,6 +512,7 @@ impl RunningApp {
             frame_generation_failed: None,
             frame_generation_asked: false,
             launches: starts_command(app),
+            opens_desktop: opens_desktop(app),
             #[cfg(any(windows, test))]
             launched_at: butterpollo_win_io::process::now(),
             foreign: BTreeMap::new(),

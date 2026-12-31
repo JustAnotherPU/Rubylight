@@ -166,8 +166,12 @@ impl Fixture {
     /// stopped, so End session and Close game wait only briefly for it, and from then on for every
     /// stream of this host.
     pub fn session(&self, client: Client, role: Role) -> Arc<Session> {
+        self.stream(self.launch(client, role))
+    }
+    /// As [`Self::session`], of a launch the test made.
+    pub fn stream(&self, launch: Launch) -> Arc<Session> {
         *self.host.teardown_wait.lock().unwrap() = Some(Duration::from_millis(300));
-        let session = Session::new(self.launch(client, role), Negotiated::default());
+        let session = Session::new(launch, Negotiated::default());
         self.host
             .sessions
             .lock()

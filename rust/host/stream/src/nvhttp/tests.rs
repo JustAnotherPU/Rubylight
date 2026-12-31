@@ -27,6 +27,12 @@ fn running_app(f: &crate::state::test_support::Fixture, owner: &str) {
         .mark_launching();
 }
 
+/// What an ordinary launch does to the app that runs: it asks, then closes it.
+fn replace_app(h: &crate::state::Shared, launch: &crate::state::Launch) -> anyhow::Result<()> {
+    super::ask_before_replacing(h, launch, false, butterpollo_session::remote::Owner::None)?;
+    super::replace_launch_app(h, launch, false)
+}
+
 /// The Desktop entry, streamed or left by `owner`.
 fn running_desktop(f: &crate::state::test_support::Fixture, owner: &str) {
     let app = f.host.apps.read().unwrap()[0].clone();
@@ -266,7 +272,7 @@ async fn a_quit_target_is_private_and_tracks_the_accepted_launch() {
 #[test]
 fn a_launch_that_replaces_the_game_logs_the_stop_and_who_launched() {
     use crate::state::test_support::Fixture;
-    use butterpollo_session::{remote::Owner, session::Role};
+    use butterpollo_session::session::Role;
     let f = Fixture::new();
     running_app(&f, "owner");
     let mut launch = f.launch(f.client(u32::MAX), Role::Stream);
@@ -281,10 +287,10 @@ fn a_launch_that_replaces_the_game_logs_the_stop_and_who_launched() {
         .finish();
     crate::test_log::capture_during(subscriber, || {
         // The host asks first: nothing stops yet.
-        assert!(super::replace_launch_app(&f.host, &launch, false, Owner::None).is_err());
+        assert!(replace_app(&f.host, &launch).is_err());
         assert!(f.host.current_app.lock().unwrap().is_some());
         // The same launch again confirms it.
-        super::replace_launch_app(&f.host, &launch, false, Owner::None).unwrap();
+        replace_app(&f.host, &launch).unwrap();
     });
     assert!(f.host.current_app.lock().unwrap().is_none());
     let log = std::fs::read_to_string(path).unwrap();
@@ -340,7 +346,7 @@ fn a_running_game_whose_app_got_a_new_id_is_not_another_game() {
         assert!(app.is_some());
         let mut launch = f.launch(client.clone(), Role::Stream);
         launch.app_id = app_id;
-        super::replace_launch_app(&f.host, &launch, false, Owner::None).unwrap();
+        replace_app(&f.host, &launch).unwrap();
         // The game goes on, as the one it was.
         assert_eq!(running(), (old, generation.clone()));
         assert_eq!(app_id, old);
@@ -407,7 +413,7 @@ fn a_running_game_is_resumed_after_its_app_was_removed_from_the_library() {
 #[test]
 fn a_left_desktop_is_replaced_without_asking() {
     use crate::state::test_support::Fixture;
-    use butterpollo_session::{remote::Owner, session::Role};
+    use butterpollo_session::session::Role;
     for (owner, streaming, asks) in [
         ("parity-device", None, false),
         ("another", None, false),
@@ -432,13 +438,11 @@ fn a_left_desktop_is_replaced_without_asking() {
             "{owner} {streaming:?}"
         );
         if asks {
-            let error = super::replace_launch_app(&f.host, &launch, false, Owner::None)
-                .unwrap_err()
-                .to_string();
+            let error = replace_app(&f.host, &launch).unwrap_err().to_string();
             assert!(error.contains("already running"), "{error}");
             assert!(f.host.current_app.lock().unwrap().is_some());
         } else if streaming.is_none() {
-            super::replace_launch_app(&f.host, &launch, false, Owner::None).unwrap();
+            replace_app(&f.host, &launch).unwrap();
             assert!(f.host.current_app.lock().unwrap().is_none());
         }
     }
@@ -448,10 +452,7 @@ fn a_left_desktop_is_replaced_without_asking() {
 #[test]
 fn a_desktop_another_device_is_connecting_to_is_asked_for() {
     use crate::state::test_support::Fixture;
-    use butterpollo_session::{
-        remote::Owner,
-        session::{LAUNCH_WAIT, Role},
-    };
+    use butterpollo_session::session::{LAUNCH_WAIT, Role};
     for (uuid, role, gave_up, asks) in [
         ("another", Role::Stream, false, true),
         ("another", Role::Stream, true, false),
@@ -479,9 +480,7 @@ fn a_desktop_another_device_is_connecting_to_is_asked_for() {
             "{uuid} {role:?}, gave up: {gave_up}"
         );
         if asks {
-            let error = super::replace_launch_app(&f.host, &launch, false, Owner::None)
-                .unwrap_err()
-                .to_string();
+            let error = replace_app(&f.host, &launch).unwrap_err().to_string();
             assert!(error.contains("already running"), "{error}");
             assert!(f.host.current_app.lock().unwrap().is_some());
             assert!(sessions.lock().unwrap().pending.contains_key(&id));
@@ -527,15 +526,6 @@ async fn the_desktop_is_named_apart_from_a_game() {
     assert!(reply(Role::Stream).await.contains(FIELD));
     assert!(!reply(Role::RemoteMonitor).await.contains(FIELD));
 
-    let mut waiting = f.host.apps.read().unwrap()[0].clone();
-    waiting.cmd = "game.exe".into();
-    h.current_app.lock().unwrap().as_mut().unwrap().deferred = Some((waiting, Default::default()));
-    assert!(
-        !super::serverinfo_xml(h, Some(&client))
-            .await
-            .contains(FIELD)
-    );
-
     running_app(&f, &client.uuid);
     assert!(
         !super::serverinfo_xml(h, Some(&client))
@@ -547,7 +537,7 @@ async fn the_desktop_is_named_apart_from_a_game() {
 #[test]
 fn a_client_that_sends_the_confirmation_replaces_only_on_that_request() {
     use crate::state::test_support::Fixture;
-    use butterpollo_session::{remote::Owner, session::Role};
+    use butterpollo_session::session::Role;
     let f = Fixture::new();
     running_app(&f, "owner");
     let mut launch = f.launch(f.client(u32::MAX), Role::Stream);
@@ -571,32 +561,28 @@ fn a_client_that_sends_the_confirmation_replaces_only_on_that_request() {
     // A remembered launch or a retry after a cancelled prompt never
     // redeems the prompt, however often it repeats within 60 seconds.
     for _ in 0..3 {
-        let error = super::replace_launch_app(&f.host, &launch, false, Owner::None)
-            .unwrap_err()
-            .to_string();
+        let error = replace_app(&f.host, &launch).unwrap_err().to_string();
         assert!(error.contains("already running"), "{error}");
         assert!(f.host.current_app.lock().unwrap().is_some());
         // Serverinfo still shows the game while the client asks.
         assert!(asking());
     }
     launch.options.insert("rlConfirmReplace".into(), "1".into());
-    super::replace_launch_app(&f.host, &launch, false, Owner::None).unwrap();
+    replace_app(&f.host, &launch).unwrap();
     assert!(f.host.current_app.lock().unwrap().is_none());
     assert!(!asking());
 }
 #[test]
 fn a_confirmation_closes_only_the_game_its_prompt_named() {
     use crate::state::test_support::Fixture;
-    use butterpollo_session::{remote::Owner, session::Role};
+    use butterpollo_session::session::Role;
     let f = Fixture::new();
     running_app(&f, "owner");
     let mut launch = f.launch(f.client(u32::MAX), Role::Stream);
     launch.app_id = f.host.current_app.lock().unwrap().as_ref().unwrap().id + 1;
     launch.options.insert("rlConfirmReplace".into(), "1".into());
     let refused = |launch: &crate::state::Launch| {
-        let error = super::replace_launch_app(&f.host, launch, false, Owner::None)
-            .unwrap_err()
-            .to_string();
+        let error = replace_app(&f.host, launch).unwrap_err().to_string();
         assert!(error.contains("already running"), "{error}");
         assert!(f.host.current_app.lock().unwrap().is_some());
     };
@@ -613,7 +599,7 @@ fn a_confirmation_closes_only_the_game_its_prompt_named() {
         .generation = "started-after-the-prompt".into();
     refused(&launch);
     // The answer to the prompt for the game running now closes it.
-    super::replace_launch_app(&f.host, &launch, false, Owner::None).unwrap();
+    replace_app(&f.host, &launch).unwrap();
     assert!(f.host.current_app.lock().unwrap().is_none());
 }
 #[test]

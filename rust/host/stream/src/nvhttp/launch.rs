@@ -712,6 +712,9 @@ fn launch_back_half(
             .insert(crate::display_session::RESUMES_GAME.into(), "1".into());
     }
     keep_background_sound_off_the_pc(&mut launch);
+    if !in_nucleus {
+        ask_before_replacing(h, &launch, resume, owner)?;
+    }
     // Stopping streams can still own displays shared with this launch.
     // Read both maps under one lock so a worker moving into teardown
     // cannot disappear from the wait before releasing its resources.
@@ -804,7 +807,7 @@ fn launch_back_half(
             // or replacement, or the end of its stream gives it back.
             launch.held = Some(std::sync::Arc::new(crate::nucleus::Held::new(h, seat, &id)));
         }
-        None => replace_launch_app(h, &launch, resume, owner)?,
+        None => replace_launch_app(h, &launch, resume)?,
     }
     #[cfg(target_os = "linux")]
     if let Some(game) = gamescope {
@@ -1925,5 +1928,61 @@ mod tests {
         .expect("the fake opens nothing");
         assert_eq!(error.to_string(), "given up");
         assert!(turn.is_none() && h.launch_transition.try_lock().is_ok());
+    }
+
+    /// A desktop in another device's browser is asked for like one in its app, and keeps its stream
+    /// while the player decides. The device's own browser stream ends without a question.
+    #[test]
+    fn a_desktop_in_another_devices_browser_is_asked_for_before_its_stream_ends() {
+        use crate::state::test_support::Fixture;
+        use butterpollo_session::session::Transport;
+
+        for (uuid, asks) in [("another", true), ("parity-device", false)] {
+            let f = Fixture::new();
+            let h = &f.host;
+            let client = f.client(u32::MAX);
+            let desktop = App::desktop();
+            let mut running =
+                crate::process::RunningApp::with_environment(&desktop, Default::default()).unwrap();
+            running.owner = uuid.into();
+            assert!(running.is_only_desktop());
+            *h.current_app.lock().unwrap() = Some(running);
+            let mut shows = client.clone();
+            shows.uuid = uuid.into();
+            let mut browser = f.launch(shows, Role::Stream);
+            browser.transport = Transport::WebRtc;
+            browser.app_id = desktop.id();
+            let browser = f.stream(browser);
+            let game = {
+                let mut apps = h.apps.write().unwrap();
+                apps[0].name = "Duck".into();
+                apps[0].cmd = r"C:\Games\Duck\Duck.exe".into();
+                apps[0].clone()
+            };
+            let mut launch = f.launch(client, Role::Stream);
+            launch.app_id = desktop.id() + 1;
+            launch.options.insert("rlConfirmReplace".into(), "0".into());
+            let args = Args::from([("mode".to_owned(), "1280x720x60".to_owned())]);
+            let error = launch_back_half(
+                h,
+                &args,
+                launch,
+                Some(game),
+                None,
+                false,
+                remote::Owner::None,
+                Some(1 << 26),
+                &mut None,
+            )
+            .err()
+            .expect("nobody ends the browser's stream here");
+            assert_eq!(
+                error.to_string().contains("already running"),
+                asks,
+                "{error}"
+            );
+            assert_eq!(browser.stopping(), !asks);
+            assert!(h.current_app.lock().unwrap().is_some());
+        }
     }
 }
