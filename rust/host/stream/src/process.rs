@@ -41,8 +41,8 @@ pub(crate) use launch::launch_after_prep;
 use launch::launch_with_environment;
 #[cfg(windows)]
 pub(crate) use launch::runs_commands;
-pub use launch::{BACKGROUND_ARG, LAUNCH_STOPPED, STEAM_BIG_PICTURE_ARG, launch};
-use launch::{prep_failure, wait_failure};
+pub use launch::{BACKGROUND_ARG, LAUNCH_STOPPED, STEAM_BIG_PICTURE_ARG, launch, opens_desktop};
+use launch::{prep_failure, starts_command, wait_failure};
 
 fn imported_action(app: &App) -> Result<Option<butterpollo_session::library::Launch>> {
     app.extra
@@ -314,6 +314,15 @@ impl RunningApp {
     pub fn is_desktop(&self) -> bool {
         !self.launches && !self.has_game_process()
     }
+    /// Whether devices may be told that this is the desktop, with no game to quit. A game that
+    /// waits for someone to sign in looks like one until then.
+    pub fn is_only_desktop(&self) -> bool {
+        self.is_desktop()
+            && self
+                .deferred
+                .as_ref()
+                .is_none_or(|(waiting, _)| opens_desktop(waiting))
+    }
     /// The verified game processes (pid → creation time) among `processes`
     /// that Quick Suspend starts from; none for Desktop or a detached command.
     /// Exited job PIDs are skipped; live job processes whose creation time
@@ -498,18 +507,7 @@ impl RunningApp {
             frame_generation_waits: None,
             frame_generation_failed: None,
             frame_generation_asked: false,
-            launches: !app.cmd.trim().is_empty()
-                || (!app.name.eq_ignore_ascii_case("Desktop")
-                    && app
-                        .extra
-                        .get("detached")
-                        .and_then(serde_json::Value::as_array)
-                        .is_some_and(|commands| {
-                            commands
-                                .iter()
-                                .filter_map(serde_json::Value::as_str)
-                                .any(|command| !command.trim().is_empty())
-                        })),
+            launches: starts_command(app),
             #[cfg(any(windows, test))]
             launched_at: butterpollo_win_io::process::now(),
             foreign: BTreeMap::new(),

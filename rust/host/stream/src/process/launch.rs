@@ -640,6 +640,44 @@ fn resolve_steam_big_picture(
         )
 }
 
+/// Whether starting `app` runs a command that is the app itself. A detached command of the
+/// Desktop entry is a helper beside it.
+pub(super) fn starts_command(app: &App) -> bool {
+    !app.cmd.trim().is_empty()
+        || (!app.name.eq_ignore_ascii_case("Desktop")
+            && app
+                .extra
+                .get("detached")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|commands| {
+                    commands
+                        .iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .any(|command| !command.trim().is_empty())
+                }))
+}
+
+/// Whether a stream of `app` shows the PC's desktop: the entry starts no command and names no game
+/// of Steam, a launcher or Playnite, so there is nothing to quit. Its name decides nothing.
+pub fn opens_desktop(app: &App) -> bool {
+    let named = |key: &str| match app.extra.get(key) {
+        None | Some(serde_json::Value::Null) => false,
+        Some(serde_json::Value::String(text)) => !text.trim().is_empty(),
+        Some(_) => true,
+    };
+    !starts_command(app)
+        && !playnite_fullscreen(app)
+        && ![
+            "launcher-launch",
+            "steam-id",
+            "steam-install-dir",
+            "playnite-id",
+            butterpollo_session::split_games::KEY,
+        ]
+        .into_iter()
+        .any(named)
+}
+
 fn playnite_fullscreen(app: &App) -> bool {
     match app.extra.get("playnite-fullscreen") {
         Some(serde_json::Value::Number(n)) => n.as_i64() == Some(1),

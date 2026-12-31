@@ -487,6 +487,44 @@ fn a_deferred_start_keeps_its_placeholders_session_and_where_the_game_is() {
     assert_eq!(started.display.as_deref(), Some("phone"));
     assert!(started.streamed_by.contains("phone"));
 }
+/// What the app list calls a desktop is what running it is: the entry's name decides nothing.
+#[test]
+fn only_an_entry_that_starts_nothing_opens_the_desktop() {
+    let named = |name: &str, key: &str, value: serde_json::Value| {
+        let mut app = App::desktop();
+        app.name = name.into();
+        if !key.is_empty() {
+            app.extra.insert(key.into(), value);
+        }
+        app
+    };
+    let nothing = serde_json::Value::Null;
+    for desktop in [
+        App::desktop(),
+        named("Bureau", "", nothing.clone()),
+        named("Virtual Display", "detached", serde_json::json!([" "])),
+        named("Desktop", "detached", serde_json::json!(["helper.exe"])),
+        named("Living room", "playnite-id", serde_json::json!("")),
+    ] {
+        assert!(opens_desktop(&desktop), "{}", desktop.name);
+        assert!(RunningApp::base(&desktop, BTreeMap::new()).is_only_desktop());
+    }
+    let mut command = App::desktop();
+    command.cmd = "game.exe".into();
+    for game in [
+        command,
+        named("Steam", "detached", serde_json::json!(["steam.exe"])),
+        named("Desktop", "playnite-id", serde_json::json!("7")),
+        named("Desktop", "steam-id", serde_json::json!(620)),
+        named("Desktop", "playnite-fullscreen", serde_json::json!(true)),
+    ] {
+        assert!(!opens_desktop(&game), "{}", game.name);
+        // Before someone signs in on the PC the game waits, and is not taken for the desktop.
+        let mut waiting = RunningApp::base(&App::desktop(), BTreeMap::new());
+        waiting.deferred = Some((game, Default::default()));
+        assert!(waiting.is_desktop() && !waiting.is_only_desktop());
+    }
+}
 #[test]
 fn a_display_leaving_brings_back_only_a_game_with_processes_to_name() {
     // Desktop or a detached command: nothing to bring back, and no error to log.

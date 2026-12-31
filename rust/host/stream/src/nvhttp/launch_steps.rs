@@ -520,6 +520,16 @@ pub(super) fn pause_before_launch<'a>(
         .ok_or(LaunchFailure(409, REFUSED))?;
     Ok(Some(switch))
 }
+/// Whether another device than `client`'s shows the running app: its stream ends when the app is
+/// replaced.
+pub(super) fn streams_elsewhere(h: &Shared, client: &Client) -> bool {
+    h.sessions.lock().unwrap().active.values().any(|session| {
+        !session.stopping()
+            && session.launch.role == Role::Stream
+            && !session.launch.runs_apart()
+            && !same_device(&session.launch.client.uuid, &client.uuid)
+    })
+}
 pub(super) fn replace_launch_app(
     h: &Shared,
     launch: &Launch,
@@ -529,6 +539,8 @@ pub(super) fn replace_launch_app(
     if launch.is_guest_room() {
         return Ok(());
     }
+    // Asked before the running app is locked, which a claim reads too.
+    let claimed = h.claimed_by_other(&launch.client.uuid);
     let mut current = h.current_app.lock().unwrap();
     if launch.role == Role::Stream
         && !resume
@@ -537,13 +549,17 @@ pub(super) fn replace_launch_app(
         if owner != remote::Owner::None {
             return Err(LaunchFailure(409, "Remote Input or Remote Monitor is running. Open Terminate first, then start this app.").into());
         }
-        let generation = &current.as_ref().unwrap().generation;
-        if h.config
-            .read()
-            .unwrap()
-            .remote_takeover_confirm()
-            .confirms_replacement()
-            && !replacement_confirmed(h, launch, generation)
+        let running = current.as_ref().unwrap();
+        // The desktop loses nothing when another app replaces it, so only a device that shows it
+        // is worth asking for.
+        let asks = !running.is_only_desktop() || claimed || streams_elsewhere(h, &launch.client);
+        if asks
+            && h.config
+                .read()
+                .unwrap()
+                .remote_takeover_confirm()
+                .confirms_replacement()
+            && !replacement_confirmed(h, launch, &running.generation)
         {
             return Err(LaunchFailure(410, "An app is already running. Launch this app again within 60 seconds to confirm that you want to close it.").into());
         }
@@ -1201,6 +1217,8 @@ pub struct Started {
     pub(super) auto_rate: Option<String>,
     warning: Option<(String, String)>,
     target: Option<String>,
+    /// The stream shows the PC's desktop: there is no game to quit.
+    desktop: bool,
 }
 /// The session URL a launch reply names, on the address the client reached.
 pub(super) fn rtsp_url(scheme: &str, local: std::net::IpAddr, port: u16) -> String {
@@ -1233,12 +1251,17 @@ pub fn started(
     } else {
         None
     };
+    // For a guest too, who may not quit but still leaves a desktop rather than a game.
+    let desktop = launch.plain_stream()
+        && remote_game(h)
+            .is_some_and(|game| game.app.desktop && names_game(h, launch.app_id, Some(&game)));
     Started {
         key: reply.into(),
         auto_rate: None,
         url,
         warning: launch_warning(launch, control),
         target,
+        desktop,
     }
 }
 pub fn launch_response(
@@ -1255,6 +1278,7 @@ pub fn launch_response(
             warning,
             auto_rate,
             target,
+            desktop,
         }) => {
             let mut fields = vec![
                 (key.as_str(), "1".into()),
@@ -1267,6 +1291,9 @@ pub fn launch_response(
             }
             if let Some(game) = target {
                 fields.push(("GameQuitTarget", game));
+            }
+            if desktop {
+                fields.push((super::GAME_IS_DESKTOP, "1".into()));
             }
             if let Some((code, message)) = warning {
                 fields.push(("clientWarning", code));
@@ -1595,6 +1622,7 @@ mod launch_mode_rate_tests {
         let mut running =
             crate::process::RunningApp::with_environment(&app, Default::default()).unwrap();
         running.owner = "owner".into();
+        running.mark_launching();
         *f.host.current_app.lock().unwrap() = Some(running);
 
         let windows = [Window {
