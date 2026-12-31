@@ -1724,6 +1724,18 @@ mkdir -p pages-out/flatpak; echo new > pages-out/flatpak/repo
                     catalog = json.loads((root / f'webos-meta/{app}.manifest.json').read_text(encoding='utf-8'))
                     self.assertEqual((catalog['id'], catalog['ipkUrl'], catalog['ipkHash']),
                                      (app, manifest['ipkUrl'], manifest['ipkHash']))
+            # Every file the feeds point at is there before they go out.
+            (root / 'scripts').unlink()
+            (root / 'scripts').mkdir()
+            for lost in ('repo.json', 'manifest.json', 'icon.png', 'manifest-root.json', 'icon-root.png'):
+                (root / 'scripts/gen_webos_repo.py').write_text(
+                    'import pathlib, subprocess, sys\n'
+                    f'subprocess.run([sys.executable, {str(scripts / "gen_webos_repo.py")!r}, *sys.argv[1:]], check=True)\n'
+                    f'pathlib.Path(sys.argv[sys.argv.index("--out-dir") + 1], {lost!r}).unlink()\n', encoding='utf-8')
+                shutil.rmtree(root / 'pages-out')
+                self.assertNotEqual(generate().returncode, 0, lost)
+            shutil.rmtree(root / 'scripts')
+            (root / 'scripts').symlink_to(scripts)
             # A package that doesn't start on webOS 4 gets to neither, and a missing one stops the release.
             for file in (rooted, name):
                 package(b'2.28', file)
@@ -2426,6 +2438,8 @@ else ostree --repo="$repo" summary -u "${sign[@]}"; fi
         jobs = yaml.safe_load((ci.ROOT / 'client/.github/workflows/release.yml').read_text(encoding='utf-8'))['jobs']
         self.assertEqual([name for name in jobs if 'webos' in name], ['webos'])
         self.assertNotIn('continue-on-error', jobs['webos'])
+        # The first package alone took up to 14 minutes, and the second one's link another 6.
+        self.assertGreaterEqual(jobs['webos']['timeout-minutes'], 45)
         self.assertIn("needs.webos.result == 'success'", jobs['release']['if'])
         preflight = '\n'.join(s.get('run', '') for s in jobs['preflight']['steps'])
         required = preflight.split('required_files = {', 1)[1].split('optional_files =', 1)[0]
