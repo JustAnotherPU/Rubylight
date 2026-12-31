@@ -89,6 +89,14 @@ test('a pairing request from the internet asks the owner to expect it', async ()
   assert.match(await body('devices/PendingRequest', { request }), /From the internet: enter its PIN only if you expect this device\./);
   const tunnelled = await body('devices/PendingRequest', { request: { ...request, address: '127.77.3.4' } });
   assert.match(tunnelled, /Pairing request from a device over the internet/);
+  const tailnet = { ...request, address: '127.78.3.4' };
+  const overTailscale = await body('PairingBanner', { requests: [tailnet] });
+  assert.match(overTailscale, /Pairing request from a device on Tailscale/);
+  assert.match(overTailscale.replace(/<!--.*?-->/g, ''), /Phone<\/bdi> wants to connect over Tailscale\./);
+  assert.match(overTailscale, /only if you expect this device/);
+  const pending = await body('devices/PendingRequest', { request: tailnet });
+  assert.match(pending, /Over Tailscale: enter its PIN only if you expect this device\./);
+  assert.doesNotMatch(overTailscale + pending, /internet/);
   const local = await body('PairingBanner', { requests: [{ ...request, address: '192.168.4.30', internet: false }] });
   assert.doesNotMatch(local, /internet|expect/);
 });

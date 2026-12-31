@@ -364,6 +364,8 @@ export function coverSearchPath(search: CoverSearch): string {
 
 export interface PrivateNetworks {
   loopbackOnly?: boolean;
+  /** Devices can't come in at the built-in Tailscale's address, which works over IPv4 on this PC. */
+  ipv6Only?: boolean;
   enabled: boolean;
   tailscale: boolean;
   zerotier: boolean;
