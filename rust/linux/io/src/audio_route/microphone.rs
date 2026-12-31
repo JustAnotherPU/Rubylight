@@ -33,11 +33,9 @@ impl MicrophoneRoute {
             let connection = pw::connect()?;
             session_manager(&connection)?;
             let pending = read(directory, JOURNAL);
+            let now = connection.default(pw::Default::ConfiguredSource);
             let journal = Journal {
-                configured: match &pending {
-                    Some(before) => before.configured.clone(),
-                    None => connection.default(pw::Default::ConfiguredSource),
-                },
+                configured: chosen_before(pending.as_ref(), now),
                 current: None,
                 applied: MICROPHONE.into(),
             };

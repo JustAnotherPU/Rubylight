@@ -99,6 +99,17 @@ fn session_manager(connection: &Connection) -> Result<()> {
     );
     Ok(())
 }
+/// The device to go back to after a stream that starts now. What an interrupted stream saved is
+/// still the user's choice, unless they have chosen another one since.
+fn chosen_before(pending: Option<&Journal>, now: Option<String>) -> Option<String> {
+    match pending {
+        // A session manager that has just started may not have named one yet.
+        Some(before) if now.as_ref().is_none_or(|now| *now == before.applied) => {
+            before.configured.clone()
+        }
+        _ => now,
+    }
+}
 /// Puts the default device back unless the user has chosen another one since.
 fn restore(directory: &Path, file: &str, source: bool) -> Result<()> {
     let Some(journal) = read(directory, file) else {
@@ -383,12 +394,11 @@ impl Route {
                 )
             }
         };
-        // What an interrupted stream saved is still the user's choice.
         let journal = Journal {
-            configured: match &pending {
-                Some(before) => before.configured.clone(),
-                None => connection.default(pw::Default::ConfiguredSink),
-            },
+            configured: chosen_before(
+                pending.as_ref(),
+                connection.default(pw::Default::ConfiguredSink),
+            ),
             current: pending
                 .and_then(|before| before.current)
                 .or_else(|| pre_display.and_then(|before| before.playback[0].clone()))
