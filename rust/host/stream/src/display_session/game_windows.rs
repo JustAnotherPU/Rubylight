@@ -60,12 +60,11 @@ pub(super) fn remember(prepared: &Prepared) -> Option<()> {
         .as_mut()
         .filter(|a| a.generation == generation && a.display.as_ref() == Some(identity))?;
     // Still there: this display goes before they were back on it.
-    let earlier = app.displaced.take().filter(|(of, _)| of == identity);
-    let windows = match earlier {
-        Some((_, earlier)) => windows.with_earlier(earlier),
+    let windows = match app.displaced.take() {
+        Some(earlier) => windows.with_earlier(earlier),
         None => windows,
     };
-    app.displaced = Some((identity.clone(), windows));
+    app.displaced = Some(windows);
     Some(())
 }
 
@@ -88,23 +87,28 @@ thread_local! {
     pub(crate) static CAPTURE: std::cell::Cell<Option<Capture>> = const { std::cell::Cell::new(None) };
 }
 
+/// The windows a running game's stream takes back, and the game's generation: only onto the
+/// own virtual display of whoever plays it now, also of a device that took the game over.
+pub(super) fn to_return(
+    h: &Shared,
+    launch: &Launch,
+    display: &Ready,
+) -> Option<(String, Displaced)> {
+    if display.joined || display.identity.is_none() {
+        return None;
+    }
+    let guard = h.current_app.lock().unwrap();
+    let app = guard
+        .as_ref()
+        .filter(|a| a.id == launch.app_id && a.owner == launch.client.uuid && !a.background)?;
+    let saved = app.displaced.as_ref()?;
+    (saved.returning.strong_count() == 0).then(|| (app.generation.clone(), saved.clone()))
+}
+
 /// The display of a running game's stream stands: its windows come back to it. Any other display
 /// leaves the list as it is.
 pub(super) fn resume(h: &Shared, launch: &Launch, display: &Ready) -> Option<()> {
-    if display.joined {
-        return None;
-    }
-    let (generation, saved) = {
-        let guard = h.current_app.lock().unwrap();
-        let app = guard
-            .as_ref()
-            .filter(|a| a.id == launch.app_id && a.owner == launch.client.uuid && !a.background)?;
-        let (identity, saved) = app.displaced.as_ref()?;
-        if display.identity.as_ref() != Some(identity) || saved.returning.strong_count() > 0 {
-            return None;
-        }
-        (app.generation.clone(), saved.clone())
-    };
+    let (generation, saved) = to_return(h, launch, display)?;
     let processes = crate::process::session_processes().ok()?;
     let pids = h
         .current_app
@@ -123,7 +127,7 @@ pub(super) fn resume(h: &Shared, launch: &Launch, display: &Ready) -> Option<()>
         let app = guard.as_mut().filter(|a| a.generation == generation)?;
         if returned.is_empty() {
             app.displaced = None;
-        } else if let Some((_, windows)) = &mut app.displaced {
+        } else if let Some(windows) = &mut app.displaced {
             windows.returning = Arc::downgrade(&looking);
         }
     }

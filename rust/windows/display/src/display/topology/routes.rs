@@ -394,9 +394,8 @@ pub(super) fn switch_on(
         SET_DISPLAY_CONFIG_FLAGS,
     ) -> i32,
 ) -> Result<bool> {
-    let flags = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
     // A layout Windows does not save is better than a display that stays off.
-    let mut apply = |paths: &[_], modes: Option<&[_]>| {
+    let mut apply = |paths: &[_], modes: Option<&[_]>, flags: SET_DISPLAY_CONFIG_FLAGS| {
         if recall == Recall::Save {
             let saved = set(paths, modes, flags | SDC_SAVE_TO_DATABASE);
             if saved == 0 {
@@ -411,7 +410,10 @@ pub(super) fn switch_on(
     };
     let (compacted_paths, compacted_modes) = super::super::hotplug::referenced_modes(paths, modes)?;
     let supplied_modes = (!compacted_modes.is_empty()).then_some(compacted_modes.as_slice());
-    let kept = apply(&compacted_paths, supplied_modes);
+    // As it is first: retimed here, a monitor would be saved with the slower rate, and Windows
+    // would give it that one whenever this display comes back.
+    let kept =
+        super::exactly_or_adjusted(&mut |flags| apply(&compacted_paths, supplied_modes, flags));
     if kept == 0 {
         Topology::layout_written();
         return Ok(true);
@@ -424,7 +426,8 @@ pub(super) fn switch_on(
         path.sourceInfo.Anonymous.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
         path.targetInfo.Anonymous.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
     }
-    check(apply(&loose, None)).with_context(|| {
+    let flags = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
+    check(apply(&loose, None, flags)).with_context(|| {
         format!(
             "Windows refused the display layout with the virtual display (supplied modes: {})",
             std::io::Error::from_raw_os_error(kept)

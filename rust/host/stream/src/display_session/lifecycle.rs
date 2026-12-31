@@ -1179,12 +1179,12 @@ impl Ready {
         self.live_retime_gen.load(Ordering::Acquire)
     }
 
-    /// The refresh the host last gave this stream's own virtual display. Where Windows refused
-    /// another one, a policy has to say this, or a game gets the blame for it (#460).
+    /// The refresh the host last gave this stream's own virtual display, as Windows showed it
+    /// right after: also the one it kept where Windows refused another. A monitor's, or that of
+    /// a display the stream joined, is not its own. Waits for no display (#460).
     pub fn given_refresh(&self) -> Option<Rate> {
-        let prepared = self._state.lock().unwrap();
-        let (_, _, rate) = prepared.display.as_ref()?.virtual_current_mode()?;
-        Some(Rate(rate))
+        let own = self.virtual_mode && !self.joined;
+        own.then(|| self.mode_report.given_refresh()).flatten()
     }
 
     /// Retime this stream's exclusively owned virtual display in place during a
@@ -1941,9 +1941,6 @@ pub fn retime(
                 wanted = %rate,
                 "the virtual display could not be raised to the stream's rate; keeping it, so the stream runs at its refresh"
             );
-            if let Some(kept) = display.given_refresh() {
-                display.framegen.lock().unwrap().display_rate = kept;
-            }
             return Ok(Ok(preparation));
         }
     };

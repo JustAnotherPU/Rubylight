@@ -332,6 +332,7 @@ impl Host {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .is_empty()
             || !self.monitors_creating.is_empty()
+            || self.monitors_ending.any()
     }
 
     /// Releases retained stream displays and remote monitors outside locks so
@@ -346,6 +347,9 @@ impl Host {
         );
         drop(displays);
         crate::remote_display::disconnect(self, None);
+        // Also what a stream that just ended still does: Windows would keep the scales as they are.
+        #[cfg(windows)]
+        butterpollo_win_display::display_recovery::join_pending_restore();
         // macOS removes a virtual display some time after its last user let go, and one the host
         // leaves behind stays until the next wake.
         #[cfg(target_os = "macos")]
@@ -1010,6 +1014,7 @@ impl Host {
             monitor_overrides: Mutex::new(HashMap::new()),
             monitors: Mutex::new(BTreeMap::new()),
             monitors_creating: Default::default(),
+            monitors_ending: Default::default(),
             updates: Mutex::new(
                 json!({"status":true,"checking":false,"check_failed":false,"checked_at":0,"releases":[]}),
             ),

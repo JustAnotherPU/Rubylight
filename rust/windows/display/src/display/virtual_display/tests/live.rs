@@ -53,13 +53,14 @@ fn native_virtual_display_left_off_by_windows_is_switched_on_without_retiming_ot
         SetDisplayConfig(
             Some(&off),
             Some(&active.modes),
-            SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES,
+            SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG,
         )
     })?;
     anyhow::ensure!(
         !monitors()?.iter().any(ours),
         "virtual display stayed on after switching it off"
     );
+    assert_eq!(timings()?, before, "switching it off retimed the others");
     let recovered = display.current_monitor()?;
     assert!(display.owns_monitor(&recovered));
     assert!(display.switched_on);
@@ -71,7 +72,7 @@ fn native_virtual_display_left_off_by_windows_is_switched_on_without_retiming_ot
         SetDisplayConfig(
             Some(&off),
             Some(&active.modes),
-            SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES,
+            SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG,
         )
     })?;
     display.last_feed = Instant::now() - Duration::from_secs(2);
@@ -85,6 +86,100 @@ fn native_virtual_display_left_off_by_windows_is_switched_on_without_retiming_ot
         display.name,
         before.len()
     );
+    Ok(())
+}
+/// A monitor that is off when a stream ends needs nothing of Rubylight's once it is on again:
+/// Windows keeps the layout a person last had with it for just these displays, and what a
+/// stream lays out while it is off is another entry. A virtual display stands in for it.
+#[test]
+#[ignore = "switches every monitor off for a moment, with a second virtual display as the main one"]
+fn native_windows_gives_a_monitor_that_was_off_at_a_streams_end_its_place_and_mode_back()
+-> Result<()> {
+    use butterpollo_media_policy::{framegen::Rate, topology::Position};
+    let pid = std::process::id();
+    let _scales = crate::display_recovery::DpiBaseline::acquire();
+    let sizes = [(1280, 720), (1600, 900)];
+    let options = || VirtualOptions {
+        screens: Some(sizes),
+        ..Default::default()
+    };
+    let shown = || -> Result<Vec<_>> {
+        let topology = Topology::query()?;
+        let rotations = topology.rotations();
+        let mut nodes: Vec<_> = topology
+            .nodes()?
+            .into_iter()
+            .map(|n| {
+                let rotation = rotations.get(&n.device_id).copied();
+                let mode = (n.mode.width, n.mode.height, n.mode.refresh_hz.round());
+                (n.device_id, n.primary, n.desired_position, mode, rotation)
+            })
+            .collect();
+        nodes.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(nodes)
+    };
+    let (width, height) = sizes[0];
+    let mut monitor = VirtualDisplay::create_options(
+        &format!("monitor-test-{pid}"),
+        width,
+        height,
+        60_000,
+        options(),
+    )?;
+    // Not as Windows would lay it out itself: the main display, turned, in its other size.
+    let own = monitor.current_monitor()?;
+    Topology::set_mode_rate_exact(&own.display_name, sizes[1].0, sizes[1].1, Rate(60_000))?;
+    crate::display::set_rotation(&own.device_id, 2)?;
+    let mut topology = Topology::query()?;
+    let places = topology
+        .nodes()?
+        .into_iter()
+        .map(|n| {
+            let Position { x, y } = n.desired_position;
+            let x = x + i32::try_from(sizes[1].1).unwrap();
+            let beside = if n.device_id == own.device_id {
+                Position { x: 0, y: 0 }
+            } else {
+                Position { x, y }
+            };
+            (n.device_id, beside)
+        })
+        .collect();
+    topology.set_positions(&places)?;
+    Topology::save_current()?;
+    let theirs = shown()?;
+    println!("as the person has it: {theirs:?}");
+    let before = Snapshot::capture()?;
+
+    let mut stream = VirtualDisplay::create(&format!("stream-test-{pid}"), 1280, 800, 60)?;
+    Topology::set_active(&[stream.current_monitor()?.device_id])?;
+    Topology::save_current()?;
+    let (driver, id, asks) = (
+        monitor.driver.clone(),
+        monitor.id,
+        monitor.swap_chain.asks(),
+    );
+    let listed = monitor.created;
+    drop(monitor);
+    before.restore()?;
+    drop(stream);
+    std::thread::sleep(Duration::from_millis(1500));
+    println!("without it: {:?}", shown()?);
+
+    // On again: from here on only Windows lays anything out.
+    let again = rubylight_vdd::add_request_with_options(id, listed, 1000, None, asks);
+    driver.add_bytes(&again, options().other_screen(sizes[0]), &[])?;
+    let on = Instant::now();
+    let mut now = shown();
+    while on.elapsed() < Duration::from_secs(6) && now.as_ref().ok() != Some(&theirs) {
+        std::thread::sleep(Duration::from_millis(50));
+        now = shown();
+    }
+    println!("on again after {:?}: {now:?}", on.elapsed());
+    std::thread::sleep(Duration::from_secs(1));
+    let settled = shown();
+    DisplayProvider::remove(&*driver, id);
+    assert_eq!(settled?, theirs);
     Ok(())
 }
 #[test]
