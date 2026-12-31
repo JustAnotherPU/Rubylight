@@ -315,7 +315,8 @@ fn connect(
     options: &Options,
     id: Option<&str>,
 ) -> Result<(Connection, EventQueue<State>, State), Error> {
-    let connection = Connection::connect_to_env().map_err(|e| Error::Connect(e.to_string()))?;
+    let connection =
+        rubylight_linux_desktop::connect().map_err(|e| Error::Connect(format!("{e:#}")))?;
     let mut queue = connection.new_event_queue();
     let handle = queue.handle();
     let mut state = State::new(options.cursor, id).map_err(|e| Error::Connect(e.to_string()))?;
@@ -411,4 +412,34 @@ fn wait(
     }
     queue.dispatch_pending(state)?;
     Ok(true)
+}
+
+#[test]
+fn a_compositor_that_was_started_again_is_captured() {
+    use std::os::unix::net::UnixListener;
+    const CHILD: &str = "RUBYLIGHT_TEST_NEXT_COMPOSITOR";
+    if std::env::var_os(CHILD).is_some() {
+        // It answers nobody here: it has hung up, which only a compositor that was found can do.
+        let error = Capture::open(&Options::default()).err().unwrap();
+        assert!(matches!(error, Error::Lost(_)), "{error}");
+        return;
+    }
+    let runtime = std::env::temp_dir().join(format!("rl-capture-{}", std::process::id()));
+    std::fs::create_dir(&runtime).unwrap();
+    // The host was started with the first; its socket outlives it.
+    drop(UnixListener::bind(runtime.join("wayland-0")).unwrap());
+    let next = UnixListener::bind(runtime.join("wayland-1")).unwrap();
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("a_compositor_that_was_started_again_is_captured")
+        .env(CHILD, "1")
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .env("XDG_SESSION_TYPE", "wayland")
+        .env("XDG_CURRENT_DESKTOP", "sway")
+        .env("WAYLAND_DISPLAY", "wayland-0")
+        .spawn()
+        .unwrap();
+    std::thread::spawn(move || next.incoming().for_each(drop));
+    let status = child.wait().unwrap();
+    std::fs::remove_dir_all(&runtime).unwrap();
+    assert!(status.success());
 }

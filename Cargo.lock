@@ -3895,6 +3895,7 @@ name = "rubylight-linux-wlcapture"
 version = "8.3.0"
 dependencies = [
  "libc",
+ "rubylight-linux-desktop",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",

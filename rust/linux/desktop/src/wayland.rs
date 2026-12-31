@@ -67,6 +67,15 @@ pub fn connect() -> Result<Connection> {
     Connection::from_socket(stream).context("connecting to the compositor")
 }
 
+/// The socket of the desktop's compositor, as `WAYLAND_DISPLAY` for a program that connects to it
+/// itself. `None` in Game Mode, whose programs get an X display.
+pub fn display() -> Option<PathBuf> {
+    if crate::game_mode::active() {
+        return None;
+    }
+    Some(desktop()?.peer_addr().ok()?.as_pathname()?.to_owned())
+}
+
 #[test]
 fn restarted_display_finds_one_live_socket_and_never_adopts_a_nested_x11_display() {
     use std::os::unix::net::UnixListener;

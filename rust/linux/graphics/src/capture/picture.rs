@@ -489,7 +489,14 @@ pub fn capture_output_rgba(output: &str) -> Result<(u32, u32, Vec<u8>)> {
         cursor: true,
         ..Default::default()
     };
-    let mut source = match wl::Capture::open(&options) {
+    // Game Mode has one app and no output of this name.
+    let game_mode = rubylight_linux_desktop::game_mode::active();
+    let copy = if game_mode {
+        Err(wl::Error::Unsupported)
+    } else {
+        wl::Capture::open(&options)
+    };
+    let mut source = match copy {
         Ok(copy) => super::source::Source::Copy(copy),
         Err(wl::Error::Unsupported | wl::Error::Connect(_)) => {
             let options = cast::Options {
@@ -499,7 +506,6 @@ pub fn capture_output_rgba(output: &str) -> Result<(u32, u32, Vec<u8>)> {
                 refresh_mhz: display.refresh_mhz,
                 ..Default::default()
             };
-            let game_mode = rubylight_linux_desktop::game_mode::active();
             let first = if game_mode {
                 cast::Way::GameMode
             } else {
