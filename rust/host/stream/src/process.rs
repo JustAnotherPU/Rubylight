@@ -36,7 +36,6 @@ pub(crate) use focus::{store_client, watches_program};
 pub(crate) use frame_generation::Waits;
 
 pub(crate) use launch::SDL_GAMEPAD_ARG;
-pub(crate) use lifecycle::steam_runs;
 #[cfg(target_os = "linux")]
 pub(crate) use launch::launch_after_prep;
 #[cfg(test)]
@@ -45,6 +44,7 @@ use launch::launch_with_environment;
 pub(crate) use launch::runs_commands;
 pub use launch::{BACKGROUND_ARG, LAUNCH_STOPPED, STEAM_BIG_PICTURE_ARG, launch};
 use launch::{prep_failure, wait_failure};
+pub(crate) use lifecycle::steam_runs;
 
 fn imported_action(app: &App) -> Result<Option<butterpollo_session::library::Launch>> {
     app.extra
