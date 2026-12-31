@@ -1,6 +1,9 @@
 //! A foldable may switch the timing of its own, unshared virtual display.
 
-use super::{Guard, find_monitor, monitors, virtual_display::Reservation};
+use super::{
+    Guard, find_monitor, monitors,
+    virtual_display::{Reservation, platform::density},
+};
 use anyhow::{Result, ensure};
 use butterpollo_media_policy::{
     screen_change::{
@@ -30,11 +33,10 @@ impl Guard {
                 .is_some_and(|display| display.lists(sizes))
     }
 
-    pub fn reserve_size(&self, sizes: [Size; 2], scale: ScaleRule) -> Result<SizeChange, Reason> {
-        if !self.lists_both(sizes)
-            || !matches!(scale.configured, 0 | 100)
-            || scale.wanted.is_some_and(|percent| percent != 100)
-        {
+    /// The display itself remembers whether it is to have two pixels a point, so the `ScaleRule`
+    /// adds nothing here.
+    pub fn reserve_size(&self, sizes: [Size; 2], _: ScaleRule) -> Result<SizeChange, Reason> {
+        if !self.lists_both(sizes) {
             return Err(Reason::Ineligible);
         }
         let display = self.virtual_display.as_ref().ok_or(Reason::Ineligible)?;
@@ -59,6 +61,12 @@ impl SizeChange {
     pub fn keep(self, _size: Size) {
         // The owner records the timing once applySettings is observed.
     }
+
+    /// Pixels per point the display gets at `size`.
+    fn density(&self, (width, height): Size) -> u32 {
+        let dense = self.reservation.view().is_some_and(|view| view.dense);
+        density((width, height, 0), dense)
+    }
 }
 
 fn placed(monitor: &super::Monitor) -> desktop::Placed {
@@ -82,7 +90,11 @@ impl Desktop for SizeChange {
             .collect();
         others.sort_unstable_by(|a, b| a.id.cmp(&b.id));
         Ok(Shown {
-            display: placed(&monitor),
+            // The size is asked for in pixels; the others lie around it in points (`room`).
+            display: desktop::Placed {
+                size: monitor.pixel_size(),
+                ..placed(&monitor)
+            },
             active: monitor.pixel_size(),
             hdr: false,
             scale: Some(monitor.scale_percent()),
@@ -118,15 +130,94 @@ impl Desktop for SizeChange {
         self.reservation.reshape(size)
     }
 
-    fn scale_at(&mut self, _size: Size, _before: Option<u32>) -> Option<u32> {
-        None
+    fn scale_at(&mut self, size: Size, _before: Option<u32>) -> Option<u32> {
+        Some(100 * self.density(size))
     }
 
     fn set_scale(&mut self, percent: u32) -> Result<()> {
-        ensure!(
-            percent == 100,
-            "Display scale changes aren't available on macOS yet"
-        );
-        Ok(())
+        // `set` changes both at once.
+        anyhow::bail!("macOS shows another scale than {percent}%")
     }
+
+    fn room(&mut self, size: Size) -> Size {
+        let density = self.density(size);
+        (size.0 / density, size.1 / density)
+    }
+}
+
+/// A foldable opens and closes at two pixels a point, also with a cover too small for that.
+#[test]
+#[ignore = "requires permission to wake the Mac's output and change its live display topology"]
+#[allow(clippy::print_stdout)]
+fn live_screen_change_two_pixels_a_point() -> Result<()> {
+    use super::{VirtualOptions, find_monitor, monitors, shutdown_virtual_displays};
+    use butterpollo_media_policy::framegen::Rate;
+    use desktop::{Prepared, apply, prepare, restore};
+
+    let awake = crate::awake::Hold::new()?;
+    monitors()?;
+    let inner = (2448, 1848);
+    let rule = ScaleRule {
+        configured: 200,
+        wanted: None,
+    };
+    let checked = [((1972, 1248), 200), ((1120, 704), 100)]
+        .into_iter()
+        .try_for_each(|(cover, small)| {
+            let options = VirtualOptions {
+                dense: true,
+                screens: Some([cover, inner]),
+                ..VirtualOptions::default()
+            };
+            // Opened first: a display that starts small may land left of another, which keeps its size.
+            let (w, h) = inner;
+            let rate = Rate(60_000);
+            let guard = Guard::new_virtual_options(
+                "",
+                true,
+                &format!("rubylight-live-foldable-{}", cover.0),
+                w,
+                h,
+                rate,
+                None,
+                None,
+                None,
+                &options,
+            )?;
+            let id = guard.virtual_display.as_ref().unwrap().device_id();
+            let shows = |size: Size, scale: u32| {
+                let monitor = find_monitor(&id)?;
+                let got = (monitor.pixel_size(), monitor.scale_percent());
+                println!("{got:?} at {:?}", monitor.position());
+                ensure!(
+                    got == (size, scale),
+                    "{got:?} instead of {size:?} at {scale}%"
+                );
+                Ok(())
+            };
+            shows(inner, 200)?;
+            for (size, scale, back) in [
+                (cover, small, false),
+                (inner, 200, false),
+                (cover, small, true),
+            ] {
+                let reason = |reason| anyhow::anyhow!("{size:?}: {reason:?}");
+                let mut change = guard.reserve_size([cover, inner], rule).map_err(reason)?;
+                let Prepared::Ready(step) = prepare(&mut change, size).map_err(reason)? else {
+                    anyhow::bail!("{size:?} is there already");
+                };
+                apply(&mut change, &step).map_err(reason)?;
+                shows(size, scale)?;
+                if back {
+                    restore(&mut change, &step).map_err(reason)?;
+                    shows(inner, 200)?;
+                }
+            }
+            Ok(())
+        });
+    let removed = shutdown_virtual_displays();
+    drop(awake);
+    checked?;
+    ensure!(removed, "the display was not removed");
+    Ok(())
 }

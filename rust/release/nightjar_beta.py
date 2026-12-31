@@ -95,6 +95,9 @@ def make(clone, main, tag, rehearse):
     source, commit = mirrored(clone, main)
     if source != main:
         say(f"nightjar doesn't have {main} yet, or Nightjar's checks failed there. The newest one it has is {source}, there {commit}")
+    # Its own release.yml makes the beta. An older one clears nothing away and asks nothing before the login.
+    if not git('ls-tree', commit, '--', 'scripts/beta_ready.py', tree=clone):
+        return none(f"nightjar's {commit} is older than the daily beta itself, and the mirror hasn't brought a newer one yet")
     if bears := under_way(clone, commit, full):
         return none(f'the release of {bears} is under way')
     previous = last if last and key(last) > key(full) else full

@@ -24,10 +24,12 @@ mod keymap;
 mod sink;
 mod usb_helper;
 
+pub use backend::PIXELS_PER_NOTCH;
 pub use butterpollo_session::gamepad_thread::PadReport;
 pub use desktop::*;
 pub use display_rect::{CursorAt, OsCursorReading, RectHooks, set_cursor_source, set_rect_hooks};
 pub use gamepads::{GamepadThread, Gamepads};
+pub(crate) use keymap::layout_told;
 pub use usb_helper::{
     UsbipDriver, clean_up_after_earlier_hosts, invalidate_usbip_cache, watch_mac_usb,
 };
@@ -149,7 +151,13 @@ impl Injector {
         }
         let high_res_scroll = policy.high_resolution_scrolling;
         let sink = make_sink()?;
-        let backend = Backend::new(sink, high_res_scroll, double_click_interval, now);
+        let backend = Backend::new(
+            sink,
+            high_res_scroll,
+            double_click_interval,
+            now,
+            crate::audio_route::keeps_quiet,
+        );
         let mut injector = Self {
             input: State::new(
                 policy,

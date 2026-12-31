@@ -23,7 +23,8 @@ class Nightjar(unittest.TestCase):
         subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(self.origin)], check=True)
         self.git('remote', 'add', 'origin', str(self.origin))
         self.app, self.refused = [release('v9.8.0')], ()
-        self.commit('release(9.8.0): out', {'app/build.gradle': GRADLE.format('9.8.0'), 'RELEASE_NOTES.md': NOTES})
+        self.commit('release(9.8.0): out', {'app/build.gradle': GRADLE.format('9.8.0'), 'RELEASE_NOTES.md': NOTES,
+                                              'scripts/beta_ready.py': ''})
         self.tag('v9.8.0')
 
     def git(self, *arguments, folder=None):
@@ -136,6 +137,16 @@ class Nightjar(unittest.TestCase):
         # A mirror that stands still is no quiet day.
         self.git('checkout', '-q', '--orphan', 'other')
         self.assertIn('does nightjar-mirror.yml still run?', self.call('9.8.1-beta.3', main=only_here('other'), code=1))
+
+    def test_there_is_none_from_a_commit_whose_release_yml_knows_no_betas(self):
+        # nightjar's newest commit until the mirror brings the daily beta's own files over.
+        self.git('rm', '-q', 'scripts/beta_ready.py')
+        old = self.commit('Before the daily beta', {'app/src/App.java': 'x'})
+        self.assertIn(f"nightjar's {old} is older than the daily beta itself", self.call('9.8.1-beta.1'))
+        self.assertEqual((self.sent, self.tags()), ([], ['v9.8.0']))
+        self.commit('The daily beta', {'scripts/beta_ready.py': ''})
+        self.call('9.8.1-beta.1')
+        self.assertEqual(self.tags(), ['v9.8.0', 'v9.8.1-beta.1'])
 
     def test_a_hotfix_from_its_own_branch_stops_no_beta(self):
         self.commit('First', {'app/src/App.java': 'x'})
