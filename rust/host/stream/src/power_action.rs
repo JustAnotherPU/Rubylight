@@ -129,6 +129,8 @@ pub struct PowerActions {
     /// Why each device's last accepted restart or shutdown did not happen,
     /// whether that is only Windows not confirming it, and when.
     last_refusal: Mutex<HashMap<String, (String, bool, Instant)>>,
+    /// Since when Sleep PC waits for displays that go back ([`may_sleep`]).
+    displays_since: Mutex<Option<Instant>>,
     backend: RwLock<Arc<dyn Backend>>,
 }
 impl Default for PowerActions {
@@ -137,6 +139,7 @@ impl Default for PowerActions {
             tokens: Mutex::default(),
             power_tokens: Mutex::default(),
             last_refusal: Mutex::default(),
+            displays_since: Mutex::default(),
             backend: RwLock::new(Arc::new(Native)),
         }
     }
@@ -240,6 +243,23 @@ fn authority(h: &Shared, connection: &Connection) -> Option<Authority> {
 /// controller session in use. Also gates resetting display persistence.
 pub fn idle(h: &Shared) -> Option<MutexGuard<'_, ()>> {
     idle_or_busy(h).ok()
+}
+/// How long Sleep PC waits for displays that go back: several tries of a host at rest. On a
+/// locked PC, or with a monitor that keeps refusing, they can take for ever.
+const DISPLAYS_WAIT: Duration = Duration::from_secs(15);
+/// [`idle`] for Sleep PC, which also leaves the displays the moment they need to go back.
+/// Everything else goes on meanwhile, such as putting them back by hand.
+fn may_sleep(h: &Shared, now: Instant) -> Option<MutexGuard<'_, ()>> {
+    // Before the gate: it can wait for a try that is under way.
+    let going_back = crate::display_session::displays_going_back();
+    let gate = idle(h)?;
+    let mut since = h.power.displays_since.lock().unwrap();
+    if !going_back {
+        *since = None;
+        return Some(gate);
+    }
+    let first = *since.get_or_insert(now);
+    (now.saturating_duration_since(first) >= DISPLAYS_WAIT).then_some(gate)
 }
 /// [`idle`], or what keeps the PC busy, naming the devices that stream.
 pub fn idle_or_busy(h: &Shared) -> Result<MutexGuard<'_, ()>, Busy> {
@@ -403,7 +423,7 @@ fn sleep_blocking(
         request,
         caller.as_ref(),
         || unavailable(&backend.states()).is_none(),
-        || idle(h),
+        || may_sleep(h, Instant::now()),
         Instant::now(),
     );
     let answer = decision.response;

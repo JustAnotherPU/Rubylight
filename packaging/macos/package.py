@@ -58,7 +58,8 @@ def notarize(target, profile, *, archive=None):
 
 
 def check_binary(path):
-    run("lipo", "-verify_arch", "arm64", path)
+    # The file first: lipo reads everything after -verify_arch as names of architectures.
+    run("lipo", path, "-verify_arch", "arm64")
     if desktop.minimum_version(path) > (13, 0, 0):
         raise ValueError(f"{path} requires a newer macOS than {MINIMUM}")
     for name in desktop.dependencies(path):

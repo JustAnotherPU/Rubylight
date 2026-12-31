@@ -23,7 +23,7 @@ quiet    asks what ready does, for someone may run failed jobs again after `clea
 start    starts a workflow on main and writes its run. `wait` ends with 0 only if that run ends green.
 clean    deletes the tag, the draft and the kept signed files of a beta that wasn't published.
 prune    deletes the betas older than the newest full release, of the newer ones all but the newest seven, and the release
-         candidates of before 8.3.2 that a published beta contains: hosts up to 8.3.1 read only the newest 30 releases, and
+         candidates (8.3.1-rc.N) that a published beta contains: hosts up to 8.3.0 read only the newest 30 releases, and
          the weekly version has to stay among them. Only betas that this workflow published. Also what a beta left that
          stopped before `clean` could: its tag, its draft and its kept signed files.
 

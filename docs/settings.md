@@ -214,8 +214,8 @@ Every setting in the console, with its key and the default an unset key uses, in
 | USB devices: Max USB devices | `usb_max_devices` | `8` | Maximum number of forwarded USB devices connected to this PC at the same time. |
 | USB devices: Allow USB network adapters | `usb_network_adapters` | `false` | A network adapter from another device can redirect this PC's whole internet traffic. Leave it off unless you need one here. |
 | Virtual speakers: Keep virtual speakers default | `keep_sink_default` | `true` | Switch back to virtual speakers if Windows or another app changes the default audio device mid-stream. |
-| Virtual speakers: Keep virtual speakers while paused | `hold_sink_while_paused` | `true` | Keep virtual speakers active when you disconnect mid-game so audio does not burst out of your PC speakers and games keep sound on reconnect. |
-| Virtual speakers: Auto-install Steam audio drivers | `install_steam_audio_drivers` | `true` | Automatically install Steam Streaming Speakers and Microphone when Steam is present and a stream needs them. |
+| Virtual speakers: Keep virtual speakers while paused | `hold_sink_while_paused` | `true` | If you disconnect during a game, the virtual speakers stay and your PC is silent. Its own speakers come back as soon as someone uses its keyboard, mouse or touchscreen. |
+| Virtual speakers: Auto-install Steam audio drivers | `install_steam_audio_drivers` | `true` | With Steam installed, Rubylight adds Steam Streaming Speakers when it starts, so your first stream has sound. Steam Streaming Microphone follows once a device sends its microphone. |
 | Key remapping: Key remapping | `keybindings` | none | Remap incoming keys using paired Windows virtual-key codes in JSON, such as ["0x10", "0xA0"]. |
 
 ### Games
@@ -255,7 +255,7 @@ Every setting in the console, with its key and the default an unset key uses, in
 | Covers: SteamGridDB API key | `steamgriddb_api_key` | none | Automatically fetch cover art from SteamGridDB for apps without covers. Sends app names or Steam IDs to SteamGridDB. |
 | Play together: Background game mode | `background_mode` | `workstation` (Work) | How a game plays for a device while someone else uses this PC. Work runs it in a Windows session of its own once set up; Co-op helper plays the games it supports. |
 | Play together: Co-op helper folder | `nucleus_path` | empty | Folder containing the unpacked co-op helper 2.4.2 (under C:\Program Files) required for multi-instance co-op and for background games when you select Co-op helper. |
-| Play together: Max co-op players | `nucleus_coop_players` | `4` | Maximum players in a multi-instance co-op session (1 to 4). Actual limit depends on the game handler and available controllers. |
+| Play together: Max co-op players | `nucleus_coop_players` | `4` | Maximum players in a co-op session (1 to 4). The PC starts one copy of the game per player, even if fewer devices join, so choose as many as play. |
 | Play together: When another device joins the running game | `guest_join` | `off` (Off (join normally)) | Controls whether another paired device joining an active game becomes a guest (`off`, `ask`, or `allow`). |
 | Play together: Default guest permissions | `guest_permission` | `controller` (Controller only) | Default input access for guests unless changed per guest. Controller is safest for co-op; full input allows operating Windows. |
 | Lossless Scaling: Lossless Scaling path | `lossless_scaling_path` | empty | Path to LosslessScaling.exe or its install folder. Leave empty to auto-detect in Steam and standard locations. |

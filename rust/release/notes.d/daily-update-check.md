@@ -1,1 +1,0 @@
-- **Rubylight looks for a new version once a day.** Before, it asked every hour and each time your PC started. A frequency you chose yourself stays, and **Hourly** is still there under **Settings → This PC → Updates → Update check frequency**.

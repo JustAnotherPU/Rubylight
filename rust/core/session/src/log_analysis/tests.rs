@@ -141,7 +141,7 @@ const LINES: &[(&str, &str)] = &[
     ),
     (
         "roaming",
-        "2026-10-16T08:00:00.000000Z  WARN butterpollo::stream::roaming: roaming reply not sent error=Ein Socketvorgang bezog sich auf ein nicht verfügbares Netzwerk. (os error 10051) to=192.168.4.31:47999",
+        "2026-10-16T08:00:00.000000Z  WARN butterpollo::stream::roaming: roaming reply not sent error=Ein Socketvorgang bezog sich auf ein nicht verfügbares Netzwerk. (os error 10051) to=192.168.6.31:47999",
     ),
     (
         "virtual_display_driver",

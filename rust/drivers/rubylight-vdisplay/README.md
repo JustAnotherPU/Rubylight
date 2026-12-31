@@ -122,9 +122,14 @@ The watch waits for a successful check before allowing another restart.
 A monitor lists every size at the rates the host asked for and at no slower one, so a game in
 exclusive fullscreen cannot take the display down to the stream's own rate, where drifting
 clocks cost pictures (#460). Only beside a rate above 480 Hz, which Windows may refuse, stand
-480 and 240 Hz. They stand there from the start, as Windows does not switch a live display to a
-rate `IOCTL_UPDATE_MODES` adds later, except to a nearly equal one (120 to 119.88 Hz). Sizes
-from earlier modes stay.
+480 and 240 Hz. Sizes from earlier modes stay.
+
+A stream that comes back from another device can need a faster display than the one it left.
+Windows switches a live display to a mode `IOCTL_UPDATE_MODES` adds only if the monitor
+description had it on arrival, or a nearly equal one (120 and 119.88 Hz). So the description
+names the first size also at faster rates (`described_modes`), while the target modes, which are
+what games find, hold only the offered ones.
+
 The rates from before stay with a new one, as Windows switches a display off whose current mode
 leaves the list, until the same rate is offered again; a new monitor starts without them. The
 mode callbacks append 4:3 sizes that fit, including a full-height size when the height is

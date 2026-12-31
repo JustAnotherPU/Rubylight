@@ -1,1 +1,0 @@
-- **Your first device in two steps.** Home now says where to get Nightjar and shows a QR code that opens the download on your phone, tablet or handheld. Then you choose **Add PC** and **Scan QR code** in Nightjar and scan the PC's own code. TVs, computers and Moonlight pair with a PIN from the same page.

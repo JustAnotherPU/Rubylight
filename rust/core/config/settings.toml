@@ -1751,8 +1751,8 @@ default = true
 category = "audio"
 group = "Virtual speakers"
 label = "Keep virtual speakers while paused"
-description = "Keep virtual speakers active when you disconnect mid-game so audio does not burst out of your PC speakers and games keep sound on reconnect."
-details = "Your original playback device is restored when the game closes or the session ends. After a disconnect from Desktop it is restored within a few seconds, unless a program is playing sound."
+description = "If you disconnect during a game, the virtual speakers stay and your PC is silent. Its own speakers come back as soon as someone uses its keyboard, mouse or touchscreen."
+details = "They also come back when the game closes or the session ends. After a disconnect from Desktop they come back within a few seconds, unless a program is playing sound."
 inactive_hint = "Enable Stream audio and set Audio source to System audio to use this setting."
 control = { kind = "toggle" }
 visible_when = { ref = "systemAudio" }
@@ -1765,7 +1765,7 @@ default = true
 category = "audio"
 group = "Virtual speakers"
 label = "Auto-install Steam audio drivers"
-description = "Automatically install Steam Streaming Speakers and Microphone when Steam is present and a stream needs them."
+description = "With Steam installed, Rubylight adds Steam Streaming Speakers when it starts, so your first stream has sound. Steam Streaming Microphone follows once a device sends its microphone."
 details = "Provides silent PC streaming with 5.1/7.1 surround and microphone forwarding without extra setup."
 inactive_hint = "Enable Stream audio or Device microphone to use this setting."
 control = { kind = "toggle" }
@@ -4367,7 +4367,7 @@ category = "library"
 group = "App behavior"
 label = "Gamescope to use"
 description = "Automatic uses Rubylight’s own Gamescope when it is installed, for HDR and even frame timing. Choose the system’s if a game has trouble with it."
-details = "A change counts from the next game start. If Rubylight’s own Gamescope can’t start, the system’s takes over."
+details = "A change counts from the next game start. If Rubylight’s own Gamescope can’t start, the system’s takes over. The system’s shows no mouse pointer in the stream."
 validate = { kind = "select" }
 control = { kind = "select", options = [{ value = "auto", label = "Automatic" }, { value = "system", label = "The system’s Gamescope" }] }
 
@@ -5117,7 +5117,8 @@ settings_30_default = "4"
 category = "library"
 group = "Play together"
 label = "Max co-op players"
-description = "Maximum players in a multi-instance co-op session (1 to 4). Actual limit depends on the game handler and available controllers."
+description = "Maximum players in a co-op session (1 to 4). The PC starts one copy of the game per player, even if fewer devices join, so choose as many as play."
+details = "The game handler and the available controllers can lower this number."
 control = { kind = "number", min = 1, max = 4, step = 1 }
 rust_accessor = { kind = "ranged_int", method = "nucleus_coop_players", ret = "u32", min = 1, max = 4, doc = "The most players a co-op session gets (1 to 4, 4 by default)." }
 validate = { kind = "int_range", min = 1, max = 4, error = "nucleus_coop_players must be between 1 and 4" }

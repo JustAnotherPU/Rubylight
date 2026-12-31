@@ -1,2 +1,0 @@
-# Windows
-- **Fullscreen games stay smooth on the virtual display.** A game in exclusive fullscreen could set the streamed display from 120 to 60 Hz, and a 60 fps stream then dropped to about 40 pictures a second for a moment, several times a minute. Games now find only the display's own fast refresh rate, at every size. Setup updates the display driver for this. If a game insists on 60 Hz, choose **Off** for it under **Virtual display refresh rate** (#460).

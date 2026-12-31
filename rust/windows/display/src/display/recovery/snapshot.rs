@@ -905,23 +905,10 @@ pub(crate) fn restore_was_incomplete(error: &anyhow::Error) -> bool {
 }
 
 /// The layout went back and a display refused part of it, its saved mode or HDR say. Asked
-/// again it answers the same. Any other failure, a layout change pending or a read at the
+/// again it mostly answers the same, but for a monitor that still wakes. Any other failure, a layout change pending or a read at the
 /// wrong moment, can pass on the next try.
 pub(crate) fn restore_was_refused(error: &anyhow::Error) -> bool {
     format!("{error:#}").contains(RESTORED_EXCEPT)
-}
-
-/// How a layout's last try at a stream's end went, for its journal entry. One a display
-/// refused part of is over as well: kept, every later stream would take the entry for the
-/// user's layout and put it back over whatever they set since (issue #363).
-pub(crate) fn over_if_refused(restored: Result<()>) -> Result<()> {
-    match restored {
-        Err(error) if restore_was_refused(&error) => {
-            tracing::warn!(error = %format!("{error:#}"), "a display refused part of the user's layout at a stream's end; the rest is back, so this is not tried again");
-            Ok(())
-        }
-        restored => restored,
-    }
 }
 
 fn vertically_overlaps(

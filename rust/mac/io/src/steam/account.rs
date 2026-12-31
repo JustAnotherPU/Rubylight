@@ -30,6 +30,10 @@ pub fn client(processes: &[Process]) -> Client {
 pub fn game_runs() -> Option<bool> {
     None
 }
+/// Steam's files on macOS don't say it.
+pub fn running_app() -> Option<u32> {
+    None
+}
 /// macOS has no Windows registry keys to clear.
 pub fn marks() -> usize {
     0

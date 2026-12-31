@@ -273,8 +273,8 @@ impl HeldDisplay {
     const READINGS: u8 = 2;
 
     /// One look, every five seconds. `pushed`: the pictures come from the display driver.
-    /// `given`: the refresh the host gave the display. A player who chose the stream's own rate
-    /// for it gets no notice.
+    /// `given`: the refresh the host gave the display itself, if it is the stream's own. Without
+    /// one, or where that was the stream's rate already, no game can be blamed for it.
     pub fn look(
         &mut self,
         warnings: &(impl crate::WarningSink + ?Sized),

@@ -9,6 +9,8 @@ use butterpollo_win_io::limiter;
 thread_local! {
     /// Makes this thread's [`displays_settling`] answer true.
     pub static DISPLAYS_SETTLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The same for [`displays_going_back`].
+    pub static DISPLAYS_GOING_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// A game display kept between streams, with no other holder, for tests

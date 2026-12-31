@@ -1140,6 +1140,109 @@ class Signing(unittest.TestCase):
         )
 
     @unittest.skipUnless(sys.platform == 'linux', 'a shell script for Linux')
+    def test_the_installer_brings_the_gamescope_package_along_where_it_is_installed(self):
+        built = {'deb': ('debian13', 'ubuntu24.04'), 'rpm': ('fedora45', 'opensuse-tumbleweed20261229'),
+                 'pkg.tar.zst': ('arch20261227.0.654923',)}
+        names = {system: f'rubylight-gamescope-9.1.0-{system}-x86_64.{kind}' for kind, systems in built.items() for system in systems}
+        self.assertIn('name=rubylight-gamescope-$version-$ID${VERSION_ID:-}-x86_64.$ext\n',
+                      (ROOT / 'packaging/gamescope/package.sh').read_text(encoding='utf-8'))
+        with tempfile.TemporaryDirectory() as folder:
+            folder = pathlib.Path(folder)
+            release, commands, calls = folder / 'release', folder / 'bin', folder / 'calls'
+            release.mkdir()
+            commands.mkdir()
+            script = (ROOT / 'packaging/linux/install.sh').read_text(encoding='utf-8')
+            for path in ('/etc/os-release', '/run/ostree-booted', '/usr/lib/rubylight/package'):
+                self.assertIn(path, script)
+                script = script.replace(path, str(folder / path.rsplit('/', 1)[1]))
+            stubs = {
+                'getconf': 'echo glibc 2.39', 'uname': 'case $1 in -s) echo Linux ;; *) echo x86_64 ;; esac',
+                'id': 'echo 0', 'systemctl': 'exit 1',
+                'curl': f'for last; do :; done; case $last in */latest) printf %s https://github.com/x/releases/tag/v9.1.0 ;;'
+                        f' *) cp "{release}/${{last##*/}}" . ;; esac',
+                # They answer for the installed package and note what they are to install.
+                'dpkg-query': '[ -n "$OLD" ] && printf %s "$OLD"', 'rpm': '[ -n "$OLD" ] && printf %s "$OLD"',
+                'pacman': f'if [ "$1" = -Q ]; then [ -n "$OLD" ] && echo "$OLD"; exit; fi; echo "$@" >>"{calls}"; ! echo "$@" | grep -q "$REFUSE"',
+            }
+            for name in ('apt-get', 'dnf', 'zypper', 'rpm-ostree'):
+                stubs[name] = f'[ "$1" = update ] || echo "$@" >>"{calls}"; ! echo "$@" | grep -q "$REFUSE"'
+            for name, text in stubs.items():
+                (commands / name).write_text(f'#!/bin/sh\n{text}\n')
+                (commands / name).chmod(0o755)
+
+            def listed(name, files):
+                (release / name).write_text(''.join(f'{hashlib.sha256((release / file).read_bytes()).hexdigest()}  {file}\n' for file in files))
+
+            def run(system, old, refuse='nothing at all'):
+                (folder / 'os-release').write_text(system + '\n')
+                calls.write_text('')
+                done = subprocess.run(['sh'], input=script, capture_output=True, text=True,
+                                      env={'PATH': f'{commands}:/usr/bin:/bin', 'HOME': str(folder), 'OLD': old, 'REFUSE': refuse})
+                self.assertEqual(done.returncode, 0, done.stderr)
+                # The names of the packages in each call, without their folder.
+                return [[part.rsplit('/', 1)[1] for part in call.split() if part.startswith('/')] for call in calls.read_text().splitlines()], done.stdout
+
+            for kind in built:
+                (release / f'rubylight-9.1.0-linux-x86_64.{kind}').write_text(kind)
+            listed('SHA256SUMS-linux', [f'rubylight-9.1.0-linux-x86_64.{kind}' for kind in built])
+            for name in names.values():
+                (release / name).write_text(name)
+            systems = {
+                'ID=debian\nVERSION_ID="13"': ('deb', 'debian13'),
+                'ID=ubuntu\nID_LIKE=debian\nVERSION_ID="24.04"\nUBUNTU_CODENAME=noble': ('deb', 'ubuntu24.04'),
+                'ID=linuxmint\nID_LIKE="ubuntu debian"\nVERSION_ID="22.1"\nUBUNTU_CODENAME=noble': ('deb', 'ubuntu24.04'),
+                'ID=ubuntu\nID_LIKE=debian\nVERSION_ID="26.04"': ('deb', None),
+                'ID=fedora\nVERSION_ID=45': ('rpm', 'fedora45'),
+                'ID=nobara\nID_LIKE="rhel centos fedora"\nVERSION_ID="45"': ('rpm', 'fedora45'),
+                'ID=fedora\nVERSION_ID=44': ('rpm', None),
+                'ID="opensuse-tumbleweed"\nID_LIKE="opensuse suse"\nVERSION_ID="20270102"': ('rpm', 'opensuse-tumbleweed20261229'),
+                'ID=arch': ('pkg.tar.zst', 'arch20261227.0.654923'),
+                'ID=cachyos\nID_LIKE=arch': ('pkg.tar.zst', 'arch20261227.0.654923'),
+            }
+            for system, (kind, fits) in systems.items():
+                with self.subTest(system):
+                    host = f'rubylight-9.1.0-linux-x86_64.{kind}'
+                    old = lambda version: f'rubylight-gamescope {version}-1' if kind == 'pkg.tar.zst' else f'installed {version}'
+                    listed('SHA256SUMS-gamescope', names.values())
+                    told = 'Rubylight Gamescope stays at 9.0.0'
+                    calls_made, said = run(system, old('9.0.0'))
+                    self.assertEqual(calls_made, [[host, names[fits]] if fits else [host]])
+                    self.assertEqual(told in said, not fits)
+                    # Not installed, removed but remembered, or already as new: nothing changes.
+                    for other in ('', 'config-files 9.0.0', old('9.1.0'), old('9.2.0')):
+                        self.assertEqual(run(system, other)[0], [[host]], other)
+                        self.assertNotIn('Gamescope', run(system, other)[1])
+                    if not fits:
+                        self.assertIn('has no package of it for this distribution. See', said)
+                        continue
+                    # It doesn't go in: Rubylight does.
+                    calls_made, said = run(system, old('9.0.0'), refuse=names[fits])
+                    self.assertEqual(calls_made, [[host, names[fits]], [host]])
+                    self.assertIn(told, said)
+                    # Damaged, or not there yet.
+                    sums = (release / 'SHA256SUMS-gamescope').read_text()
+                    (release / 'SHA256SUMS-gamescope').write_text(re.sub('(?m)^.{64}', '0' * 64, sums))
+                    self.assertEqual(run(system, old('9.0.0'))[0], [[host]])
+                    (release / 'SHA256SUMS-gamescope').unlink()
+                    calls_made, said = run(system, old('9.0.0'))
+                    self.assertEqual(calls_made, [[host]])
+                    self.assertIn('To get it, run this again later.', said)
+            # An image-based system takes both in one step too, and names what they replace.
+            (folder / 'ostree-booted').touch()
+            listed('SHA256SUMS-gamescope', names.values())
+            system, old = 'ID=bazzite\nID_LIKE=fedora\nVERSION_ID=45', 'installed 9.0.0'
+            host, gamescope = 'rubylight-9.1.0-linux-x86_64.rpm', names['fedora45']
+            calls_made, said = run(system, old)
+            self.assertEqual(calls_made, [[host, gamescope]])
+            self.assertIn('uninstall rubylight rubylight-gamescope --install ', calls.read_text())
+            self.assertNotIn('Gamescope', said)
+            self.assertIn('Restart the PC', said)
+            calls_made, said = run(system, old, refuse=gamescope)
+            self.assertEqual(calls_made, [[host, gamescope], [host]])
+            self.assertIn(told, said)
+            self.assertEqual(run(system, '')[0], [[host]])
+
+    @unittest.skipUnless(sys.platform == 'linux', 'a shell script for Linux')
     def test_a_copy_in_the_home_folder_is_replaced_given_back_and_removed(self):
         linux = ROOT / 'packaging/linux'
         with tempfile.TemporaryDirectory() as folder:
@@ -2969,7 +3072,7 @@ class SmokeDefaults(unittest.TestCase):
         params = re.search(r'(?ms)^param\((.*?)^\)', script)[1]
         default = lambda name: re.search(r'\$%s = (\S+?),?$' % name, params, re.M)[1]
         self.assertGreaterEqual(int(default('Seconds')), 60)
-        self.assertEqual(default('Server'), "'192.168.4.69'")
+        self.assertEqual(default('Server'), "'192.168.6.69'")
         readme = (ROOT / 'rust/release/README.md').read_text(encoding='utf-8')
         self.assertIn('for %s seconds per codec' % default('Seconds'), readme)
 

@@ -11,7 +11,9 @@ use crate::capture::{
 use crate::{capture::GpuImage, frame_pool, overlay::Overlay, timing::Signal};
 use anyhow::{Error, Result, anyhow};
 use butterpollo_media_policy::pyrowave::repeat::{self, RepeatCache};
-use butterpollo_media_policy::{WarningSink, pyrowave, rate_change::Settled, rtsp::Negotiated};
+use butterpollo_media_policy::{
+    WarningSink, encoder_padding, pyrowave, rate_change::Settled, rtsp::Negotiated,
+};
 use rubylight_linux_encode as native;
 use std::{
     collections::VecDeque,
@@ -126,6 +128,8 @@ impl Worker {
                     converted: None,
                     metadata: settings.hdr,
                     av1: settings.codec == native::Codec::Av1,
+                    padded: settings.codec == native::Codec::Hevc
+                        && settings.options.as_deref() == Some(super::CONSTANT_RATE),
                     hevc_gop: (settings.codec == native::Codec::Hevc).then_some(0),
                     kbps: settings.bitrate_kbps,
                     vbv_kbits: settings.vbv_kbits,
@@ -517,6 +521,8 @@ struct Encoding {
     writer: Writer,
     converted: Option<Converted>,
     av1: bool,
+    /// AMD's HEVC encoder fills still pictures up to their share of the rate.
+    padded: bool,
     /// Pictures accepted since and including the last HEVC keyframe.
     hevc_gop: Option<u64>,
     on_gpu: bool,
@@ -656,6 +662,19 @@ fn copy_packet(av1: bool, packet: &native::Packet<'_>, whole: Option<Vec<u8>>) -
     bytes
 }
 
+/// Leaves out what a constant rate fills a finished HEVC picture up with, which only costs the
+/// link: one filler unit at the end, as long as the rest of the picture's share. Before the copy,
+/// or a still picture of 2 KB would hold 170 KB for as long as the recorder keeps it.
+fn leave_out_padding(padded: bool, packet: native::Packet<'_>) -> native::Packet<'_> {
+    if !padded || !packet.last {
+        return packet;
+    }
+    native::Packet {
+        data: encoder_padding::without_hevc_padding(packet.data),
+        ..packet
+    }
+}
+
 /// A failed send/receive is no completion fence. On a hung GPU, leave the
 /// capture alive with the abandoned conversion resources.
 pub(super) fn retire_failed_input(source: Arc<Picture>, wait: impl FnOnce() -> bool) {
@@ -671,6 +690,7 @@ impl Encoding {
         };
         let mut tail = None;
         let result = self.active.encoder.drain_nvenc(&mut |packet| {
+            let packet = leave_out_padding(self.padded, packet);
             let bytes = copy_packet(self.av1, &packet, None);
             tail = Some(stamp.piece(bytes, Unit::Whole, packet.keyframe));
         });
@@ -861,7 +881,7 @@ impl Encoding {
         }
         // Only a whole picture can carry the reference-repair packet type.
         let joined = recovers || shared.joined.load(Ordering::Acquire);
-        let av1 = self.av1;
+        let (av1, padded) = (self.av1, self.padded);
         let mut whole: Option<Vec<u8>> = None;
         let mut index = 0;
         let current = Stamp {
@@ -875,6 +895,7 @@ impl Encoding {
         let stamp = Stamp::output(prior, current);
         let mut emitted_idr = false;
         let mut emit = |packet: native::Packet<'_>| {
+            let packet = leave_out_padding(padded, packet);
             emitted_idr |= packet.keyframe;
             let ends = packet.last && !std::mem::replace(finished, true);
             if joined || packet.keyframe || whole.is_some() || (packet.last && index == 0) {
@@ -993,6 +1014,33 @@ impl Encoding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_still_picture_goes_out_without_the_padding_of_a_constant_rate() {
+        // As VCN 4 writes them: the filler unit comes last, with a start code of four bytes.
+        let picture = [0, 0, 0, 1, 0x02, 0x01, 0xD0, 0x24, 0x80];
+        let filler = [&[0, 0, 0, 1, 0x4C, 1][..], &[0xFF; 170_000], &[0x80]].concat();
+        let written = [&picture[..], &filler].concat();
+        let packet = |last| native::Packet {
+            data: &written,
+            last,
+            keyframe: false,
+        };
+        let left = leave_out_padding(true, packet(true));
+        assert_eq!(left.data, picture);
+        // Only the picture itself is copied: what is kept takes no more room than it needs.
+        assert!(copy_packet(false, &left, None).capacity() < written.len());
+        assert_eq!(leave_out_padding(true, left).data, picture);
+        // Every other encoder's pictures go out as they are, and so does all but the last piece.
+        assert!(leave_out_padding(false, packet(true)).data == written);
+        assert!(leave_out_padding(true, packet(false)).data == written);
+        let zeros = native::Packet {
+            data: &[0; 9],
+            last: true,
+            keyframe: false,
+        };
+        assert_eq!(leave_out_padding(true, zeros).data, [0; 9]);
+    }
 
     #[test]
     fn failed_input_keeps_the_compositor_picture_until_the_wait_completes() {

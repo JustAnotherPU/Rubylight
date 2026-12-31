@@ -371,22 +371,22 @@ fn remember_windows(h: &Host) -> Option<()> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     };
-    let (identity, output) = {
+    let output = {
         let slot = slot();
         let parked = slot.as_ref()?;
-        let identity = parked.app.display.clone()?;
+        let identity = parked.app.display.as_ref()?;
         let (display, _) = parked.displays.values().find(|(display, _)| {
-            !display.is_joined() && display.display_identity() == Some(&identity)
+            !display.is_joined() && display.display_identity() == Some(identity)
         })?;
         if parked.app.background || !parked.app.has_game_process() {
             return None;
         }
-        (identity, display.output())
+        display.output()
     };
     let processes = crate::process::session_processes().ok()?;
     let pids = slot().as_ref()?.app.window_processes_in(&processes).ok()?;
     let windows = crate::display_session::game_windows::of_parked(&pids, &output)?;
-    slot().as_mut()?.app.displaced = Some((identity, windows));
+    slot().as_mut()?.app.displaced = Some(windows);
     Some(())
 }
 

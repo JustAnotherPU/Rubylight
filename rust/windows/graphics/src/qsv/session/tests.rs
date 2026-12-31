@@ -31,6 +31,8 @@ pub(in crate::qsv) enum Mode {
     /// Does not open at 5,000 Kbps.
     RefusesRate,
     RejectCodingOptionBuffers,
+    /// Knows no choice of quantization matrices, whatever its version says.
+    RefusesMatrixChoice,
     /// A VPL runtime of a GPU without an AV1 encoder, such as Tiger Lake's.
     NoAv1,
     /// It has the encoder, but not for these parameters.
@@ -99,6 +101,8 @@ struct Driver {
     syncs: usize,
     force_idr: bool,
     last_mem_type: u16,
+    /// What it was opened with as `AdaptiveCQM`.
+    matrices: u16,
     allocator: *mut mfxFrameAllocator,
     device: mfxHDL,
     /// Frames the runtime allocated for itself.
@@ -125,6 +129,7 @@ unsafe extern "C" fn init(_: mfxInitializationParam, out: *mut mfxSession) -> mf
             syncs: 0,
             force_idr: false,
             last_mem_type: u16::MAX,
+            matrices: u16::MAX,
             allocator: ptr::null_mut(),
             device: ptr::null_mut(),
             own: None,
@@ -196,6 +201,19 @@ unsafe fn has_ext_buffer(param: *const mfxVideoParam, id: impl Into<i64>) -> boo
     }
 }
 
+/// What `param` says about quantization matrices, 0 if nothing.
+unsafe fn matrices(param: *const mfxVideoParam) -> u16 {
+    let expected = (i64::from(MFX_EXTBUFF_CODING_OPTION3) as u32).to_le_bytes();
+    // SAFETY: caller ensures `param` and its `ExtParam` slice are live, and a buffer with this id
+    // is an mfxExtCodingOption3.
+    unsafe {
+        let ptrs = std::slice::from_raw_parts((*param).ExtParam, usize::from((*param).NumExtParam));
+        ptrs.iter()
+            .find(|&&ptr| (*ptr).BufferId.to_le_bytes() == expected)
+            .map_or(0, |&ptr| (*ptr.cast::<mfxExtCodingOption3>()).AdaptiveCQM)
+    }
+}
+
 unsafe extern "C" fn query(
     session: mfxSession,
     input: *mut mfxVideoParam,
@@ -239,6 +257,9 @@ unsafe extern "C" fn query(
             && (has_ext_buffer(input, MFX_EXTBUFF_CODING_OPTION2)
                 || has_ext_buffer(input, MFX_EXTBUFF_CODING_OPTION))
         {
+            return mfxStatus_MFX_ERR_UNSUPPORTED;
+        }
+        if driver.mode == Mode::RefusesMatrixChoice && matrices(input) != 0 {
             return mfxStatus_MFX_ERR_UNSUPPORTED;
         }
         if on_card(&*input) && (driver.allocator.is_null() || driver.mode == Mode::CardAtQuery) {
@@ -298,6 +319,8 @@ unsafe extern "C" fn configure(session: mfxSession, param: *mut mfxVideoParam) -
     driver.stream.begin();
     // SAFETY: params is a C value. Never retain references to the caller's extensions.
     driver.params = unsafe { *param };
+    // SAFETY: Init's extension buffers live for the call.
+    driver.matrices = unsafe { matrices(param) };
     driver.params.ExtParam = ptr::null_mut();
     driver.params.NumExtParam = 0;
     let rate = asked_rate(&driver.params);
@@ -766,6 +789,49 @@ fn legacy_media_sdk_gates_p010_and_retries_without_unsupported_coding_buffers() 
         driver(&hdr_session).last_mem_type,
         MFX_MEMTYPE_SYSTEM_MEMORY as u16
     );
+    Ok(())
+}
+
+unsafe extern "C" fn query_version_2_2(_: mfxSession, out: *mut mfxVersion) -> mfxStatus {
+    // SAFETY: create_session supplies a writable version union.
+    unsafe { (*out).Version = (2 << 16) | 2 };
+    OK
+}
+
+#[test]
+fn h264_and_hevc_keep_to_one_quantization_matrix_where_the_runtime_has_the_choice() -> Result<()> {
+    let off = MFX_CODINGOPTION_OFF as u16;
+    for (codec, version, mode, told) in [
+        (0, query_version_2_2 as _, Mode::Plain, off),
+        (1, query_version_2_2 as _, Mode::Plain, off),
+        (2, query_version_2_2 as _, Mode::Plain, 0),
+        // The field was reserved before VPL 2.2.
+        (1, query_version as _, Mode::Plain, 0),
+        // The stream starts all the same, and stays so at a new bitrate.
+        (0, query_version_2_2 as _, Mode::RefusesMatrixChoice, 0),
+        (1, query_version_2_2 as _, Mode::RefusesMatrixChoice, 0),
+    ] {
+        let coded = Negotiated {
+            width: 320,
+            height: 192,
+            fps: 60,
+            codec,
+            references: 1,
+            ..Default::default()
+        };
+        let api = Runtime {
+            query_version: version,
+            ..runtime()?
+        };
+        let mut session = Session::start(api, Path::new("mock"), 0, &coded)?;
+        // SAFETY: init constructed this session from a live Driver.
+        unsafe { (*session.raw.cast::<Driver>()).mode = mode };
+        session.configure(&coded, 10_000)?;
+        assert_eq!(driver(&session).matrices, told, "codec {codec}, {mode:?}");
+        session.change_bitrate(15_000)?;
+        assert_eq!(driver(&session).inits, 2);
+        assert_eq!(driver(&session).matrices, told, "codec {codec}, {mode:?}");
+    }
     Ok(())
 }
 

@@ -316,6 +316,16 @@ pub(super) fn frame_info(coded: &Negotiated) -> mfxFrameInfo {
     info
 }
 
+/// Whether the runtime can be told to keep to one quantization matrix (`AdaptiveCQM`, VPL 2.2).
+///
+/// Left to itself a runtime told of game streaming may choose among several for each picture. It
+/// then writes a PPS of about 300 bytes for each of them, and the key slice of HEVC comes behind
+/// the first packet, where Moonlight does not look for it: no picture at all (Arc B580, December
+/// 2026). H.264 repeats its PPS with every picture. AV1 has none.
+pub(super) fn has_matrix_choice(codec: u8, api_version: (u16, u16)) -> bool {
+    codec < 2 && api_version.0 == 2 && api_version.1 >= 2
+}
+
 /// Extended buffers attached to the parameters an encoder opens with.
 pub(super) struct ExtBuffers {
     coding: mfxExtCodingOption,
@@ -325,7 +335,8 @@ pub(super) struct ExtBuffers {
 }
 
 impl ExtBuffers {
-    pub(super) fn new(coded: &Negotiated) -> Self {
+    /// `one_matrix`: see [`has_matrix_choice`].
+    pub(super) fn new(coded: &Negotiated, one_matrix: bool) -> Self {
         // SAFETY: every extension buffer is a C struct of integers and arrays; zeroing gives
         // reserved fields their documented zero value before the used fields are set.
         let mut ext: Self = unsafe { zeroed() };
@@ -358,6 +369,9 @@ impl ExtBuffers {
         // LowDelayBRC is for VBR/VCM. Keep CBR and HRD options consistent.
         if coded.codec == 1 {
             ext.coding3.GPB = MFX_CODINGOPTION_OFF as u16;
+        }
+        if one_matrix {
+            ext.coding3.AdaptiveCQM = MFX_CODINGOPTION_OFF as u16;
         }
 
         ext.signal.Header = mfxExtBuffer {
@@ -952,7 +966,7 @@ mod tests {
     #[test]
     fn extended_buffers_carry_color_and_low_latency_hints() {
         let coded = coded_config(&stream(2, true, false, 0)).unwrap();
-        let mut ext = ExtBuffers::new(&coded);
+        let mut ext = ExtBuffers::new(&coded, false);
         let (ptrs, count) = ext.pointers(coded.codec, true, true, true);
         assert_eq!(count, 2);
         assert!(ptrs[..count as usize].iter().all(|p| !p.is_null()));
@@ -962,9 +976,11 @@ mod tests {
         assert_eq!(ext.signal.TransferCharacteristics, 16);
         assert_eq!(ext.signal.MatrixCoefficients, 9);
         assert_eq!(frame_info(&coded).Shift, 1);
-        let mut avc = ExtBuffers::new(&stream(0, false, false, 0));
+        let mut avc = ExtBuffers::new(&stream(0, false, false, 0), true);
         assert_eq!(avc.pointers(0, true, true, true).1, 4);
         assert_eq!(avc.coding2.RepeatPPS, MFX_CODINGOPTION_ON as u16);
+        assert_eq!(avc.coding3.AdaptiveCQM, MFX_CODINGOPTION_OFF as u16);
+        assert_eq!(ext.coding3.AdaptiveCQM, MFX_CODINGOPTION_UNKNOWN as u16);
         assert_eq!(avc.pointers(0, true, true, false).1, 3);
         assert_eq!(avc.pointers(0, true, false, false).1, 2);
         assert_eq!(avc.pointers(0, false, false, false).1, 1);

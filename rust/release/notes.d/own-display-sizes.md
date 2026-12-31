@@ -1,2 +1,0 @@
-# Windows
-- **Your own sizes for the virtual display.** Some older games only offer sizes your screen doesn’t have, such as 1280×1024. Add up to 8 sizes of your own under **Settings → Picture → Streamed display**, start a new stream and choose the size in the game. The picture keeps its shape, and mouse, touch and pen land where you see them. A stream offers the sizes that fit into its picture, so games still start in the size of your device. Thanks to [@christantoan](https://github.com/RamazanKara/Rubylight/issues/458) for asking.

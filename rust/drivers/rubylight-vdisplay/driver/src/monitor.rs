@@ -918,7 +918,7 @@ pub fn create_monitor(
 
 /// `IOCTL_UPDATE_MODES`: lead the live monitor's list with a new mode and push the target
 /// list with `IddCxMonitorUpdateModes2`. Sizes stay listed (the OS pins the settable set at
-/// arrival), rates only until the same rate is offered again ([`Monitor::updated_modes`]), and
+/// arrival, see [`modes::described_modes`]), rates only until the same rate is offered again ([`Monitor::updated_modes`]), and
 /// the stored list reverts if the DDI fails. The DDI runs with no lock held:
 /// it re-enters the mode callbacks.
 pub fn update_monitor_modes(

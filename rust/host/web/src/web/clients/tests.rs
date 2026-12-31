@@ -755,7 +755,7 @@ fn the_console_pin_carries_the_chosen_access_to_moonlight_requests_only() {
                 request_id: uuid::Uuid::new_v4(),
                 name: id.into(),
                 certificate: certificate.into(),
-                address: [192, 168, 4, 20].into(),
+                address: [192, 168, 6, 20].into(),
                 created: std::time::Instant::now(),
                 sender,
             },

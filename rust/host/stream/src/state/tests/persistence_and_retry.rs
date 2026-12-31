@@ -683,6 +683,50 @@ fn a_profile_with_earlier_setting_names_loads_under_the_current_ones() {
     std::fs::remove_dir_all(&directory).ok();
 }
 
+/// A Vibepollo profile imported before the fix stored its copied covers as
+/// `\\?\C:\...\covers\<sha256>.png`: the host refused them as device paths,
+/// showed the default cover and warned. It now shows them, without a warning,
+/// also from a library it may not write, and leaves the file as it is.
+#[cfg(windows)]
+#[test]
+fn covers_an_earlier_import_stored_as_device_paths_show_again() {
+    let directory = super::super::test_support::Fixture::profile();
+    let cover = directory
+        .join("covers")
+        .join(format!("{}.png", "0123456789abcdef".repeat(4)));
+    std::fs::create_dir_all(cover.parent().unwrap()).unwrap();
+    std::fs::write(&cover, b"\x89PNG\r\n\x1a\ncover").unwrap();
+    let cover = cover.display().to_string();
+    let apps = directory.join("apps.json");
+    let stored = json!({"env": {}, "apps": [{
+        "name": "Game",
+        "uuid": "6F0F3E0C-6C0B-4B0E-9B57-1D2B9F0C5A11",
+        "image-path": format!(r"\\?\{cover}"),
+    }]})
+    .to_string();
+    std::fs::write(&apps, &stored).unwrap();
+    let writable = std::fs::metadata(&apps).unwrap().permissions();
+    let mut locked = writable.clone();
+    locked.set_readonly(true);
+    std::fs::set_permissions(&apps, locked).unwrap();
+    let f = super::super::test_support::Fixture::load(directory.clone());
+    assert_eq!(
+        f.host.apps.read().unwrap()[0].extra["image-path"],
+        json!(cover)
+    );
+    let warnings = f.host.warnings.snapshot();
+    assert!(
+        !warnings
+            .iter()
+            .any(|warning| warning.code == crate::host_warnings::NETWORK_COVER),
+        "{warnings:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&apps).unwrap(), stored);
+    std::fs::set_permissions(&apps, writable).unwrap();
+    drop(f);
+    std::fs::remove_dir_all(&directory).ok();
+}
+
 #[test]
 fn concurrent_web_session_refresh_uses_short_rotation_grace_until_revoked() {
     let f = super::super::test_support::Fixture::new();

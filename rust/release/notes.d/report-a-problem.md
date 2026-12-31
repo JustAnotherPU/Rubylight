@@ -1,1 +1,0 @@
-- **Something wrong? A useful report in two clicks.** Under **Help → Report a problem**, one button saves the support bundle and the other opens a report that already names your version, system and graphics card. Say what happened and on which device, drop the file in and send it. Before, the form asked for twelve things.

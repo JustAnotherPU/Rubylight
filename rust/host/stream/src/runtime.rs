@@ -561,6 +561,7 @@ pub(crate) fn idle(h: &Shared) -> bool {
     !h.sessions.lock().unwrap().owns_capture()
         && !keeps_house(h)
         && h.monitors.lock().unwrap().is_empty()
+        && !h.monitors_ending.any()
         && !h.curtain.up()
         && !matches!(
             h.updates.lock().unwrap()["phase"].as_str(),
@@ -734,6 +735,8 @@ pub async fn maintain(
     let steam_returning = Arc::new(AtomicBool::new(false));
     let mut display_recovery = DisplayRecoveryRetry::default();
     let mut deferred_limiter = DeferredLimiter::default();
+    let mut rtss_at = Instant::now();
+    let rtss_followed = Arc::new(AtomicBool::new(false));
     let mut library_tick_watch = LibraryTickWatch::default();
     let mut hotkey = RestoreHotkey::default();
     let mut work_owner = crate::workstation::local::Owner::default();
@@ -808,6 +811,19 @@ pub async fn maintain(
             }
             start_deferred(&h);
             deferred_limiter.poll(&h, Instant::now());
+        }
+        // An RTSS started for a stream closes after it, also on a host that rests.
+        if Instant::now() >= rtss_at && butterpollo_win_io::limiter::started_rtss() {
+            rtss_at = Instant::now() + Duration::from_secs(1);
+            let game = h
+                .current_app
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|app| !app.is_desktop());
+            spawn_exclusive(&rtss_followed, move || {
+                butterpollo_win_io::limiter::follow_started_rtss(game)
+            });
         }
         hotkey.poll(&h);
         work_owner.poll(&h);
@@ -958,6 +974,7 @@ pub async fn maintain(
             auto_lock.due(),
             work_owner.due(),
             crate::steam_account::due(&h),
+            butterpollo_win_io::limiter::started_rtss().then_some(rtss_at),
             display_recovery.due(butterpollo_win_display::display_recovery::has_pending()),
         ];
         let at = idle_until(Instant::now(), timers.into_iter().flatten());
@@ -975,8 +992,8 @@ fn recovery_session_ready() -> bool {
             && !butterpollo_win_io::process::user_signed_in())
 }
 
-/// Retries incomplete startup display recovery once the host is idle, a user
-/// session exists, and Windows is not holding the secure desktop.
+/// Retries incomplete display recovery, after a start or a stream's end, once the host is
+/// idle, a user session exists, and Windows is not holding the secure desktop.
 #[derive(Default)]
 struct DisplayRecoveryRetry {
     waiting_for_session: bool,
@@ -998,19 +1015,18 @@ impl DisplayRecoveryRetry {
             Ok(true) => {
                 let _ = self.throttle.note_ok();
                 self.next_at = None;
-                tracing::info!(
-                    "display settings from the previous interrupted stream were restored"
-                );
+                tracing::info!("display settings an earlier stream left changed were restored");
             }
             Ok(false) => {
                 let _ = self.throttle.note_ok();
-                self.next_at = None;
+                // A stream's end can still be at work on them; with nothing left, `poll` resets.
+                self.next_at = Some(now + Self::MIN_BACKOFF);
             }
             Err(error) => {
                 if self.throttle.note_error(&error) {
                     tracing::warn!(
                         error = %error,
-                        "display settings from an interrupted stream could not be restored yet; retrying"
+                        "display settings an earlier stream left changed could not be restored yet; retrying"
                     );
                 }
                 self.next_at = Some(
