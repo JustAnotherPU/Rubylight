@@ -1274,6 +1274,32 @@ fn caps_lock_toggles_on_press_only_and_sets_alpha_shift_flag() {
 }
 
 #[test]
+fn a_held_caps_lock_switches_once() {
+    let _guard = lock_tests();
+    clear_test_clock();
+    let sink = MockSink::new((0.0, 0.0));
+    let mut injector = make_injector(
+        "display-1",
+        "key_repeat_delay=15\nkey_repeat_frequency=100",
+        sink.clone(),
+        dual_displays,
+        Duration::from_millis(500),
+    );
+    injector.apply(&key_event(0x14, true)).unwrap();
+    assert!(injector.next_due().is_none(), "nothing repeats");
+    // A client that repeats the key itself.
+    injector.apply(&key_event(0x14, true)).unwrap();
+    injector.apply(&key_event(0x14, false)).unwrap();
+    let flags = CGEventFlags::MaskAlphaShift.bits();
+    let event = |down| PostedEvent::FlagsChanged {
+        keycode: KVK_CAPS_LOCK,
+        down,
+        flags,
+    };
+    assert_eq!(sink.take_events(), vec![event(true), event(false)]);
+}
+
+#[test]
 fn key_repeat_fires_with_autorepeat_flag_and_cancels_on_suspend_or_release() {
     let _guard = lock_tests();
     clear_test_clock();

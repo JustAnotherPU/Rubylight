@@ -375,6 +375,10 @@ impl BackendState {
             format!("client key ({code:?}, extended={extended}) has no macOS mapping")
         })?;
         if let Some(modifier) = ModifierKey::from_keycode(keycode) {
+            let lock = modifier == ModifierKey::CapsLock;
+            if lock && down && self.held_keys.contains(&keycode) {
+                return Ok(()); // It switches once, however long it is held.
+            }
             let mut next = self.modifiers;
             let flags = next.apply(modifier, down);
             self.sink.post(&PostedEvent::FlagsChanged {
@@ -383,6 +387,11 @@ impl BackendState {
                 flags,
             })?;
             self.modifiers = next;
+            if lock && down {
+                self.held_keys.insert(keycode);
+            } else if lock {
+                self.held_keys.remove(&keycode);
+            }
             return Ok(());
         }
         let autorepeat = down && self.held_keys.contains(&keycode);
