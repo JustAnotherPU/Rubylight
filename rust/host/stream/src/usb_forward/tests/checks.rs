@@ -260,30 +260,44 @@ fn take_after_a_look(forwarding: &UsbForwarding) -> Vec<UsbMessage> {
 
 #[test]
 fn a_locked_pc_takes_a_new_device_only_once_somebody_signed_in() {
-    for version in [1, 2] {
-        let (vhci, _) = FakeVhci::new(true);
-        vhci.locked.store(true, Ordering::Relaxed);
-        let forwarding = forwarding(vhci.clone());
-        forwarding.on_message(SESSION, &client(true), version, rules(4), request(5, BUSID));
-        let said = forwarding.take(SESSION, Instant::now());
-        // An app from before this knows no waiting: it keeps asking, as for a slow answer.
-        let waiting = [told(UsbState::Waiting, UsbReason::Locked)];
-        assert_eq!(said, if version == 1 { &[][..] } else { &waiting });
-        assert_eq!(forwarding.list()[0].state, "locked");
-        assert!(forwarding.queued(), "the control loop keeps looking");
-        std::thread::sleep(Duration::from_millis(700));
-        assert!(forwarding.take(SESSION, Instant::now()).is_empty());
-        assert!(forwarding.queued());
+    let (vhci, _) = FakeVhci::new(true);
+    vhci.locked.store(true, Ordering::Relaxed);
+    let forwarding = forwarding(vhci.clone());
+    forwarding.on_message(SESSION, &client(true), 2, rules(4), request(5, BUSID));
+    assert_eq!(
+        forwarding.take(SESSION, Instant::now()),
+        [told(UsbState::Waiting, UsbReason::Locked)]
+    );
+    assert_eq!(forwarding.list()[0].state, "locked");
+    assert!(forwarding.queued(), "the control loop keeps looking");
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(forwarding.take(SESSION, Instant::now()).is_empty());
+    assert!(forwarding.queued());
 
-        vhci.locked.store(false, Ordering::Relaxed);
-        let token = token(&take_after_a_look(&forwarding));
-        assert_eq!(forwarding.list()[0].state, "waiting");
-        assert!(
-            forwarding
-                .claim(&token, "cert-phone", Instant::now())
-                .is_ok()
-        );
-    }
+    vhci.locked.store(false, Ordering::Relaxed);
+    let token = token(&take_after_a_look(&forwarding));
+    assert_eq!(forwarding.list()[0].state, "waiting");
+    assert!(
+        forwarding
+            .claim(&token, "cert-phone", Instant::now())
+            .is_ok()
+    );
+}
+
+/// Such an app holds on to the device while it waits, so a keyboard would be dead for the stream.
+#[test]
+fn a_locked_pc_refuses_an_app_from_before_the_waiting_at_once() {
+    let (vhci, _) = FakeVhci::new(true);
+    vhci.locked.store(true, Ordering::Relaxed);
+    let forwarding = forwarding(vhci);
+    forwarding.on_message(SESSION, &client(true), 1, rules(4), request(5, BUSID));
+    assert_eq!(
+        forwarding.take(SESSION, Instant::now()),
+        [told(UsbState::Refused, UsbReason::None)],
+        "in the words it knows"
+    );
+    assert!(forwarding.list().is_empty());
+    assert!(!forwarding.queued());
 }
 
 #[test]

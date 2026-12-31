@@ -289,7 +289,7 @@ Every message starts with an 8-byte header: `0 version u8` (2; 1 from peers befo
 | 2 DETACH | both | none. From the client: the user detached or unplugged the device. From the host: it detached the device (console, limit, end of session), so the client stops exporting it. | 8 |
 | 3 STATUS | host to client | `8 state u8` (0 attached, 1 detached, 2 refused, 3 failed, 4 waiting), `9 reason u8` (0 none, 1 permission, 2 disabled, 3 limit, 4 driver, 5 tunnel timeout, 6 device error, 7 session end, 8 locked, 9 network adapter, 10 too many tries), `10 reserved u16` | 12 |
 
-**Waiting** (version 2): the PC is locked and holds the request; it answers TUNNEL_READY or refuses it once somebody signed in. The client keeps the request open and shows it, and DETACH takes it back. A version 1 client gets neither the state nor the reasons 8 to 10: its request is refused instead, without a reason.
+**Waiting** (version 2): the PC is locked and holds the request; it answers TUNNEL_READY or refuses it once somebody signed in. The client keeps the request open and shows it, and DETACH takes it back. Meanwhile the client uses the device for the stream again, because it may be what signs in, and opens it anew on TUNNEL_READY, within the token's 30 s. A version 1 client gets neither the state nor the reasons 8 to 10: its request is refused at once instead, without a reason.
 
 Every attachment ends with the session or the connection.
 
