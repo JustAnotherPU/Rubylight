@@ -601,7 +601,7 @@ fn legacy_migrations_keep_complete_profiles_and_own_configured_files_and_covers(
             assert_usable(&profile)?;
             for app in apps["apps"].as_array().unwrap() {
                 let cover = PathBuf::from(app["image-path"].as_str().unwrap());
-                let relative = cover.strip_prefix(profile.canonicalize()?)?;
+                let relative = cover.strip_prefix(system::win32_path(&profile.canonicalize()?)?)?;
                 assert_eq!(std::fs::read(&cover)?, expected[relative]);
             }
             assert_eq!(snapshot(&profile)?, expected);
