@@ -20,6 +20,7 @@ pub mod input;
 pub mod input_latency;
 pub mod input_policy;
 pub mod keyboard_layout;
+pub mod local_use;
 pub mod menu_commands;
 pub mod monitor_switch;
 pub mod pad_taps;

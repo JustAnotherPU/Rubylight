@@ -46,6 +46,8 @@ struct MockSinkState {
     /// (`CGAssociateMouseAndMouseCursorPosition(false)`) or WindowServer lag.
     pin_cursor: bool,
     visible: bool,
+    /// Somebody uses the Mac's own mouse.
+    person: bool,
 }
 
 #[derive(Clone)]
@@ -61,6 +63,7 @@ impl MockSink {
                 cursor: Some(cursor),
                 pin_cursor: false,
                 visible: true,
+                person: false,
             })),
         }
     }
@@ -96,6 +99,10 @@ impl EventSink for MockSink {
 
     fn cursor_location(&self) -> Option<(f64, f64)> {
         self.shared.lock().unwrap().cursor
+    }
+
+    fn person_at_the_mac(&self) -> bool {
+        self.shared.lock().unwrap().person
     }
 
     fn cursor_visible(&self) -> bool {
@@ -1548,6 +1555,8 @@ fn os_cursor_and_pointer_in_stream_follow_display_geometry_and_visibility() {
     assert_eq!(injector.pointer_in_stream(), None);
     assert_eq!(injector.os_cursor().unwrap().position, None);
     assert_eq!(injector.pointer_elsewhere(), Some(true));
+    sink.shared.lock().unwrap().person = true;
+    assert_eq!(injector.pointer_elsewhere(), None, "it is in use there");
 
     // While resizing (`hold_positions(true)`), `os_cursor` returns None.
     sink.set_cursor((960.0, 540.0));
@@ -1557,7 +1566,7 @@ fn os_cursor_and_pointer_in_stream_follow_display_geometry_and_visibility() {
     injector.hold_positions(false);
     wait_for_lookup(&mut injector);
     assert!(injector.os_cursor().is_some());
-    assert_eq!(injector.pointer_elsewhere(), Some(false));
+    assert_eq!(injector.pointer_elsewhere(), Some(false), "whoever uses it");
 }
 
 #[test]

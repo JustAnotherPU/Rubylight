@@ -240,8 +240,13 @@ impl Injector {
         })
     }
     /// Whether the cursor is off the stream's display and free to be brought there. None while
-    /// that cannot be told, or while a game on another monitor confines it.
+    /// that cannot be told, while a game on another monitor confines it, or while somebody at
+    /// the PC uses it.
     pub fn pointer_elsewhere(&mut self) -> Option<bool> {
+        let elsewhere = self.cursor_elsewhere()?;
+        (!elsewhere || !crate::wake::person_at_the_pc()).then_some(elsewhere)
+    }
+    pub(super) fn cursor_elsewhere(&mut self) -> Option<bool> {
         if self.os_cursor()?.position.is_some() {
             return Some(false);
         }

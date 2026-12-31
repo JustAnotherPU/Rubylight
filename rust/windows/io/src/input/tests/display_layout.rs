@@ -212,7 +212,7 @@ fn windows_cursor_is_read_onto_the_stream() {
         assert!(kept.clip.is_some(), "{kept:?}");
         // One that a game confines on another monitor is left there.
         let on_display = kept.position.is_some().then_some(false);
-        assert_eq!(injector.pointer_elsewhere(), on_display, "{kept:?}");
+        assert_eq!(injector.cursor_elsewhere(), on_display, "{kept:?}");
         // Forgotten with the display's rectangle, it is read again.
         injector.virtual_screen = None;
         let Some(again) = injector.os_cursor() else {
@@ -220,7 +220,7 @@ fn windows_cursor_is_read_onto_the_stream() {
         };
         assert_eq!(again.clip, None, "{again:?}");
         let elsewhere = Some(again.position.is_none());
-        assert_eq!(injector.pointer_elsewhere(), elsewhere, "{again:?}");
+        assert_eq!(injector.cursor_elsewhere(), elsewhere, "{again:?}");
     }
 }
 
