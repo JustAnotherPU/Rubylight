@@ -533,7 +533,7 @@ impl SessionThread<'_> {
                 if s.media_wait_start(start).elapsed()
                     > crate::network::ping_timeout(&runtime_config)
                 {
-                    anyhow::bail!("client video ping timed out");
+                    anyhow::bail!(rubylight_protocol::control::VIDEO_PING_LOST);
                 }
                 timer.until(Instant::now() + Duration::from_millis(1));
                 continue;
