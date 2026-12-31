@@ -16,7 +16,7 @@ Choose **More → Quick → Edit Control Center** during a stream or **Settings 
 
 By default, the Control Center is one row along the bottom of the screen with **Return to stream** in the middle. The game keeps running behind it and is not dimmed, so you see at once what a change does. On an upright phone the row sits below the picture on Android (or on a sheet on iPhone); on a phone held sideways it splits into two rails at both edges under your thumbs.
 
-- **Left:** what you switch while playing — **PC keyboard** (**Keyboard** on Android), **Screenshot**, **Overlay**, **Microphone** and **Sound**. On iPhone and iPad **Settings** is in the overlay's place: it leaves the stream and opens Nightjar's settings, and the game keeps running on the PC.
+- **Left:** what you switch while playing — **PC keyboard** (**Keyboard** on Android), **Screenshot**, **Overlay**, **Microphone** and **Sound**.
 - **Right:** **Picture**, **Send clipboard**, **More**, **Leave** and **Quit game**.
 - **Above:** how the stream is doing, with its frame rate, delay, codec and this device's battery. Choose it for **Overlay & diagnostics**; on LG TVs it opens **Why did my stream stutter?**. When something is wrong, it says so and offers **Reconnect** or **Use Auto bitrate** where that helps.
 
@@ -32,7 +32,7 @@ For the PC’s own menu, choose **More → PC → Couch menu**. Moonlight player
 
 **Settings → Controller → Controller shortcuts** (under **More settings**, Android and desktop alike) holds every controller shortcut: how a controller opens the Control Center (**Buttons to show/hide the Control Center**, **Guide hold for Control Center** and **Back button**), the **Stream exit shortcut**, **Controller mouse mode**, the **Hold Start radial wheel**, **Keyboard shortcuts on controller combos** and the four quick controller buttons below. By default hold **Start+Back+LB+RB** and let go (**Start+Back** on Windows, Linux and macOS), or hold **Guide** for a second; PlayStation controllers call Start **Options** and Back **Create** (**Share** on PS4). **Settings → Controller → Control Center** holds the Control Center's size and, on Android, the **Floating menu button**. The floating button is off by default: once on, a round button over the stream opens the Control Center with a tap, and dragging it moves it; it keeps its place across sessions and rotations. **Show menu button** under **More → Controller** turns it on or off during a stream. The desktop has no floating button, since a window has a pointer and keys to open the Control Center.
 
-**More** remembers your last section and only shows the sections available for this stream. On Android, changing a setting keeps you on the same page. For example, after choosing a **Video scaling** mode or cancelling the choice, you can adjust another setting on **Picture**. Android-only controls are marked below.
+**More** remembers your last section and only shows the sections available for this stream. On Android, changing a setting keeps you on the same page. For example, after choosing a **Video scaling** mode or cancelling the choice, you can adjust another setting on **Picture**. Android-only controls are marked below. On iPhone and iPad, **Settings** after the sections leaves the stream and opens Nightjar's settings; the game keeps running on the PC.
 
 | Section | What it holds |
 | --- | --- |

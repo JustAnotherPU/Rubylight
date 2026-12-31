@@ -124,7 +124,7 @@ pub(crate) fn run_action(
             }
             crate::ios_bridge::go_home();
         }
-        "app_settings" => {
+        ui::control_center::SETTINGS => {
             s.settings_after = Some(strings::en("Quick settings"));
             s.exit = Some(Exit::User);
         }

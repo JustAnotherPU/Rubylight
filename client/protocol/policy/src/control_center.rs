@@ -92,7 +92,7 @@ pub fn module_of(tile: &str) -> Option<Module> {
             Module::Quick
         }
         // Beside the everyday actions: a game is left for a moment, not ended.
-        "home_screen" | "app_settings" => Module::Quick,
+        "home_screen" => Module::Quick,
         "bitrate"
         | "rate_change"
         | "video_output"
@@ -760,11 +760,10 @@ mod tests {
                     "overlay",
                     "shortcuts",
                     "touch_mode",
-                    "home_screen",
-                    "app_settings"
+                    "home_screen"
                 ]
             );
-            assert_eq!(quick.cards.len(), 7);
+            assert_eq!(quick.cards.len(), 6);
             assert_eq!(quick.rows, ["help"]);
             assert_eq!(dock.hotkey(Hotkey::Lb), Some((Module::Quick, 3)));
         }

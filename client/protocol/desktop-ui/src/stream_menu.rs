@@ -111,8 +111,6 @@ pub struct Available {
     pub video_output: Option<bool>,
     /// iPhone and iPad: the Home Screen can be shown.
     pub home_screen: bool,
-    /// iPhone and iPad: the stream can be left for Nightjar's settings; the game keeps running.
-    pub app_settings: bool,
     /// Live Audio-to-Haptics toggle (`Some(enabled)` on touch devices).
     pub audio_haptics: Option<bool>,
     /// The controller mouse, and whether it is on.
@@ -174,9 +172,6 @@ pub fn offers(a: &Available) -> Vec<Offer> {
     }
     if a.home_screen {
         offers.push(Offer::action("home_screen"));
-    }
-    if a.app_settings {
-        offers.push(Offer::action("app_settings"));
     }
     if a.touch_mode {
         offers.push(Offer::action("touch_mode"));
@@ -340,7 +335,6 @@ pub fn label(id: &str) -> &'static str {
         "flip_screen" => tr("Flip screen"),
         "video_output" => tr("Video output"),
         "home_screen" => tr("Home Screen"),
-        "app_settings" => tr("Settings"),
         "audio_haptics" => tr("Audio-to-haptics"),
         "controller_mouse" => tr("Mouse"),
         "overlay" => tr("Overlay"),
@@ -379,7 +373,7 @@ pub fn icon(id: &str) -> Icon {
         "clipboard_send" => Icon::ClipboardUp,
         "clipboard_receive" => Icon::ClipboardDown,
         "server_commands" => Icon::Terminal,
-        "native_page" | "app_settings" => Icon::Sliders,
+        "native_page" => Icon::Sliders,
         "suspend_game" => Icon::Pause,
         "resume_game" => Icon::Play,
         "save_clip" => Icon::Download,
@@ -773,8 +767,7 @@ pub fn row<'a>(
     let defaults = [
         keyboard,
         screenshot,
-        // An iPhone has no room for both; the overlay is under More too.
-        tile("app_settings", 2).or_else(|| tile("overlay", 2)),
+        tile("overlay", 2),
         tile("microphone", 1),
         sound,
     ];
