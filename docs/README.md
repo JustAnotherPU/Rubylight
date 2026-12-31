@@ -14,7 +14,7 @@ For a first stream, [install the host](getting-started.md#install-or-run-portabl
 
 | I want to | Read |
 | --- | --- |
-| Stream from a Linux PC | [Install](linux-install.md) · [First stream, display capture and Gamescope](linux.md) |
+| Stream from a Linux PC | [Install](linux-install.md) · [NixOS](linux-nixos.md) · [First stream, display capture and Gamescope](linux.md) |
 | Manage the Linux host from a Steam Deck's or handheld's Quick Access menu | [Decky Loader plugin](linux-install.md#decky-loader-plugin) |
 | Stream from a Mac | [Build, permissions, sound and controllers](macos.md) |
 | Install Rubylight on Windows, or run it without installing | [Install or run portable](getting-started.md#install-or-run-portable) |
@@ -42,7 +42,7 @@ Start with the [everyday use guide](everyday-use.md). **Home** shows live stream
 | Decide what each device may do | [Devices and permissions](everyday-use.md#devices-and-permissions) · [Host control](configuration.md#host-control-for-a-device) |
 | Keep each device's own in-game settings | [Managed game files](configuration.md#managed-game-files) |
 | Wake or sleep the PC from a device | [Sleep and wake](everyday-use.md#sleep-and-wake) |
-| Share the clipboard, files, folders or USB devices | [Sharing with a device](everyday-use.md#sharing-with-a-device) · [USB forwarding](usb-forwarding.md) |
+| Share the clipboard, files, folders or USB devices | [Sharing with a device](everyday-use.md#sharing-with-a-device) · [USB devices](usb-forwarding.md) |
 | Back up or move my settings | [Settings backup and restore](configuration.md#settings-backup-and-restore) |
 | Let Nightjar or a script control the PC | [Host control, session actions and Radeon settings](configuration.md#host-control-session-actions-and-radeon-settings) · [Webhooks](webhooks.md) |
 
@@ -111,7 +111,7 @@ Controllers, haptics, keyboard, mouse, touch and the microphone. Start with the 
 | Use a controller's motion in an emulator | [Motion server for emulators](configuration.md#motion-server-for-emulators-dsu) |
 | Launch Steam games from a Steam Deck with MoonDeck | [MoonDeck](configuration.md#moondeck) |
 | Talk through the device's microphone | [Microphone](microphone.md) |
-| Use a USB device plugged into my device | [USB forwarding](usb-forwarding.md) |
+| Use a USB device plugged into my device | [USB devices](usb-forwarding.md) |
 
 ## Troubleshooting
 

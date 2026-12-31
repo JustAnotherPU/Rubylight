@@ -177,6 +177,9 @@ pub struct VirtualOptions {
     /// Both screens of a foldable whose stream this display serves. Created at one of them, it
     /// lists the other size too, if the driver can ([`rubylight_vdd::second_size_supported`]).
     pub screens: Option<[(u32, u32); 2]>,
+    /// The player's own sizes (`virtual_display_sizes`), listed behind every other one if the
+    /// driver can ([`rubylight_vdd::own_sizes_supported`]).
+    pub own_sizes: Vec<Timing>,
 }
 impl VirtualOptions {
     /// The other screen of a display at `size`; none when that is neither screen's size.
@@ -201,6 +204,7 @@ impl Default for VirtualOptions {
             skip_hotplug_settle: false,
             swap_chain: Default::default(),
             screens: None,
+            own_sizes: Vec::new(),
         }
     }
 }

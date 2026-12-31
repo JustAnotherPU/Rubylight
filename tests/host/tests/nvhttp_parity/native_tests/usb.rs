@@ -1,5 +1,6 @@
 //! `GET /usb/tunnel`: the setting, the device's permission and the token decide who opens it.
 use super::*;
+use butterpollo_session::usbip_doctor::Driver;
 use butterpollo_stream::usb_forward::Vhci;
 use rubylight_protocol::usb::{UsbMessage, UsbReason, UsbState};
 use std::time::{Duration, Instant};
@@ -11,8 +12,17 @@ const SESSION: &str = "usb-session";
 /// An installed driver; these requests never get as far as attaching.
 struct Installed;
 impl Vhci for Installed {
-    fn ready(&self) -> bool {
-        true
+    fn installable(&self) -> bool {
+        false
+    }
+    fn install(&self, _: &butterpollo_stream::state::Shared) -> anyhow::Result<()> {
+        anyhow::bail!("the router tests install nothing")
+    }
+    fn locked(&self) -> bool {
+        false
+    }
+    fn driver(&self) -> Driver {
+        Driver::Works
     }
     fn is_driver(
         &self,
@@ -54,8 +64,8 @@ fn token(s: &Setup, client: &Client) -> String {
     s.host().usb.on_message(
         SESSION,
         client,
-        true,
-        4,
+        2,
+        butterpollo_stream::usb_forward::test_support::rules(4),
         UsbMessage::AttachRequest {
             request_id: 1,
             vid: 0x0781,
@@ -97,7 +107,7 @@ async fn open(s: &Setup, connection: &Connection, upgrade: &str, token: Option<&
 }
 
 #[tokio::test]
-async fn the_usb_tunnel_needs_the_setting_and_allow_usb_never_full_control() {
+async fn the_usb_tunnel_needs_the_setting_and_follows_the_devices_answer() {
     let s = Setup::with(u32::MAX);
     s.host().usb.set_vhci(Arc::new(Installed));
     let zero = "0".repeat(32);
@@ -106,6 +116,11 @@ async fn the_usb_tunnel_needs_the_setting_and_allow_usb_never_full_control() {
     assert_eq!(reply.json()["error"]["setting"], "usb_forwarding");
 
     set(&s, "usb_forwarding", "enabled");
+    // The owner's own device with Keyboard and Mouse needs no answer of its own.
+    open(&s, &s.connection, UPGRADE, Some(&zero))
+        .await
+        .assert_error(404, "not_found");
+    allow_usb(&s, 0, false);
     let reply = open(&s, &s.connection, UPGRADE, Some(&zero)).await;
     reply.assert_error(403, "usb_disabled");
     // The device's switch as the console labels it; "USB forwarding" is the host's setting.

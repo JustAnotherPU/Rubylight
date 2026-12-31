@@ -119,6 +119,19 @@ pub fn secure_desktop_shown() -> bool {
     let interactive_session = crate::process::current_session().is_ok_and(|session| session != 0);
     is_secure_desktop_result(opened, interactive_session)
 }
+/// Whether the calling thread sees the windows of the player's desktop, after moving it back there
+/// if it can. A pool's thread may still be on the secure desktop, where an earlier task followed the
+/// input. Every other desktop's window looks gone from there.
+pub(crate) fn on_players_desktop() -> bool {
+    if secure_desktop_shown() {
+        return false;
+    }
+    keep_on_input_desktop();
+    is_players_desktop(thread_desktop_name().as_deref())
+}
+fn is_players_desktop(thread: Option<&str>) -> bool {
+    thread.is_some_and(|name| name.eq_ignore_ascii_case("default"))
+}
 /// Whether Windows refused display configuration to the calling thread's
 /// desktop: SetDisplayConfig and QueryDisplayConfig answer ERROR_ACCESS_DENIED.
 pub fn desktop_refused(error: &anyhow::Error) -> bool {
@@ -262,6 +275,13 @@ mod tests {
         // A host that may not open the lock screen's desktop stays put.
         assert!(!must_follow(Some("Default"), None));
         assert!(!must_follow(None, Some("Winlogon")));
+    }
+    #[test]
+    fn only_a_thread_on_the_default_desktop_sees_the_players_windows() {
+        assert!(is_players_desktop(Some("Default")));
+        assert!(is_players_desktop(Some("default")));
+        assert!(!is_players_desktop(Some("Winlogon")));
+        assert!(!is_players_desktop(None));
     }
     #[test]
     fn display_work_returns_its_result_and_stays_on_the_caller_when_no_move_is_needed() {

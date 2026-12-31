@@ -4,7 +4,8 @@
 use super::{
     BitrateAdaptation, Config, DisplayAdjust, MAX_STREAM_RESOLUTION, PrivacyCurtainMode,
     QuickSuspendMode, RemoteTakeoverConfirm, RemoveRemoteMonitor, SwapChainChoice, TouchMode,
-    UpdatesMode, invalid, parse_boolean, parse_integer, parse_max_stream_resolution, unquote,
+    UpdatesMode, invalid, parse_boolean, parse_display_sizes, parse_integer,
+    parse_max_stream_resolution, unquote,
 };
 use anyhow::{Result, bail};
 use std::path::PathBuf;
@@ -607,6 +608,9 @@ pub(super) fn validate_changed(next: &Config, changed: &dyn Fn(&str) -> bool) ->
     {
         bail!("nvenc_min_qp_av1 must be between 0 and 255");
     }
+    if changed("virtual_display_sizes") {
+        parse_display_sizes(&next.list("virtual_display_sizes"))?;
+    }
     if changed("virtual_display_d3d12")
         && SwapChainChoice::parse(&next.values["virtual_display_d3d12"]).is_none()
     {
@@ -835,18 +839,22 @@ impl Config {
         self.integer("hardware_metrics_interval", 1000)
             .clamp(500, 10000) as u64
     }
-    /// USB forwarding from devices with `allow_usb` (off by default).
+    /// USB devices from paired devices that may use them (`Client::allows_usb`). Off until Set up was pressed once.
     pub fn usb_forwarding(&self) -> bool {
         self.boolean("usb_forwarding", false)
     }
-    /// How many forwarded USB devices the host takes at once (`usb_max_devices`, 1 to 16, 4 by default).
+    /// How many forwarded USB devices the host takes at once (`usb_max_devices`, 1 to 16, 8 by default).
     pub fn usb_max_devices(&self) -> u8 {
         self.check_range(
             "usb_max_devices",
-            self.integer("usb_max_devices", 4),
-            4,
+            self.integer("usb_max_devices", 8),
+            8,
             1..=16,
         ) as u8
+    }
+    /// Whether a client's USB network adapter may be attached (`usb_network_adapters`, off by default).
+    pub fn usb_network_adapters(&self) -> bool {
+        self.boolean("usb_network_adapters", false)
     }
     /// Away wake relay (`away_wake_relay`): an always-on paired device on this PC's network wakes it for a device that is away.
     pub fn away_wake_relay(&self) -> bool {

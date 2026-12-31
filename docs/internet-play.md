@@ -149,8 +149,9 @@ pairing) and RTSP, UDP for video, control, audio and the microphone. A device
 with the ordinary Tailscale app, or any Moonlight client on it, streams to the
 PC’s tailnet address this way, without the tunnel. Allow these ports and UDP
 47998 in the tailnet policy. The host sees each such device at a 127.78.x.y
-address of its own, preserves the existing pairing checks and classifies its
-connections as internet traffic. A host with a `bind_address` gets them from
+address of its own, lets it start pairing as at home (the tailnet has named the
+device, and wrong PINs count against that address) and classifies its
+connections as internet traffic otherwise. A host with a `bind_address` gets them from
 that address, and looks up which device each stands for before it compares it
 with a launch. Media ports take a device’s packets while it has a launch or a
 stream, which needs pairing. Each device has its own share of the flows and
