@@ -173,7 +173,11 @@ impl Tray {
             .name("menu-actions".into())
             .spawn(move || {
                 for line in BufReader::new(socket).lines().map_while(Result::ok) {
-                    if let Some(a) = action(&line, hidden)
+                    if let Some(displays) = line.strip_prefix("displays ") {
+                        rubylight_mac_display::display::headroom::told(displays);
+                    } else if let Some(keys) = line.strip_prefix("keys ") {
+                        crate::input::layout_told(keys);
+                    } else if let Some(a) = action(&line, hidden)
                         && events.send(a).is_err()
                     {
                         return;
@@ -188,7 +192,12 @@ impl Tray {
     }
 }
 pub fn setup(port: u16, config: &butterpollo_config::config::Config) {
-    let _ = send(json!({"port":port,"input":crate::permission::needs_input(config)}));
+    settings_saved(config);
+    let _ = send(json!({"port":port}));
+}
+/// Whether the menu's Review permissions has to ask for control of the Mac too.
+pub fn settings_saved(config: &butterpollo_config::config::Config) {
+    let _ = send(json!({"input":crate::permission::needs_input(config)}));
 }
 pub fn open_web(port: u16) -> Result<()> {
     open_web_page(port, PAGE_HOME)

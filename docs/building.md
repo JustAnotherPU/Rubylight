@@ -363,7 +363,7 @@ When validating locally with a Mac (`--macos`), batches do not need to wait on
 GitHub's scarce Apple runners; use `-Dispatch macos,ios` (or `--dispatch-macs`)
 when no local Mac is available or when you need GitHub's native Intel Mac check
 (`macos-15-intel`). Signed Windows releases always build on GitHub-hosted runners.
-Main reuses Nightjar workflows that passed on the same commit. For the host, tests, Clippy, console and Linux checks must all pass in one run. Release candidates and releases require the `checks` job. It links the evidence and rejects skipped, partial or mismatched results. Main always builds its own host package and reruns the tests on Mondays.
+Main reuses Nightjar workflows that passed on the same commit. For the host, tests, Clippy, console and Linux checks must all pass in one run. Releases require the `checks` job. It links the evidence and rejects skipped, partial or mismatched results. Main always builds its own host package and reruns the tests on Mondays.
 
 `tools\dev.ps1 ci wip/<topic>` watches the remote branch until the first failure. Use `python3 tools/ci.py --keep-going` to wait for all jobs. If the last push skipped a workflow you need, use `-Dispatch` with names from `host,android,macos,ios,webos,windows,windows-arm64,tools,www`. A dispatch watches only those workflows. Check the branch separately.
 
@@ -376,6 +376,20 @@ python3 tools/ci.py wip/my-topic --resume --dispatch macos,ios --expect-head <sh
 The PowerShell equivalent is `tools\dev.ps1 ci wip/my-topic -Resume -Dispatch 'macos,ios' -ExpectHead <sha>`. This attaches to existing Mac dispatches on that branch and commit, requires the Intel test, starts missing workflows and leaves failed attempts for investigation. For other workflows, a matching push also counts. Use the same command after interruption. Without `--dispatch`, `--resume` only observes the regular batch and starts no jobs. Keep one owner across machines. Wait for the final verdict and verify the SHA, exit code and `ready` before proceeding.
 
 For a snapshot run `python3 tools/ci.py wip/my-topic --json --no-wait`. Check `sha` and `ready` before advancing. Polling can exit zero while jobs run. Inspect `readiness`, `missing_jobs` and `reused_from` for the reason. Allow log reads to verify reuse. Resolve failures under `optional` too, as they affect `status`. Device checks and release approval remain separate.
+
+#### What a pull request runs
+
+GitHub gives the whole account a fixed number of runners, few of them Macs, and serves whoever asks first. So a push to a pull request starts only Linux jobs, picked by the changed paths: the host's Linux build and tests, the check of its Windows code, the console, Nightjar's tests for Android and of all its Rust crates, its Linux and webOS builds, the tools and the website. A new push stops the run before it. The long jobs of all pull requests take turns on a few runners (`concurrency` groups named `pull-request-…`), which a release or a beta never shares.
+
+The Windows and Mac jobs and Nightjar's Android build start with the label `full checks`, which only people with triage rights can set:
+
+```sh
+gh pr edit <number> --add-label "full checks"
+```
+
+The label counts once, for the commit the pull request has then. A later push stops those jobs and starts only the Linux ones. To check the new commit, remove the label and add it again. Read the diff first. Such a run has a read-only token and no secrets, like every run of a pull request.
+
+Local checks before a merge stay as they are ([validate a fixed commit](#validate-a-fixed-commit)), and `main` still runs everything.
 
 #### Wait for changes
 

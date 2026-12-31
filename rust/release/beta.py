@@ -1,4 +1,5 @@
 """The daily beta, vX.Y.Z-beta.N: what beta.yml decides, starts and clears away. README.md in this folder explains it.
+Nightjar gets one with the same number from the same commit (nightjar_beta.py).
 
   python rust/release/beta.py plan --notes <file> [--rehearse]
   python rust/release/beta.py verify <commit>
@@ -6,30 +7,32 @@
   python rust/release/beta.py quiet <tag> <commit>
   python rust/release/beta.py start <workflow.yml> [name=value ...]
   python rust/release/beta.py wait <run> [--minutes 120]
-  python rust/release/beta.py clean <run of beta.yml> <tag>
+  python rust/release/beta.py clean <run of beta.yml> <tag> [--mac <run of macos-host.yml>]
   python rust/release/beta.py prune [--dry-run]
 
-plan     takes main's newest green commit and decides whether there is a beta today. If so it writes the
-         release text, makes the version commit and pushes it as the beta's tag. There is none while a release is under way or when the host didn't change.
-         --rehearse plans one even without changes.
-verify   ends with 0 only for a commit on main, or one on top of main that changes nothing but the version and takes
-         its workflows from a newer commit of main.
+plan     takes main's newest green commit and the next number, for both apps. Then it decides whether the host gets a beta
+         today. If so it writes the release text, makes the version commit and pushes it as the beta's tag. There is none
+         while a release is under way or when the host didn't change. --rehearse plans one even without changes.
+verify   ends with 0 only for a commit on main, or one on top of main that changes nothing but the version, to a beta of the
+         next one, and takes its workflows from a newer commit of main.
 ready    ends with 0 only while the beta's tag points at its commit and no full release is as new. Also asked right
          before the login (signing-check.yml) and before it is published.
-quiet    asks what ready does, for someone may run failed jobs again after `clean`. Then it waits until no run that may log in to the signing account is going. Then it refuses after a failed login that
-         nobody cleared (client/scripts/signing_logins.py), and writes go=false if a release began meanwhile.
+quiet    asks what ready does, for someone may run failed jobs again after `clean`. Then it waits until no run that may log
+         in to the signing account is going, Nightjar's beta of the same day among them. Then it refuses after a failed login
+         that nobody cleared (client/scripts/signing_logins.py), and writes go=false if a release began meanwhile.
 start    starts a workflow on main and writes its run. `wait` ends with 0 only if that run ends green.
 clean    deletes the tag, the draft and the kept signed files of a beta that wasn't published.
-prune    deletes the betas older than the newest full release, and the unsigned release candidates that a published beta
-         contains: a host reads only the newest 30 releases, and the weekly version has to stay among them. Also what a
-         beta left that stopped before `clean` could: its tag, its draft and its kept signed files.
+prune    deletes the betas older than the newest full release, and the release candidates of before 8.3.2 that a published
+         beta contains: a host reads only the newest 30 releases, and the weekly version has to stay among them. Also what
+         a beta left that stopped before `clean` could: its tag, its draft and its kept signed files.
 
-X.Y.Z is the patch after the released version, so 8.3.0 < 8.3.1-beta.1 < 8.3.1-beta.2 < 8.3.1. The version commit is on
+X.Y.Z is the version in the file next-version, or the patch after the newest full release once that is as new. So
+8.3.1 < 8.3.2-beta.1 < 8.3.2-beta.2 < 8.3.2, also when 8.3.1 comes out between the two betas. The version commit is on
 top of main's commit, outside any branch: its only ref is the beta's tag. GitHub never lets a workflow's token tag a
 commit whose workflows differ from those at main's head, and main moves on while a beta is made. So the commit takes
 main's newest workflows, which are also the ones that build it, and is tagged before anything is built or signed.
 """
-import argparse, base64, itertools, json, math, os, pathlib, re, subprocess, sys, tempfile, time
+import argparse, base64, functools, json, math, os, pathlib, re, subprocess, sys, tempfile, time
 import fragments, signed_files
 sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / 'client/scripts'))
 import signing_logins
@@ -38,6 +41,7 @@ from signed_files import Refused, api
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 REPOSITORY = os.environ.get('GITHUB_REPOSITORY', 'RamazanKara/Rubylight')
 PAGE = f'https://github.com/{REPOSITORY}'
+NIGHTJAR = 'RamazanKara/nightjar'
 TAG = re.compile(r'v(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?')
 CANDIDATE = re.compile(r'v\d+\.\d+\.\d+-rc\.\d+')
 # The files that carry the workspace version.
@@ -52,6 +56,8 @@ NOT_SOURCES = ('rust/**/*.md', 'rust/release/**', 'rust/tests/**', 'client/proto
                'client/protocol/desktop-ui/**', 'client/protocol/android/**', 'client/protocol/cli/**', 'client/protocol/ffi/**',
                'client/protocol/vendor/sdl3-src/**', 'client/protocol/vendor/rav1d/**', 'client/protocol/vendor/egui_glow/**')
 TAKEN = 'rubylight-signed'  # beta.yml's own copy, once it has taken them.
+MAC, MAC_IMAGE = 'macos-host.yml', 'rubylight-macos-signed-'  # and the commit it was built from.
+HOST = [f':(top,glob){path}' for path in SOURCES] + [f':(top,exclude,glob){path}' for path in NOT_SOURCES]
 ONLY_VERSION = 'Rubylight {}: only the version'
 WORKFLOWS = '.github/workflows'
 BOT = {'NAME': 'github-actions[bot]', 'EMAIL': '41898282+github-actions[bot]@users.noreply.github.com'}
@@ -65,13 +71,13 @@ def git(*arguments, tree=None, ok=(0,)):
     return done.stdout.strip()
 
 
-def contains(newer, older):
+def contains(newer, older, tree=None):
     """Whether `newer` has the commit `older` in its history. Also false for a commit this clone doesn't have."""
-    return subprocess.run(['git', 'merge-base', '--is-ancestor', older, newer], cwd=ROOT, capture_output=True).returncode == 0
+    return subprocess.run(['git', 'merge-base', '--is-ancestor', older, newer], cwd=tree or ROOT, capture_output=True).returncode == 0
 
 
-def send(method, path, body=None):
-    done = subprocess.run(['gh', 'api', '-X', method, f'repos/{REPOSITORY}/{path}', *(['--input', '-'] if body else [])],
+def send(method, path, body=None, repository=REPOSITORY):
+    done = subprocess.run(['gh', 'api', '-X', method, f'repos/{repository}/{path}', *(['--input', '-'] if body else [])],
                           input=json.dumps(body) if body else None, capture_output=True, text=True, encoding='utf-8', timeout=120)
     if done.returncode:
         raise Refused(f'{method} {path}: {(done.stderr or done.stdout).strip()}')
@@ -93,9 +99,9 @@ def key(tag):
     return found and (int(found[1]), int(found[2]), int(found[3]), int(found[4]) if found[4] else math.inf)
 
 
-def releases():
+def releases(repository=REPOSITORY):
     # The newest 100. The full release is among them: prune keeps the others few.
-    return api('releases', '.[] | {id, tag: .tag_name, draft, pre: .prerelease, bot: (.author.login == "github-actions[bot]")} | tojson')
+    return api('releases', '.[] | {id, tag: .tag_name, draft, pre: .prerelease, bot: (.author.login == "github-actions[bot]")} | tojson', repository)
 
 
 def newest(every, beta):
@@ -105,43 +111,76 @@ def newest(every, beta):
     return max(fits, key=key, default=None)
 
 
+def next_version(commit, host, app):
+    """X.Y.Z of a beta from this commit of main, given the releases of Rubylight and of Nightjar: both get the same."""
+    full = max(key(tag) for every in (host, app) if (tag := newest(every, beta=False)))
+    named = key('v' + git('show', f'{commit}:rust/release/next-version', ok=(0, 128)))
+    major, minor, patch, _ = named if named and named > full else (*full[:2], full[2] + 1, None)
+    return f'{major}.{minor}.{patch}'
+
+
+def next_tag(commit, host, app):
+    base = f'v{next_version(commit, host, app)}-beta.'
+    # Also a tag whose beta was never published: no number is used twice.
+    taken = [made['tag'] for made in (*host, *app)] + git('tag', '--list', f'{base}*').splitlines() + app_tags(base)
+    return base + str(max((key(tag)[3] for tag in taken if tag.startswith(base) and key(tag)), default=0) + 1)
+
+
+def app_tags(start):
+    return api(f'git/matching-refs/tags/{start}', '.[].ref | ltrimstr("refs/tags/") | tojson', NIGHTJAR)
+
+
 def cargo_version(text):
     return re.search(r'(?m)^version = "([^"]+)"', text)[1]
+
+
+def unreleased(version, full):
+    """The version if it is newer than the full release. A quick 8.3.1 from a branch of its own leaves main at 8.3.0."""
+    found = key(f'v{version}')
+    return None if found and found <= key(full) else version
 
 
 def under_way(full):
     """The version main already bears without a release: its signing and its tag come next."""
     [content] = api('contents/Cargo.toml?ref=main', '.content | tojson')
-    version = cargo_version(base64.b64decode(content).decode('utf-8'))
-    return None if f'v{version}' == full else version
+    return unreleased(cargo_version(base64.b64decode(content).decode('utf-8')), full)
 
 
 def green(full):
-    """Main's newest commit with everything passed, the tests, the packages and the checks of the tools, since the full release."""
-    for made in itertools.islice(signed_files.builds(), 10):
-        sha = made['sha']
-        if not contains('HEAD', sha):
-            continue  # Pushed after this run began.
-        if not contains(sha, full):
-            break
-        tools = next(signed_files.runs('developer-tools.yml', 'push', commit=sha, green=False), None)
+    """Main's newest commit since the full release for which the tests, the packages and the checks of the tools passed.
+    A push starts only the workflows whose files it changes, so the newest run up to a commit speaks for it."""
+    ran = {workflow: {} for workflow in ('rust-windows.yml', 'developer-tools.yml')}
+    for workflow, commits in ran.items():
+        for made in signed_files.runs(workflow, 'push', green=False):
+            commits.setdefault(made['sha'], made)
+
+    @functools.cache
+    def trouble(workflow, sha):
+        made = ran[workflow][sha]
+        if workflow == 'developer-tools.yml':
+            # One that was cancelled or isn't done says nothing.
+            return made['conclusion'] != 'success' and f'run {made["id"]} ended with {made["conclusion"] or "no result yet"}'
         try:
             signed_files.built(sha, ended=True)
         except Refused as reason:
-            print(reason)
-            continue
-        # None at all is a commit that touches nothing they check. One that was cancelled or isn't done says nothing.
-        if tools and tools['conclusion'] != 'success':
-            print(f'{sha}: Developer workflow checks {tools["id"]} ended with {tools["conclusion"] or "no result yet"}')
-            continue
-        return sha
+            return str(reason)
+
+    # The last is the full release's, or the one its branch left main at.
+    line = [*git('rev-list', '--first-parent', f'{full}..HEAD').splitlines(), git('merge-base', full, 'HEAD')]
+    for at, sha in enumerate(line):
+        # Only one with a finished run of its own: right after a push GitHub may not list its other runs yet.
+        if any(commits.get(sha, {}).get('conclusion') for commits in ran.values()):
+            newest_runs = [(workflow, next((older for older in line[at:] if older in commits), None)) for workflow, commits in ran.items()]
+            why = [f'{workflow}: {reason}' for workflow, tested in newest_runs if tested and (reason := trouble(workflow, tested))]
+            if not why:
+                return sha
+            print(f'{sha}: {"; ".join(why)}')
     return None
 
 
-def changes(since, commit):
+def changes(since, commit, paths=HOST, tree=None):
     """What players may notice between two commits, from the commits' subjects."""
-    paths = [f':(top,glob){path}' for path in SOURCES] + [f':(top,exclude,glob){path}' for path in NOT_SOURCES]
-    subjects = git('log', '--no-merges', '--format=%s', f'{since}..{commit}', '--', *paths).splitlines()
+    subjects = git('log', '--no-merges', '--format=%s', f'{since}..{commit}', '--', *paths, tree=tree).splitlines()
     return [plain(subject) for subject in dict.fromkeys(subjects)]
 
 
@@ -153,24 +192,24 @@ def plain(subject):
     return re.sub(r'@(?=\w)', '@\u200b', text)
 
 
-def fragments_at(commit):
+def fragments_at(commit, folder, tree):
     """The release-note fragments a commit holds, and their blobs."""
-    lines = git('ls-tree', commit, '--', f'{fragments.NOTES_D}/').splitlines()
+    lines = git('ls-tree', commit, '--', f'{folder}/', tree=tree).splitlines()
     return {line.split('\t')[1]: line.split()[2] for line in lines if line.endswith('.md') and not line.lower().endswith('/readme.md')}
 
 
-def news(previous, commit):
+def news(previous, commit, folder=fragments.NOTES_D, parse=fragments.parse, tree=None):
     """What the fragments say to players: the headline if it is new, [(topic, bullet)] that are new since the previous
     beta or full release, and those that an earlier beta had already. A full release empties the folder."""
-    before, now = fragments_at(previous), fragments_at(commit)
+    before, now = fragments_at(previous, folder, tree), fragments_at(commit, folder, tree)
     headline, new, known = '', [], []
     for path, blob in sorted(now.items()):
-        text = git('show', blob)
+        text = git('show', blob, tree=tree)
         fresh = before.get(path) != blob
         if path.endswith(f'/{fragments.HEADLINE}'):
             headline = re.sub(r'(?s)<!--.*?-->', '', text).strip() if fresh else ''
             continue
-        topic, lines = fragments.parse(text, path)
+        topic, lines = parse(text, path)
         bullets = re.split(r'\n(?=- )', '\n'.join(lines))
         (new if fresh else known).extend((topic, bullet) for bullet in bullets)
     return headline, new, known
@@ -186,29 +225,37 @@ def grouped(bullets, level):
 
 
 def thanked(bullets):
-    """The bullets without their thanks, and the thanks, each with what it is for."""
+    """The bullets without their thanks, and the thanks, each with what it is for. A bullet without a headline keeps its own."""
     rest, thanks = [], []
     for topic, bullet in bullets:
-        if found := re.fullmatch(r'(?s)(- (\*\*.+?\*\*)?.*?)\s(Thanks to .*)', bullet):
+        if found := re.fullmatch(r'(?s)(- (\*\*.+?\*\*).*?)\s(Thanks to .*)', bullet):
             bullet = found[1]
-            thanks.append(f'- {found[2] + " " if found[2] else ""}{found[3]}')
+            thanks.append(f'- {found[2]} {found[3]}')
         rest.append((topic, bullet))
     return rest, thanks
 
 
-def notes(tag, commit, previous, full, lines, told=('', [], [])):
-    run = f'{PAGE}/actions/runs/{os.environ["GITHUB_RUN_ID"]}' if 'GITHUB_RUN_ID' in os.environ else f'{PAGE}/actions/workflows/beta.yml'
+def notes(tag, commit, previous, full, lines, told):
     version, files = tag[1:], f'{PAGE}/releases/download/{tag}'
-    headline, new, known = told
-    new, thanks = thanked(new)
-    subjects = '\n'.join(f'- {line}' for line in lines) or '- Nothing in Rubylight itself.'
-    folded = '<details><summary>{}</summary>\n\n{}\n\n</details>'.format
-    return '\n\n'.join(part for part in [
-        headline or '**The newest Rubylight, before everyone else gets it.**',
+    downloads = (
         f'**[Download for Windows]({files}/rubylight-setup-{version}.exe)** · [Portable ZIP]({files}/rubylight-{version}-windows-x64.zip) · '
         f'[Debian and Ubuntu]({files}/rubylight-{version}-linux-x86_64.deb) · [Fedora and openSUSE]({files}/rubylight-{version}-linux-x86_64.rpm) · '
-        f'[Arch Linux]({files}/rubylight-{version}-linux-x86_64.pkg.tar.zst) · [Mac]({files}/rubylight-{version}-macos-arm64.dmg) (follows a little later)',
-        '**Already on Rubylight?** Turn on **Settings → This PC → Updates → Beta releases**, and it offers you the newest beta.',
+        f'[Arch Linux]({files}/rubylight-{version}-linux-x86_64.pkg.tar.zst) · [Mac]({files}/rubylight-{version}-macos-arm64.dmg) (follows a little later)')
+    return page('Rubylight', PAGE, downloads, 'Settings → This PC → Updates → Beta releases',
+                'turn off **Beta releases**, uninstall Rubylight, keep your settings and install', tag, commit, previous, full, lines, told)
+
+
+def page(app, repository, downloads, switch, back, tag, commit, previous, full, lines, told):
+    """The release text of Rubylight's or Nightjar's beta."""
+    run = f'{PAGE}/actions/runs/{os.environ["GITHUB_RUN_ID"]}' if 'GITHUB_RUN_ID' in os.environ else f'{PAGE}/actions/workflows/beta.yml'
+    headline, new, known = told
+    new, thanks = thanked(new)
+    subjects = '\n'.join(f'- {line}' for line in lines) or f'- Nothing in {app} itself.'
+    folded = '<details><summary>{}</summary>\n\n{}\n\n</details>'.format
+    return '\n\n'.join(part for part in [
+        headline or f'**The newest {app}, before everyone else gets it.**',
+        downloads,
+        f'**Already on {app}?** Turn on **{switch}**, and it offers you the newest beta.',
         '### Thank you!\n\n' + '\n'.join(thanks) if thanks else '',
         f'### New since {previous[1:]}',
         grouped(new, '####') or subjects,
@@ -216,9 +263,9 @@ def notes(tag, commit, previous, full, lines, told=('', [], [])):
         folded('Every change, one by one', subjects) if new else '',
         '### Good to know',
         f'This is a beta release for experienced players: the newest features and fixes, with a rough edge now and then. To go back to '
-        f'the weekly version, turn off **Beta releases**, uninstall Rubylight, keep your settings and install [{full[1:]}]({PAGE}/releases/tag/{full}) '
+        f'the weekly version, {back} [{full[1:]}]({repository}/releases/tag/{full}) '
         'again. Or stay on this one until the next weekly version is offered to you.',
-        f'[Every change since {previous[1:]}]({PAGE}/compare/{previous}...{tag}) · [How it was built]({run}), from {commit[:10]} on main',
+        f'[Every change since {previous[1:]}]({repository}/compare/{previous}...{tag}) · [How it was built]({run}), from {commit[:10]} on main',
     ] if part) + '\n'
 
 
@@ -259,11 +306,11 @@ def verify(commit):
     workflows = git('rev-parse', f'{commit}:{WORKFLOWS}')
     if workflows not in git('rev-parse', *(f'{sha}:{WORKFLOWS}' for sha in (parents[0], *since))).splitlines():
         raise Refused(f'{commit} has workflows that main never had since {parents[0]}')
-    major, minor, patch, _ = key('v' + cargo_version(git('show', f'{parents[0]}:Cargo.toml')))
     version = cargo_version(git('show', f'{commit}:Cargo.toml'))
-    if (not re.fullmatch(rf'{major}\.{minor}\.{patch + 1}-beta\.\d+', version)
+    following = next_version(parents[0], releases(), releases(NIGHTJAR))
+    if (not re.fullmatch(rf'{re.escape(following)}-beta\.\d+', version)
             or git('rev-parse', f'{commit}^{{tree}}') != version_tree(parents[0], version, workflows)):
-        raise Refused(f"{commit} is not main's {parents[0]} with nothing but the next beta's version")
+        raise Refused(f"{commit} is not main's {parents[0]} with nothing but the version of a beta of {following}")
     return parents[0]
 
 
@@ -280,25 +327,22 @@ def plan(file, rehearse):
         return none(f'the release of {version} is under way')
     if not (commit := green(full)):
         return none(f'main has no green commit since {full}')
-    # The jobs after the login run the beta's own commit's scripts.
-    if not git('grep', '-l', '^def ready(', commit, '--', 'rust/release', ok=(0, 1)):
+    # The jobs after the login run the beta's own commit's scripts, and Nightjar's its whole workflow.
+    if not git('ls-tree', commit, '--', 'rust/release/next-version'):
         return none(f'{commit} is older than the daily beta itself')
+    if why := signing_logins.refusal():
+        raise Refused(why)
+    tag = next_tag(commit, every, releases(NIGHTJAR))
+    output(tag=tag, main=commit)  # Nightjar's beta takes both, also on a day without a change to the host.
     previous = last if last and key(last) > key(full) else full
     lines = [] if contains(previous, commit) else changes(previous, commit)
     if not lines and not rehearse:
         return none(f"the host didn't change since {previous}")
-    if why := signing_logins.refusal():
-        raise Refused(why)
-    major, minor, patch, _ = key(full)
-    base = f'v{major}.{minor}.{patch + 1}'
-    taken = [made['tag'] for made in every] + git('tag', '--list', f'{base}-beta.*').splitlines()
-    number = max((key(tag)[3] for tag in taken if tag.startswith(f'{base}-beta.') and key(tag)), default=0) + 1
-    tag = f'{base}-beta.{number}'
     file.write_text(notes(tag, commit, previous, full, lines, news(previous, commit)), encoding='utf-8', newline='\n')
     print(f'::notice::{tag} from {commit}, {len(lines)} changes since {previous}')
     made = version_commit(commit, tag[1:])
     git('-c', 'credential.helper=!gh auth git-credential', 'push', '--quiet', 'origin', f'{made}:refs/tags/{tag}')
-    output(go=True, version=tag[1:], tag=tag, commit=made)
+    output(go=True, version=tag[1:], commit=made)
 
 
 def tagged(tag):
@@ -314,21 +358,33 @@ def ready(tag, commit):
         raise Refused(f'{tag} is not newer than the full release {full}')
 
 
+def patient(ask, tries=10):
+    """What `ask` answers. One answer of GitHub's that didn't come must not cost the beta, only ten in a row. A Refused is an answer."""
+    for left in reversed(range(tries)):
+        try:
+            return ask()
+        except (RuntimeError, ValueError, subprocess.SubprocessError) as reason:
+            if not left:
+                raise
+            print(f'asking again: {reason}', flush=True)
+            time.sleep(30)
+
+
 def quiet(tag, commit, minutes=180):
-    ready(tag, commit)
+    patient(lambda: ready(tag, commit))
     end = time.monotonic() + minutes * 60
     while True:
         try:
-            signed_files.others()
+            patient(signed_files.others)
             break
         except Refused as reason:
             if time.monotonic() > end:
                 raise
             print(reason, flush=True)
             time.sleep(180)
-    if why := signing_logins.refusal():
+    if why := patient(lambda: signing_logins.refusal()):
         raise Refused(why)
-    if version := under_way(newest(releases(), beta=False)):
+    if version := patient(lambda: under_way(newest(releases(), beta=False))):
         print(f'::notice::the release of {version} began meanwhile: the beta gives way')
         return output(go=False)
     output(go=True)
@@ -345,16 +401,9 @@ def start(workflow, values):
 
 
 def wait(run, minutes):
-    end, failures = time.monotonic() + minutes * 60, 0
+    end = time.monotonic() + minutes * 60
     while True:
-        try:
-            [now] = api(f'actions/runs/{run}', '{status, conclusion} | tojson')
-            failures = 0
-        except (RuntimeError, ValueError, subprocess.SubprocessError):
-            # One answer that didn't come must not cost the beta.
-            now, failures = {'status': None}, failures + 1
-            if failures == 10:
-                raise
+        [now] = patient(lambda: api(f'actions/runs/{run}', '{status, conclusion} | tojson'))
         if now['status'] == 'completed':
             if now['conclusion'] != 'success':
                 raise Refused(f'{PAGE}/actions/runs/{run} ended with {now["conclusion"]}')
@@ -364,29 +413,55 @@ def wait(run, minutes):
         time.sleep(30)
 
 
-def clean(run, tag, minutes=60):
-    """Also after a run that was stopped while the files were being signed: they come when the Signing check ends."""
+def delete(tag, made, tagged, repository=REPOSITORY):
+    """Deletes releases together with their tag. The tag goes first: one that a ruleset keeps, keeps its release too, and
+    that is no reason to have no beta today."""
+    if tagged:
+        try:
+            send('DELETE', f'git/refs/tags/{tag}', repository=repository)
+        except Refused as reason:
+            print(f'::warning::{tag} of {repository} stays, with its release: {reason}')
+            return False
+    for one in made:
+        send('DELETE', f'releases/{one["id"]}', repository=repository)
+    return True
+
+
+def clean(run, tag, mac=None, minutes=60):
+    """Also after a run that was stopped while the files were being signed: they come when the Signing check ends. Stops the Mac build."""
     if not (key(tag) and '-' in tag):
         raise Refused(f'{tag} is no beta')
-    made = [made for made in releases() if made['tag'] == tag]
+    made = [made for made in patient(releases) if made['tag'] == tag]
     if any(not one['draft'] for one in made):
         raise Refused(f'{tag} is published, so nothing of it is deleted')
-    for one in made:
-        send('DELETE', f'releases/{one["id"]}')
-    if tagged(tag):
-        send('DELETE', f'git/refs/tags/{tag}')
-        print(f'::notice::deleted the tag {tag} of a beta that was not published')
+    if mac:
+        try:
+            send('POST', f'actions/runs/{mac}/cancel')
+        except Refused as reason:
+            print(reason)  # It had ended.
+    if delete(tag, made, patient(lambda: tagged(tag))):
+        print(f'::notice::deleted what {tag} left, a beta that was not published')
     end = time.monotonic() + minutes * 60
-    while busy := api('actions/workflows/signing-check.yml/runs', '.workflow_runs[] | select(.status != "completed") | .id | tojson'):
+    going = 'select(.status != "completed") | .id | tojson'
+    while busy := patient(lambda: api('actions/workflows/signing-check.yml/runs', f'.workflow_runs[] | {going}')
+                          + (api(f'actions/runs/{mac}', going) if mac else [])):
         if time.monotonic() > end:
-            raise Refused(f'Signing check {busy[0]} is still not done. Signed files named {signed_files.KEPT}{run} must be deleted by hand')
+            raise Refused(f'run {busy[0]} is still not done. Delete the signed files it may leave by hand: {signed_files.KEPT}{run}, {MAC_IMAGE}*')
         time.sleep(30)
-    forget([{'id': run}])
+    patient(lambda: forget([{'id': run}], macs=[{'id': mac}] if mac else []))
 
 
-def forget(betas, dry_run=False):
-    """Deletes the signed files kept of these runs of beta.yml. A published beta's are in its release."""
-    for files in signed_files.kept(betas, green=False) + [files for made in betas for files in signed_files.artifacts(made['id'], TAKEN)]:
+def mac_images(run):
+    """The signed images of this run of macos-host.yml that are a beta's. A full release's is built from a commit on main."""
+    for files in api(f'actions/runs/{run}/artifacts', f'.artifacts[] | select(.name | startswith("{MAC_IMAGE}")) | {{id, name, expired}} | tojson'):
+        if not contains('origin/main', files['name'].removeprefix(MAC_IMAGE)):
+            yield {**files, 'run': run}
+
+
+def forget(betas, dry_run=False, macs=()):
+    """Deletes the signed files kept of these runs of beta.yml and macos-host.yml. A published beta's are in its release."""
+    for files in [*signed_files.kept(betas, green=False), *(files for made in betas for files in signed_files.artifacts(made['id'], TAKEN)),
+                  *(files for made in macs for files in mac_images(made['id']))]:
         if not files['expired']:
             if not dry_run:
                 send('DELETE', f'actions/artifacts/{files["id"]}')
@@ -397,11 +472,8 @@ def outdated(every):
     full, last = newest(every, beta=False), newest(every, beta=True)
     for made in every:
         tag = made['tag']
-        if made['draft'] or not made['pre']:
-            continue
-        if key(tag) and '-' in tag and full and key(tag) < key(full):
-            yield made
-        elif CANDIDATE.fullmatch(tag) and last and contains(last, tag):
+        if made['pre'] and not made['draft'] and (
+                key(tag) and '-' in tag and full and key(tag) < key(full) or CANDIDATE.fullmatch(tag) and last and contains(last, tag)):
             yield made
 
 
@@ -420,16 +492,13 @@ def prune(dry_run):
     """Only beta.yml runs this, one run at a time, so no other beta is under way."""
     every, tags = releases(), set(git('tag', '--list').splitlines())
     for made in [*outdated(every), *left(every, tags)]:
-        if not dry_run:
-            if made['id']:
-                send('DELETE', f'releases/{made["id"]}')
-            if made['tag'] in tags:
-                send('DELETE', f'git/refs/tags/{made["tag"]}')
-        tags.discard(made['tag'])
-        print(f'{"would delete" if dry_run else "deleted"} {made["tag"]}')
+        if dry_run or delete(made['tag'], [made] if made['id'] else [], made['tag'] in tags):
+            tags.discard(made['tag'])
+            print(f'{"would delete" if dry_run else "deleted"} {made["tag"]}')
     # Kept files expire after seven days, and there is one run a day.
     runs = api(f'actions/workflows/{signed_files.BETA}/runs', '.workflow_runs[] | select(.status == "completed") | {id} | tojson')
-    forget(runs[:15], dry_run)
+    macs = [made for made in signed_files.runs(MAC, 'workflow_dispatch', green=False) if made['conclusion']]
+    forget(runs[:15], dry_run, macs[:15])
 
 
 def main(arguments=None):
@@ -452,6 +521,7 @@ def main(arguments=None):
     command = commands.add_parser('clean')
     command.add_argument('run', type=int)
     command.add_argument('tag')
+    command.add_argument('--mac', type=int)
     commands.add_parser('prune').add_argument('--dry-run', action='store_true')
     args = parser.parse_args(arguments)
     try:
@@ -468,7 +538,7 @@ def main(arguments=None):
         elif args.what == 'wait':
             wait(args.run, args.minutes)
         elif args.what == 'clean':
-            clean(args.run, args.tag)
+            clean(args.run, args.tag, args.mac)
         else:
             prune(args.dry_run)
     except Refused as reason:
