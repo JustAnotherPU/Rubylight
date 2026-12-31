@@ -74,6 +74,8 @@ pub(super) struct Session {
     coding1_enabled: bool,
     coding2_enabled: bool,
     coding3_enabled: bool,
+    /// The encoder is told to keep to one quantization matrix ([`config::has_matrix_choice`]).
+    one_matrix: bool,
     /// The driver did not open with it. The stream stays at the rate before until another is asked for.
     refused_bitrate_kbps: Option<u32>,
     bitstream: AlignedBuffer,
@@ -227,6 +229,7 @@ impl Session {
             coding1_enabled: true,
             coding2_enabled: true,
             coding3_enabled: api_version.0 == 2,
+            one_matrix: config::has_matrix_choice(coded.codec, api_version),
             refused_bitrate_kbps: None,
             bitstream,
             bitstream_limit: MAX_BITSTREAM_BYTES,
@@ -492,8 +495,9 @@ impl Session {
             self.api_version.0,
             self.api_version.1
         );
-        let mut ext = Box::new(ExtBuffers::new(coded));
-        let mut requested = Box::new(ExtBuffers::new(coded));
+        let mut one_matrix = self.one_matrix;
+        let mut ext = Box::new(ExtBuffers::new(coded, one_matrix));
+        let mut requested = Box::new(ExtBuffers::new(coded, one_matrix));
         let asked = |session: &Self| {
             let (preset, memory) = (session.stream_preset, session.memory());
             let mut param = config::video_param(coded, bitrate_kbps, preset, memory)?;
@@ -521,6 +525,17 @@ impl Session {
             // whose extended buffers and pointer arrays live for the entire call.
             let status =
                 unsafe { (self.api.encode_query)(self.raw, &mut query_in, &mut query_out) };
+            if one_matrix && ext_buffer_refused(status) {
+                tracing::debug!(
+                    status = %status_name(status),
+                    "Intel Quick Sync refused the parameters; retrying with its own choice of quantization matrices"
+                );
+                one_matrix = false;
+                *ext = ExtBuffers::new(coded, one_matrix);
+                *requested = ExtBuffers::new(coded, one_matrix);
+                param = asked(self)?;
+                continue;
+            }
             if coded.codec == 2 && coding3 && ext_buffer_refused(status) {
                 tracing::debug!(
                     status = %status_name(status),
@@ -528,8 +543,8 @@ impl Session {
                 );
                 coding3 = false;
                 self.coding3_enabled = false;
-                *ext = ExtBuffers::new(coded);
-                *requested = ExtBuffers::new(coded);
+                *ext = ExtBuffers::new(coded, one_matrix);
+                *requested = ExtBuffers::new(coded, one_matrix);
                 param = asked(self)?;
                 continue;
             }
@@ -541,8 +556,8 @@ impl Session {
                     );
                     coding2 = false;
                     self.coding2_enabled = false;
-                    *ext = ExtBuffers::new(coded);
-                    *requested = ExtBuffers::new(coded);
+                    *ext = ExtBuffers::new(coded, one_matrix);
+                    *requested = ExtBuffers::new(coded, one_matrix);
                     param = asked(self)?;
                     continue;
                 }
@@ -553,8 +568,8 @@ impl Session {
                     );
                     coding1 = false;
                     self.coding1_enabled = false;
-                    *ext = ExtBuffers::new(coded);
-                    *requested = ExtBuffers::new(coded);
+                    *ext = ExtBuffers::new(coded, one_matrix);
+                    *requested = ExtBuffers::new(coded, one_matrix);
                     param = asked(self)?;
                     continue;
                 }
@@ -563,6 +578,8 @@ impl Session {
                 return Err(no_av1().into());
             }
             self.check_status(status, "MFXVideoENCODE_Query")?;
+            // Kept only now: another option may have been the reason, and it may be tried again.
+            self.one_matrix = one_matrix;
             break (ptrs, ext_count, query_out);
         };
         query_out.ExtParam = ptrs.as_mut_ptr();
