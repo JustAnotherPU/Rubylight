@@ -9,7 +9,7 @@ const server = await createTestServer();
 const { default: HostReadiness } = await server.ssrLoadModule('/src/components/overview/HostReadiness.svelte');
 const { render } = await server.ssrLoadModule('svelte/server');
 const { default: LeftOutNote } = await server.ssrLoadModule('/src/components/settings/LeftOutNote.svelte');
-const { needsAttention, leftOut, problems, homeLead, wakeCheck, hostChecks } = await server.ssrLoadModule('/src/lib/host-readiness.ts');
+const { needsAttention, leftOut, notes, problems, homeLead, hostWarnings, wakeCheck, hostChecks } = await server.ssrLoadModule('/src/lib/host-readiness.ts');
 const metadata = {
   encoder_status: { state: 'failed', h264: false, hevc: false, av1: false, pyrowave: false },
   warnings: [{ code: 'video_encoder', message: 'No video encoder available: AMF error 1. Retrying.' }],
@@ -18,7 +18,7 @@ const metadata = {
   audio_enabled: false,
 };
 const html = (changes = {}) => render(HostReadiness, {
-  props: { metadata: { ...metadata, ...changes }, error: null, checking: false, onrecheck: () => {} },
+  props: { metadata: { ...metadata, ...changes }, noted: notes({ ...metadata, ...changes }), error: null, checking: false, onrecheck: () => {} },
 }).body;
 
 test('a host warning alone makes Home show the checks and the warning', () => {
@@ -37,7 +37,7 @@ test('a host warning alone makes Home show the checks and the warning', () => {
   // Home lists the problems the hero doesn't name, ranked as the hero ranks them.
   const overview = readFileSync(new URL('./src/pages/Overview.svelte', import.meta.url), 'utf8');
   assert.match(overview, /found = \$derived\(metadata \? problems\(metadata, wakePower, fixes\.dismissed\)/);
-  assert.match(overview, /showChecks = \$derived\(detailsOpen \|\| found\.length > \(heroProblem \? 1 : 0\)\)/);
+  assert.match(overview, /showChecks = \$derived\(detailsOpen \|\| found\.length > \(heroProblem \? 1 : 0\) \|\| noted\.length > 0\)/);
 });
 
 test('host readiness shows the probe error even while a retry is running', () => {
@@ -116,12 +116,52 @@ test('host readiness lists the host warnings with a way to dismiss each', () => 
   assert.equal(result.match(/>Dismiss</g)?.length, 2, 'the encoder warning stays with its check');
   assert.match(result, /Needs attention/);
   const quiet = html({ ...healthy, warnings: [] });
-  assert.doesNotMatch(quiet, /Dismiss|Needs attention/);
+  assert.doesNotMatch(quiet, /Dismiss|Needs attention|Good to know/);
+});
+
+test('what the tray stays Ready for is good to know: Home says Ready and lists it calmly', () => {
+  // The same codes as the host's: tray and console never disagree on whether something is wrong.
+  const host = (path) => readFileSync(new URL(`../host/stream/src/${path}`, import.meta.url), 'utf8');
+  const sources = host('host_warnings.rs') + host('state/encoder_starts.rs');
+  const names = /const FOR_INFORMATION: \[&str; \d+\] = \[([^\]]+)\]/.exec(sources)[1].split(',').map((name) => name.trim()).filter(Boolean);
+  const codes = names.map((name) => name.startsWith('"') ? JSON.parse(name) : new RegExp(`const ${name}: &str =\\s*"([a-z_]+)"`).exec(sources)[1]);
+  assert.ok(codes.length > 9 && codes.includes('games_uncapped') && codes.includes('network_cover'), codes.join());
+  const noted = { ...ready, warnings: codes.map((code) => ({ code, message: `About ${code}.` })) };
+  assert.deepEqual(problems(noted), []);
+  assert.deepEqual(notes(noted).map((note) => note.warning ?? note.fix.code).sort(), [...codes].sort());
+  assert.equal(needsAttention(noted), false);
+  const lead = (metadata) => homeLead({ unavailable: false, loaded: true, live: false, paired: true, probing: false, top: problems(metadata)[0] });
+  assert.equal(lead(noted), 'ready');
+  // One that is dismissed is gone until its text changes, as any warning.
+  assert.equal(notes(noted, ['games_uncapped\nAbout games_uncapped.']).length, codes.length - 1);
+  for (const compact of [true, false]) {
+    const shown = render(HostReadiness, { props: { metadata: noted, noted: notes(noted), error: null, checking: false, onrecheck() {}, compact } }).body;
+    assert.match(shown, /Good to know/);
+    assert.match(shown, /No frame limiter for games/);
+    assert.doesNotMatch(shown, /Needs attention|Rubylight warning/);
+    // No amber: a row says what it is about and how to put it away.
+    assert.doesNotMatch(shown, /class="[^"]*\bwarning\b/);
+    assert.equal(shown.match(/>Dismiss</g).length, codes.filter((code) => !code.startsWith('encoder_crash_')).length);
+    assert.equal(shown.match(/Try again/g).length, 2, 'what a driver crash left out keeps its button');
+  }
+  // A problem beside them leads and stays amber.
+  const both = { ...noted, audio_sinks: [] };
+  assert.deepEqual(problems(both).map((check) => check.id), ['audio']);
+  const mixed = render(HostReadiness, { props: { metadata: both, noted: notes(both), error: null, checking: false, onrecheck() {}, compact: true } }).body;
+  assert.ok(mixed.indexOf('Needs attention') < mixed.indexOf('Good to know') && mixed.includes('Needs attention'));
+  // Nobody's first look at Rubylight: with no device paired yet, Home has one thing to say.
+  const overview = readFileSync(new URL('./src/pages/Overview.svelte', import.meta.url), 'utf8');
+  assert.match(overview, /noted = \$derived\(metadata && \(paired \|\| detailsOpen\) \? notes\(metadata, fixes\.dismissed\) : \[\]\)/);
+});
+
+test('every warning of the PC has a title of its own', () => {
+  const codes = ['automatic_gpu', 'network_cover', 'dsu_server_port', 'steamgriddb_key_refused', 'settings_restore', 'game_settings_unwatched'];
+  for (const { code, title } of hostWarnings({ warnings: codes.map((code) => ({ code, message: 'x' })) })) assert.notEqual(title, 'Rubylight warning', code);
 });
 
 test('a crash of an earlier run is named, leads to its report and can be dismissed', () => {
   const crashed = { code: 'host_crashed', message: 'Rubylight crashed in nvwgf2umx.dll and was started again. If this comes back, download the support bundle under Help and report it.' };
-  const [found] = problems({ ...ready, warnings: [crashed] });
+  const [found] = notes({ ...ready, warnings: [crashed] });
   assert.equal(found.headline, 'Rubylight had crashed');
   assert.equal(found.href, '/troubleshoot#crashes');
   assert.equal(found.warning, 'host_crashed');
@@ -234,7 +274,7 @@ test('what stops every stream comes first, then what one click fixes, then the r
 test('what is left out after a driver crash can be tried again and not hidden', () => {
   const codec = { code: 'encoder_crash_codec', message: 'The graphics driver crashed with AV1. Streams use another codec until you update the graphics driver or Rubylight.' };
   const left = { ...ready, warnings: [codec] };
-  const [found] = problems(left);
+  const [found] = notes(left);
   assert.deepEqual(found.fix, { kind: 'retry', label: 'Try again', code: codec.code });
   assert.equal(found.headline, 'A codec is left out');
   const amd = { code: 'encoder_crash_amd', message: 'Video paused' };
@@ -246,7 +286,7 @@ test('what is left out after a driver crash can be tried again and not hidden', 
   assert.equal(failed[0].blocking, true);
   assert.deepEqual(failed[0].fix, pause.fix);
   assert.deepEqual(pause.fix, { kind: 'retry', label: 'Try again', code: amd.code });
-  const shown = render(HostReadiness, { props: { metadata: left, power: null, error: null, checking: false, onrecheck() {} } }).body;
+  const shown = render(HostReadiness, { props: { metadata: left, noted: notes(left), power: null, error: null, checking: false, onrecheck() {} } }).body;
   assert.match(shown, /Try again/);
   assert.doesNotMatch(shown, /Dismiss/);
   // Other warnings are only hidden.

@@ -11,7 +11,7 @@
   import InviteCard from '../components/overview/InviteCard.svelte';
   import { coverPath, coverStyle } from '../components/library/app';
   import { launcherOf, LAUNCHER_NAMES } from '../components/library/selection.svelte';
-  import { homeLead, problems } from '../lib/host-readiness';
+  import { homeLead, notes, problems } from '../lib/host-readiness';
   import { errorMessage as reason } from '../lib/errors';
   import { dismissWarning, fixes } from '../lib/host-fixes.svelte';
   import HostAddress from '../components/HostAddress.svelte';
@@ -196,8 +196,10 @@
   const limited = $derived(lead === 'problem' && metadata?.encoder_status.state === 'ready' &&
     found.every((item) => item.id === 'wake' || item.id === 'audio'));
   const heroProblem = $derived(!firstRun && !nextStep && !checking && !limited && (lead === 'blocked' || lead === 'problem') ? top : undefined);
-  /** The checks list itself: for the problems the hero doesn't name, or on request. */
-  const showChecks = $derived(detailsOpen || found.length > (heroProblem ? 1 : 0));
+  // Good to know, but not before a device is paired: until then Home has one thing to say.
+  const noted = $derived(metadata && (paired || detailsOpen) ? notes(metadata, fixes.dismissed) : []);
+  /** The checks list itself: for the problems the hero doesn't name, for what is good to know, or on request. */
+  const showChecks = $derived(detailsOpen || found.length > (heroProblem ? 1 : 0) || noted.length > 0);
   // A stream of the desktop shows no last-played game as if it were playing.
   const game = $derived.by(() => {
     const current = paired ? heroGame(apps, status) : null;
@@ -667,7 +669,7 @@
 {#snippet checks()}
   <div id="checks" class="anchor">
     <HostReadiness {metadata} power={wakePower} error={metadataError} checking={rechecking} onrecheck={recheck}
-      compact={!detailsOpen}
+      compact={!detailsOpen} {noted}
       onfixed={fixed} skip={detailsOpen ? undefined : heroProblem?.id} />
   </div>
 {/snippet}
@@ -787,6 +789,7 @@
 <style>
   .anchor {
     display: grid;
+    gap: inherit;
     scroll-margin-top: var(--space-4);
   }
   .summary {

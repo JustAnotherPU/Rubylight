@@ -1,0 +1,1 @@
+- **“Ready to play” as soon as you are.** Home no longer warns about a codec your graphics card was built without, and what Rubylight merely chose for you no longer looks like a fault: it is listed under **Good to know**.

@@ -17,6 +17,7 @@
 // SHOT_PSEUDO=1 with SHOT_LOCALE=de-DE marks every translated text with ⟦ ⟧ and makes it 40 % longer.
 // SHOT_LOCALE=de-DE sets the browser locale, and with it the console's language; SHOT_STRESS=de|cjk injects German compound or CJK fixture strings.
 // SHOT_CONFIG='{"amd_usage":"auto"}' adds saved settings to the fixture's configuration.
+// SHOT_WARNINGS='[{"code":"firewall_rules","message":"…"}]' are the host's warnings: a problem, or good to know.
 // SHOT_HOME sets Home's state: fresh (nothing paired), fresh-off (and pairing off), warning (paired, audio and
 // wake need a look), ready, streaming, or paired-now (a device pairs a few seconds in; with SHOT_WAIT=7000).
 // Each gives Skybound a last-played time and the home art as its cover. SHOT_WAIT=ms waits before each shot.
@@ -86,7 +87,7 @@ const forms = process.env.SHOT_FORMS
 
 const metadata = {
   version: '3.0.0-rc.3', host_name: 'Gaming PC', pc_address: '192.168.4.20', pc_addresses: ['192.168.4.20'],
-  paired_devices: 2, enable_pairing: false, warnings: [],
+  paired_devices: 2, enable_pairing: false, warnings: JSON.parse(process.env.SHOT_WARNINGS || '[]'),
   encoder_status: { state: 'ready', h264: true, hevc: true, av1: true, pyrowave: true },
   capture_status: { displays: [{ display_name: 'DISPLAY1', adapter: 'AMD Radeon RX 7900 XT' }], virtual_display_configured: true },
   gpus: [{ name: 'AMD Radeon RX 7900 XT', vendor: 0x1002, dedicated_memory: 20 << 30, luid: [1, 0], pnp_id: null }],
