@@ -4,6 +4,7 @@ import plistlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import uuid
 from unittest.mock import patch
@@ -121,6 +122,39 @@ precondition(recoveryAdvice(for: app, identifier: "test.host").contains("Rubylig
             subprocess.run([binary, root, latest.name], check=True)
             self.assertTrue((plain / "notes").exists())
             self.assertTrue(latest.exists())
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Swift on macOS")
+    def test_restart_is_a_new_process(self):
+        # The menu bar refuses the icon of an app that keeps its process ID over a restart (#498).
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            contents = root / "Restart Test.app/Contents"
+            (contents / "MacOS").mkdir(parents=True)
+            (contents / "Info.plist").write_bytes(plistlib.dumps({
+                "CFBundleExecutable": "test", "CFBundlePackageType": "APPL", "LSUIElement": True,
+                "CFBundleIdentifier": f"io.github.ramazankara.rubylight.restart-{uuid.uuid4()}"}))
+            main = root / "main.swift"
+            main.write_text("""
+import AppKit
+let runs = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("runs")
+let earlier = (try? String(contentsOf: runs, encoding: .utf8)) ?? ""
+let line = "\\(getpid()) \\(CommandLine.arguments.dropFirst().joined(separator: " "))\\n"
+try (earlier + line).write(to: runs, atomically: true, encoding: .utf8)
+if !earlier.isEmpty { exit(0) }
+relaunch(Bundle.main.bundleURL) { error in exit(error == nil ? 0 : 1) }
+RunLoop.main.run()
+""")
+            subprocess.run(["xcrun", "swiftc", Path(__file__).with_name("Restart.swift"), main,
+                            "-o", contents / "MacOS/test"], check=True)
+            subprocess.run(["codesign", "--force", "--sign", "-", contents.parent], check=True)
+            subprocess.run(["open", "-gn", contents.parent, "--args", "first"], check=True)
+            for _ in range(100):
+                runs = (root / "runs").read_text().splitlines() if (root / "runs").exists() else []
+                if len(runs) == 2:
+                    break
+                time.sleep(0.1)
+            self.assertEqual([run.split()[1:] for run in runs], [["first"], ["--background"]])
+            self.assertNotEqual(runs[0].split()[0], runs[1].split()[0])
 
     def test_library_paths_and_os_floor(self):
         with patch.object(package, "run"), patch.object(package.desktop, "minimum_version") as minimum, \
