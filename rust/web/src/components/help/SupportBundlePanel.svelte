@@ -26,7 +26,7 @@
       <Button href={includeDump ? api.logs.supportBundleWithDumpUrl : api.logs.supportBundleUrl} icon="download">Download support bundle</Button>
       <Button href={reportUrl(metadata)} target="_blank" icon="external">Open a report</Button>
     </div>
-    <p class="note">Reports are on GitHub, where everyone can read them. You need a free account there.</p>
+    <p class="note">Reports are on GitHub, where everyone can read them. You need a free account there. The form already names your version, system and graphics card.</p>
   </div>
 </Panel>
 

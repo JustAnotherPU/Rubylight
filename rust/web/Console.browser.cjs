@@ -1431,7 +1431,7 @@ test('Home offers one PIN entry for a pending request, with the permission contr
     await page.goto(base + '/');
     await page.getByLabel(paired_devices ? 'PIN for Tablet' : 'PIN shown on Tablet', { exact: true }).waitFor();
     assert.equal(await page.getByPlaceholder('PIN', { exact: true }).count(), 1);
-    if (!paired_devices) await page.getByText('The first device gets full access. Change that any time in Devices.').waitFor();
+    if (!paired_devices) await page.getByText('The first device can play, share the clipboard, run PC commands and approve new devices. Change that any time in Devices.').waitFor();
     assert.equal(await page.getByRole('link', { name: 'rubylight.de/nightjar' }).count(), 0, 'a device that asks has the app');
   }
 });
@@ -1444,8 +1444,8 @@ test('a device that pairs while Home shows the code becomes its card, and Home i
   await page.goto(base + '/');
   const hero = page.getByRole('region', { name: 'PC status' });
   await hero.getByRole('heading', { name: 'Let’s connect your device', exact: true }).waitFor();
-  // The first device gets everything, so there is nothing to choose yet.
-  await hero.getByText('The first device gets full access. Change that any time in Devices.').waitFor();
+  // What the first device may do is fixed, so there is nothing to choose yet.
+  await hero.getByText('The first device can play, share the clipboard, run PC commands and approve new devices. Change that any time in Devices.').waitFor();
   assert.equal(await page.getByRole('group', { name: 'This device can' }).count(), 0);
   clients.push({ uuid: 'pixel', name: 'Pixel 9', enabled: true, perm: 0x071f1f00 });
   metadata.paired_devices = 1;
@@ -2030,8 +2030,8 @@ test('unpairing every device while a code shows replaces it with one for the fir
   await page.locator('summary', { hasText: 'Manage' }).click();
   await page.getByRole('button', { name: 'Unpair all' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Unpair all', exact: true }).click();
-  // The page now promises the next device everything, which the code for a later one never gives.
-  await page.getByText(/^The first device gets full access\./).waitFor();
+  // The page now promises what the first device gets, which the code for a later one never gives.
+  await page.getByText(/^The first device can play, /).waitFor();
   assert.equal(await page.locator('summary', { hasText: 'Pairing access' }).count(), 0);
   await shownCode(page, 2).waitFor();
 });

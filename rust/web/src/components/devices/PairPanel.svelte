@@ -385,7 +385,7 @@
       {#if !pairingOff && (!welcome || asking) && (firstDevice || !asking)}
         <div class="more">
           {#if firstDevice}
-            <p class="muted">The first device gets full access. Change that any time in Devices.</p>
+            <p class="muted">The first device can play, share the clipboard, run PC commands and approve new devices. Change that any time in Devices.</p>
           {/if}
           {#if !welcome && !asking}
             <details class="alternatives">
