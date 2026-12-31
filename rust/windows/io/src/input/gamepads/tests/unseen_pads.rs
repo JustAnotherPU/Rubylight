@@ -3,7 +3,7 @@
 
 use super::*;
 use butterpollo_input_policy::input_policy::{
-    VHF_DS4, VHF_DUALSENSE, VHF_XBOX_ONE, VHF_XBOX_SERIES, XINPUT_X360,
+    VHF_DS4, VHF_DUALSENSE, VHF_XBOX_ONE, VHF_XBOX_SERIES, VIGEM_X360, XINPUT_X360,
 };
 
 /// Pads of a driver with every profile, on a Windows without its Xbox driver.
@@ -73,6 +73,24 @@ fn a_chosen_type_stays_until_its_player_asks_and_comes_back() {
         pads.set_policy(policy).unwrap();
         assert_eq!(pads.profiles[&0], chosen);
         assert_eq!(told(&pads), ["input_xbox_unseen"]);
+    }
+}
+
+/// A co-op session starts only once each player's pad has reached XInput.
+#[test]
+fn every_co_op_player_gets_the_pad_games_see() {
+    use crate::nucleus::pads::session_profile;
+    let mut pads = server(session_profile(VHF_XBOX_SERIES, true));
+    pads.policy.stand_in_past_xinput = false;
+    for id in 0..4 {
+        arrive(&mut pads, id, 1);
+        assert_eq!(pads.profiles[&u16::from(id)], XINPUT_X360);
+    }
+    assert_eq!(told(&pads), ["input_xbox_stand_in"]);
+    // Where Windows shows the session's pad, or it needs no Xbox driver, it stays.
+    assert_eq!(session_profile(VHF_XBOX_SERIES, false), VHF_XBOX_SERIES);
+    for other in [XINPUT_X360, VIGEM_X360] {
+        assert_eq!(session_profile(other, true), other);
     }
 }
 
