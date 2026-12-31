@@ -10,7 +10,10 @@
 
 use std::sync::Arc;
 
-use rubylight_vdisplay_proto::{edid, modes::flatten};
+use rubylight_vdisplay_proto::{
+    edid,
+    modes::{described_modes, flatten},
+};
 use wdk_sys::iddcx;
 use wdk_sys::{NTSTATUS, WDFDEVICE, WDFOBJECT, WDFREQUEST};
 
@@ -138,7 +141,9 @@ unsafe fn fill_monitor_modes<M>(
     let Ok(id) = edid::get_serial(edid) else {
         return STATUS_INVALID_PARAMETER;
     };
-    let Some(modes) = crate::registry::find(|m| m.id == id).map(|m| m.listed_modes()) else {
+    let Some(modes) =
+        crate::registry::find(|m| m.id == id).map(|m| described_modes(m.listed_modes()))
+    else {
         return STATUS_NOT_FOUND;
     };
     let count = flatten(&modes).count() as u32;

@@ -129,6 +129,27 @@ pub fn advertised_screens(
     modes
 }
 
+/// The refreshes a live monitor may still be asked for: once, twice or four times a usual frame
+/// rate.
+const LATER_RATES: [u32; 12] = [
+    90_000, 120_000, 144_000, 165_000, 180_000, 200_000, 240_000, 288_000, 330_000, 360_000,
+    480_000, 1_000_000,
+];
+
+/// What a monitor says about itself when it arrives: the `listed` modes, and the first size also
+/// at every faster rate of [`LATER_RATES`]. A stream that comes back from another device can need
+/// one, and Windows switches a live monitor to an offered mode only if the monitor had it from the
+/// start. Games find the offered modes alone (`IddCxMonitorUpdateModes2`, the target modes).
+#[must_use]
+pub fn described_modes(mut listed: Vec<Mode>) -> Vec<Mode> {
+    if let Some(first) = listed.first_mut() {
+        let fastest = first.refresh_mhz.iter().copied().max().unwrap_or(0);
+        let faster = LATER_RATES.iter().filter(|&&rate| rate > fastest + 1_000);
+        first.refresh_mhz.extend(faster);
+    }
+    listed
+}
+
 /// Let fullscreen games enlarge a fixed-size HUD without changing the preferred desktop.
 /// Like every size, these run at the rates the first mode was asked for.
 /// Expand only the copy sent to Windows. Derived sizes must never occupy history slots.
@@ -494,6 +515,27 @@ mod tests {
         let list = advertised_modes(mode(1920, 1080, &[480_000]), &[]);
         assert_eq!(list[0], mode(1920, 1080, &[480_000]));
         assert_eq!(list.iter().filter(|m| m.width == 1920).count(), 1);
+    }
+
+    #[test]
+    fn a_monitor_says_faster_rates_from_the_start_that_no_game_finds() {
+        let listed = with_game_sizes(advertised_modes(mode(2560, 1440, &[120_000]), &[]));
+        let described = described_modes(listed.clone());
+        // A 60 fps stream that comes back at 120 fps takes its display from 120 to 240 Hz.
+        assert_eq!(described[0].refresh_mhz[..2], [120_000, 144_000]);
+        assert!(described[0].refresh_mhz.contains(&240_000));
+        // The preferred mode stays first, and nothing slower or nearly the same joins it.
+        assert!(
+            described[0].refresh_mhz[1..]
+                .iter()
+                .all(|&rate| rate > 121_000)
+        );
+        assert_eq!(described[1..], listed[1..]);
+        let fractional = described_modes(Vec::from([mode(1280, 720, &[119_880])]));
+        assert!(!fractional[0].refresh_mhz.contains(&120_000));
+        let fastest = Vec::from([mode(1280, 720, &[1_000_000, 480_000, 240_000])]);
+        assert_eq!(described_modes(fastest.clone()), fastest);
+        assert!(described_modes(Vec::new()).is_empty());
     }
 
     #[test]
