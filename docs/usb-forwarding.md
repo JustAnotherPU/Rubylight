@@ -45,7 +45,7 @@ To choose for one device, open **Settings** beside it on **Devices**, then **Cus
 
 ## During a stream
 
-Plug a wheel, pedals, a flight stick or a drawing tablet into your device, and Nightjar asks once whether to use it on the PC. **Use on PC** brings that model along by itself from then on. Everything else is in the list **USB devices**, in the PC's menu and on the **Controller** page of the Control Center, each with **Use on PC** or the reason it can't go. If the PC is not ready yet, the same places say what is missing. Nightjar's [USB devices](../client/docs/sharing.md#usb-devices) page covers the client side.
+Plug a wheel, pedals, a flight stick or a drawing tablet into your device, and Nightjar asks once whether to use it on the PC. A drawing tablet whose pen already works in the stream is not asked about. **Use on PC** brings that model along by itself from then on. Everything else is in the list **USB devices**, in the PC's menu and on the **Controller** page of the Control Center, each with **Use on PC** or the reason it can't go. If the PC is not ready yet, the same places say what is missing. Nightjar's [USB devices](../client/docs/sharing.md#usb-devices) page covers the client side.
 
 What comes along is attached before the game starts, so that a game that looks for a wheel only once finds it. The start waits for it at most 5 seconds. A device whose stream never comes goes back after 30 seconds, and every device goes back when the stream ends.
 
