@@ -372,6 +372,32 @@ impl Pool {
         }
     }
 
+    /// Gives this stream's Xbox controllers that games can't see the XInput pad, or their own type
+    /// back. The next stream starts with the settings again.
+    pub fn set_xinput_instead(&self, launch: &Launch, instead: bool) {
+        let mut entries = self.0.lock().unwrap();
+        if let Some(entry) = entries.get_mut(&key(launch))
+            && entry.policy.xinput_instead != instead
+        {
+            entry.policy.xinput_instead = instead;
+            entry.pads.set_policy(entry.policy.clone());
+        }
+    }
+
+    /// Waits until this stream's pads follow [`Self::set_xinput_instead`]; false after `timeout`.
+    pub fn followed(&self, launch: &Launch, timeout: Duration) -> bool {
+        let pads = (self.0.lock().unwrap())
+            .get(&key(launch))
+            .map(|entry| entry.pads.clone());
+        pads.is_none_or(|pads| pads.policy_applied(timeout))
+    }
+
+    /// Whether [`Self::set_xinput_instead`] is in force for this stream.
+    pub fn xinput_instead(&self, launch: &Launch) -> bool {
+        let entries = self.0.lock().unwrap();
+        (entries.get(&key(launch))).is_some_and(|entry| entry.policy.xinput_instead)
+    }
+
     /// The policy `key`'s controllers were made with.
     #[cfg(any(test, feature = "test-support"))]
     pub fn policy(&self, key: &str) -> Option<Policy> {
@@ -828,6 +854,9 @@ mod tests {
         let first_ptr = Arc::as_ptr(&first);
         drop(first);
         assert!(steam_app(&big_picture));
+        let pool = &f.host.controller_sessions;
+        pool.set_xinput_instead(&big_picture, true);
+        assert!(pool.xinput_instead(&big_picture));
         let second = acquire_for(&f.host, &desktop, &config).unwrap();
         assert_eq!(
             Arc::as_ptr(&second),
@@ -836,6 +865,7 @@ mod tests {
         );
         drop(second);
         assert!(!steam_app(&desktop), "policy updated in place");
+        assert!(!pool.xinput_instead(&desktop), "it was for that stream");
     }
 
     /// #164 / H3: a running game's owner keeps its parked player-1 pad while reconnecting even
