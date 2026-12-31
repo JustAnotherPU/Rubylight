@@ -16,7 +16,7 @@ Choose **More → Quick → Edit Control Center** during a stream or **Settings 
 
 By default, the Control Center is one row along the bottom of the screen with **Return to stream** in the middle. The game keeps running behind it and is not dimmed, so you see at once what a change does. On an upright phone the row sits below the picture on Android (or on a sheet on iPhone); on a phone held sideways it splits into two rails at both edges under your thumbs.
 
-- **Left:** what you switch while playing — **PC keyboard** (**Keyboard** on Android), **Screenshot**, **Overlay**, **Microphone** and **Sound**.
+- **Left:** what you switch while playing — **PC keyboard** (**Keyboard** on Android), **Screenshot**, **Overlay**, **Microphone** and **Sound**. On iPhone and iPad **Settings** is in the overlay's place: it leaves the stream and opens Nightjar's settings, and the game keeps running on the PC.
 - **Right:** **Picture**, **Send clipboard**, **More**, **Leave** and **Quit game**.
 - **Above:** how the stream is doing, with its frame rate, delay, codec and this device's battery. Choose it for **Overlay & diagnostics**; on LG TVs it opens **Why did my stream stutter?**. When something is wrong, it says so and offers **Reconnect** or **Use Auto bitrate** where that helps.
 

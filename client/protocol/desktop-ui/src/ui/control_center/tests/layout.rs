@@ -11,6 +11,7 @@ fn screens() -> Vec<(&'static str, Demo)> {
         let mut demo = Demo::new();
         (demo.size, demo.form) = (vec2(w, h), form);
         demo.available.home_screen = matches!(form, FormFactor::Phone | FormFactor::Handheld);
+        demo.available.app_settings = demo.available.home_screen;
         demo
     };
     let mut phone = of(393.0, 852.0, FormFactor::Phone);
@@ -183,6 +184,13 @@ fn the_row_fits_every_screen_in_every_language() {
                 assert_eq!(
                     ctx.read_response(item_id("home_screen")).is_some(),
                     demo.available.home_screen,
+                    "{name}"
+                );
+            }
+            if name.ends_with(" En") {
+                assert_eq!(
+                    ctx.read_response(item_id("app_settings")).is_some(),
+                    demo.available.app_settings,
                     "{name}"
                 );
             }

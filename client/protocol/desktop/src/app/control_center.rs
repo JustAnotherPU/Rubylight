@@ -269,6 +269,7 @@ fn available_now(
         flip_screen: is_ios.then_some(s.settings.flip_screen),
         audio_haptics: is_ios.then_some(s.settings.audio_haptics),
         home_screen: is_ios,
+        app_settings: is_ios && !s.closes_app && overlay.split_card.is_none(),
         video_output: s.monitor_offered().then(|| s.on_monitor()),
         mouse: s
             .controller_mouse_offered(pads)

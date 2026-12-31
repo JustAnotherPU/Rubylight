@@ -234,6 +234,8 @@ pub const TILES: &[Tile] = &[
     footer("end_session", None),
     // iPhone's and iPad's: the stream stays, the device shows its Home Screen.
     footer("home_screen", None),
+    // Leaves the stream for Nightjar's settings; the game keeps running.
+    footer("app_settings", None),
 ];
 
 pub fn tile(id: &str) -> Option<&'static Tile> {

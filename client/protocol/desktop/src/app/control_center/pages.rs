@@ -124,6 +124,10 @@ pub(crate) fn run_action(
             }
             crate::ios_bridge::go_home();
         }
+        "app_settings" => {
+            s.settings_after = Some(strings::en("Quick settings"));
+            s.exit = Some(Exit::User);
+        }
         "clipboard_send" => s.clipboard(true),
         "clipboard_receive" => s.clipboard(false),
         SCREENSHOT => {
