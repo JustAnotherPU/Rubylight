@@ -53,10 +53,13 @@ class Repository(unittest.TestCase):
         self.addCleanup(patcher.stop)
         # Nightjar's releases and tags.
         self.app, self.app_tags = [], []
+        patcher = patch.object(beta, 'releases', lambda repository=None: self.app if repository == beta.NIGHTJAR else [release(f'v{FULL}')])
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.name_next('0.0.0')
 
     def name_next(self, version):
-        (self.work / 'rust/release/next-version').write_text(f'{version}\n', encoding='utf-8')
+        self.commit(f'{version} is next', 'rust/release/next-version', f'{version}\n')
 
     def git(self, *arguments, **options):
         return subprocess.run(['git', *arguments], cwd=self.work, check=True, capture_output=True, text=True, encoding='utf-8', **options).stdout.strip()
@@ -108,7 +111,7 @@ class Plan(Repository):
         self.assertEqual(self.git('ls-remote', 'origin', 'refs/tags/v9.8.1-beta.1').split()[0], made)
         # On no branch, and nothing left in the checkout.
         self.assertEqual(self.git('ls-remote', '--heads', 'origin').split(), [main, 'refs/heads/main'])
-        self.assertEqual((self.git('status', '--porcelain', '--', ':!rust/release/next-version'), len(self.git('worktree', 'list').splitlines())), ('', 1))
+        self.assertEqual((self.git('status', '--porcelain'), len(self.git('worktree', 'list').splitlines())), ('', 1))
 
     def test_the_tag_has_the_workflows_of_mains_head(self):
         # GitHub refuses a workflow's token any other tag.
@@ -135,8 +138,8 @@ class Plan(Repository):
         self.assertNotIn('First change', notes)
 
     def test_the_next_version_is_the_named_one_until_it_is_out(self):
-        main = self.commit('A change')
         self.name_next('9.8.2')
+        main = self.commit('A change')
 
         def tag(*host, app=()):
             self.app = [release(name) for name in app]
@@ -156,6 +159,37 @@ class Plan(Repository):
         self.assertEqual(tag('v9.8.2', 'v9.8.2-beta.2'), 'v9.8.3-beta.1')
         self.assertEqual(tag('v9.8.1', app=['v9.8.2']), 'v9.8.3-beta.1')
         self.assertEqual(tag('v9.9.0'), 'v9.9.1-beta.1')
+
+    def test_a_hotfix_from_its_own_branch_stops_no_beta(self):
+        self.name_next('9.8.2')
+        first = self.commit('First change')
+        every = [release(f'v{FULL}')]
+        cargo = lambda path, _: [base64.b64encode(self.git('show', 'main:Cargo.toml').encode()).decode()]
+
+        def plan(tested):
+            ran = lambda workflow, *events, green: iter([{'id': 1, 'sha': tested, 'conclusion': 'success'}])
+            with (patch.object(beta, 'api', cargo), patch.object(signed_files, 'runs', ran),
+                  patch.object(signed_files, 'built', lambda *_, **__: None)):
+                return self.plan(every, beta.green(beta.newest(every, beta=False)), under_way=beta.under_way(beta.newest(every, beta=False)))
+        values, _, _ = plan(first)
+        self.assertEqual((values['tag'], values['main']), ('v9.8.2-beta.1', first))
+        self.git('fetch', '-q', '--tags', 'origin')
+        # 9.8.1 comes from a branch off 9.8.0, and main goes on saying 9.8.0.
+        self.git('checkout', '-q', '-b', 'hotfix', f'v{FULL}')
+        subprocess.run([os.sys.executable, str(self.work / 'rust/release/bump.py'), '9.8.1'], check=True, stdout=subprocess.DEVNULL)
+        self.git('commit', '-qam', 'release(9.8.1): out')
+        self.git('tag', 'v9.8.1')
+        self.git('checkout', '-q', 'main')
+        every += [release('v9.8.2-beta.1'), release('v9.8.1')]
+        second = self.commit('Second change')
+        values, _, notes = plan(second)
+        self.assertEqual((values['go'], values['tag'], values['main']), ('true', 'v9.8.2-beta.2', second))
+        self.assertIn('### New since 9.8.2-beta.1\n\n- Second change\n', notes)
+        self.assertNotIn('First change', notes)
+        self.assertIn('install [9.8.1](', notes)
+        self.assertEqual(list(beta.outdated(every)), [])
+        with patch.object(beta, 'releases', lambda repository=None: self.app if repository == beta.NIGHTJAR else every):
+            self.assertEqual(beta.verify(values['commit']), second)
 
     def test_both_apps_share_the_number(self):
         main = self.commit('A change')
@@ -233,11 +267,18 @@ class Plan(Repository):
                  release('v9.9.0', draft=True, number=16)]
         files = [{'id': 7, 'run': 70, 'expired': False}, {'id': 8, 'run': 70, 'expired': True}]
         for more, expected in (['--dry-run'], []), ([], [
-                ('DELETE', 'actions/artifacts/7'), ('DELETE', 'actions/artifacts/9'), ('DELETE', 'git/refs/tags/v9.8.1-beta.1'),
+                ('DELETE', 'actions/artifacts/20'), ('DELETE', 'actions/artifacts/7'), ('DELETE', 'actions/artifacts/9'), ('DELETE', 'git/refs/tags/v9.8.1-beta.1'),
                 ('DELETE', 'git/refs/tags/v9.8.1-beta.2'), ('DELETE', 'releases/11'), ('DELETE', 'releases/13')]):
             sent = []
-            with (patch.object(beta, 'releases', lambda: every), patch.object(beta, 'send', lambda *call: sent.append(call)),
-                  patch.object(beta, 'api', lambda path, _: [{'id': 5}] if path == 'actions/workflows/beta.yml/runs' else self.fail(path)),
+            images = {6: [{'id': 20, 'name': f'{beta.MAC_IMAGE}{"e" * 40}', 'expired': False}],
+                      # A full release's, which the maintainer still has to publish.
+                      7: [{'id': 21, 'name': f'{beta.MAC_IMAGE}{main}', 'expired': False}]}
+            answers = {'actions/workflows/beta.yml/runs': [{'id': 5}], **{f'actions/runs/{run}/artifacts': made for run, made in images.items()}}
+            macs = [{'id': 6, 'conclusion': 'success'}, {'id': 7, 'conclusion': 'success'}, {'id': 8, 'conclusion': None}]
+            with (patch.object(beta, 'releases', lambda: every), patch.object(beta, 'send', lambda *call, repository=None: sent.append(call)),
+                  patch.object(beta, 'api', lambda path, _: answers[path]),
+                  patch.object(signed_files, 'runs', lambda workflow, *events, green:
+                               macs if (workflow, events, green) == (beta.MAC, ('workflow_dispatch',), False) else self.fail(workflow)),
                   patch.object(signed_files, 'kept', lambda betas, green: files if (betas, green) == ([{'id': 5}], False) else self.fail(betas)),
                   patch.object(signed_files, 'artifacts', lambda run, name: [{'id': 9, 'run': run, 'expired': False}]),
                   contextlib.redirect_stdout(io.StringIO())):
@@ -257,6 +298,9 @@ class Plan(Repository):
         with patch.object(beta, 'api', lambda *_: [json.loads(content)]):
             self.assertEqual(beta.under_way(f'v{FULL}'), '9.9.0')
             self.assertIsNone(beta.under_way('v9.9.0'))
+            # A hotfix from a branch of its own is newer than what main bears.
+            self.assertIsNone(beta.under_way('v9.9.1'))
+        self.assertEqual(beta.unreleased('9.9.0-rc.1', 'v9.9.1'), '9.9.0-rc.1')
 
     def test_green_takes_the_newest_commit_with_everything_passed(self):
         old, new = self.commit('Old'), self.commit('New')
@@ -307,10 +351,18 @@ class Verify(Repository):
         good = beta.version_commit(main, '9.8.1-beta.3')
         self.assertEqual((beta.verify(main), beta.verify(good)), (main, main))
         self.refused(main[:10], 'whole SHA')
-        self.assertEqual(beta.verify(beta.version_commit(main, '9.9.0-beta.1')), main)
-        # An older version, a full release's or another kind's is no beta of that commit.
-        for version in ('9.7.9-beta.1', '9.8.0-beta.1', '9.8.1', '9.8.1-rc.1'):
-            self.refused(beta.version_commit(main, version), "a newer beta's version")
+        # Only a beta of the next version: no older or later one's, no full release's, no other kind's.
+        for version in ('9.7.9-beta.1', '9.8.0-beta.1', '9.8.2-beta.1', '9.9.0-beta.1', '9.8.1', '9.8.1-rc.1'):
+            self.refused(beta.version_commit(main, version), 'the version of a beta of 9.8.1')
+        # The next one is what that commit's own file names, or follows the newest full release of either app.
+        self.name_next('9.9.0')
+        named = self.commit('Another')
+        self.assertEqual(beta.verify(beta.version_commit(named, '9.9.0-beta.1')), named)
+        self.refused(beta.version_commit(named, '9.8.1-beta.3'), 'the version of a beta of 9.9.0')
+        self.assertEqual(beta.verify(good), main)
+        self.app = [release('v9.8.4')]
+        self.refused(good, 'the version of a beta of 9.8.5')
+        self.app = []
         self.git('checkout', '-q', '--detach', good)
         self.git('commit', '-q', '--allow-empty', '-m', 'two on top')
         self.refused(self.git('rev-parse', 'HEAD'), 'neither on main nor right on top')
@@ -333,7 +385,7 @@ class Verify(Repository):
                 (self.work / name).write_text(text, encoding='utf-8', newline='\n')
                 self.git('add', '-A')
                 self.git('commit', '-q', '--amend', '-m', 'changed')
-                self.refused(self.git('rev-parse', 'HEAD'), "nothing but a newer beta's version|workflows that main never had")
+                self.refused(self.git('rev-parse', 'HEAD'), "nothing but the version of a beta|workflows that main never had")
 
 
 class Words(unittest.TestCase):
@@ -470,11 +522,49 @@ class Runs(unittest.TestCase):
             self.assertEqual((every, green, next(busy, 'asked to the end')), ([{'id': 5}], False, 'asked to the end'))
             return files
         with patch.object(signed_files, 'kept', kept), patch.object(signed_files, 'artifacts', lambda run, name: [{'id': 3, 'run': run, 'expired': False}]):
-            self.assertEqual(self.call('clean', '5', 'v9.8.1-beta.1', send=lambda *call: sent.append(call),
+            self.assertEqual(self.call('clean', '5', 'v9.8.1-beta.1', send=lambda *call, repository=None: sent.append(call),
                                        releases=lambda: [release('v9.8.1-beta.1', draft=True, number=4), release('v9.8.1-beta.2')],
                                        api=lambda path, _: ['c'] if 'matching-refs' in path else next(busy))[0], 0)
-        self.assertEqual(sent, [('DELETE', 'releases/4'), ('DELETE', 'git/refs/tags/v9.8.1-beta.1'),
+        self.assertEqual(sent, [('DELETE', 'git/refs/tags/v9.8.1-beta.1'), ('DELETE', 'releases/4'),
                                 ('DELETE', 'actions/artifacts/1'), ('DELETE', 'actions/artifacts/3')])
+
+    def test_a_beta_that_was_not_published_leaves_no_mac_image(self):
+        for ended in (False, True):
+            sent, going = [], iter([[6], [6], []])
+
+            def send(method, path, body=None, repository=None):
+                sent.append((method, path))
+                if ended and path.endswith('/cancel'):
+                    raise beta.Refused('Cannot cancel a workflow run that is completed')
+
+            def api(path, pick):
+                if path == 'actions/runs/6':
+                    self.assertIn('select(.status != "completed")', pick)
+                    return next(going)
+                if path == 'actions/runs/6/artifacts':
+                    # It may upload the image right before it stops.
+                    self.assertEqual(next(going, 'asked to the end'), 'asked to the end')
+                    self.assertIn('startswith("rubylight-macos-signed-")', pick)
+                    return [{'id': 20, 'name': f'{beta.MAC_IMAGE}{"e" * 40}', 'expired': False}]
+                return []
+            with patch.object(signed_files, 'kept', lambda *_, **__: []), patch.object(signed_files, 'artifacts', lambda *_: []):
+                self.assertEqual(self.call('clean', '5', 'v9.8.1-beta.1', '--mac', '6', send=send, api=api, releases=lambda: [],
+                                           contains=lambda newer, older: False)[0], 0)
+            self.assertEqual(sent, [('POST', 'actions/runs/6/cancel'), ('DELETE', 'actions/artifacts/20')])
+
+    def test_a_release_goes_only_with_its_tag_and_a_refusal_stops_nothing(self):
+        sent = []
+
+        def send(method, path, repository):
+            sent.append(path)
+            if path.endswith('-rc.70'):
+                raise beta.Refused('Repository rule violations found')
+        with patch.object(beta, 'send', send), contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertFalse(beta.delete('v9.8.1-rc.70', [{'id': 1}], True))
+            self.assertTrue(beta.delete('v9.8.1-beta.1', [{'id': 2}], True))
+            self.assertTrue(beta.delete('v9.8.1-beta.2', [{'id': 3}], False))
+        self.assertEqual(sent, ['git/refs/tags/v9.8.1-rc.70', 'git/refs/tags/v9.8.1-beta.1', 'releases/2', 'releases/3'])
+        self.assertIn('::warning::v9.8.1-rc.70 of', said.getvalue())
 
 
 class Workflow(unittest.TestCase):
@@ -527,7 +617,13 @@ class Workflow(unittest.TestCase):
         self.assertNotIn('continue-on-error', text)
         self.assertEqual(jobs['clean']['if'], "${{ always() && needs.plan.outputs.go == 'true' "
                                               "&& needs.publish.result != 'success' }}")
-        self.assertLessEqual({'sign', 'test', 'take', 'publish'}, set(jobs['clean']['needs']))
+        self.assertLessEqual({'mac-build', 'sign', 'test', 'take', 'publish'}, set(jobs['clean']['needs']))
+        # The Mac build signs too: none for a rehearsal, and what it made goes with the rest.
+        self.assertEqual(jobs['mac-build']['if'], "needs.plan.outputs.go == 'true' && !inputs.rehearse")
+        self.assertEqual(jobs['clean']['env']['MAC'], '${{ needs.mac-build.outputs.run }}')
+        self.assertTrue(jobs['clean']['steps'][-1]['run'].endswith('${MAC:+--mac "$MAC"}'))
+        # Tells a full release's image by main's history.
+        self.assertEqual(jobs['clean']['steps'][0]['with']['fetch-depth'], 0)
         self.assertIn(f'name: {beta.TAKEN}\n', text)
 
     def test_the_host_workflow_builds_only_packages_for_it(self):
@@ -563,6 +659,10 @@ class Workflow(unittest.TestCase):
         steps = jobs['package']['steps']
         [take] = [step for step in steps if 'beta.py verify "$COMMIT"' in step.get('run', '')]
         self.assertLess(take['run'].index('verify'), take['run'].index('git checkout'))
+        self.assertIn('GH_TOKEN', take['env'])
+        self.assertTrue(steps[-1]['with']['name'].startswith("rubylight-macos-${{ inputs.release && 'signed'"))
+        self.assertEqual(beta.MAC_IMAGE, 'rubylight-macos-signed-')
+        self.assertLessEqual(steps[-1]['with']['retention-days'], 7)
         self.assertLess(steps.index(take), next(n for n, step in enumerate(steps) if 'secrets.' in str(step.get('env', ''))))
 
     def test_the_hosts_sources_are_what_its_workflow_builds(self):
