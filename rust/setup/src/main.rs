@@ -20,6 +20,7 @@
 mod acl;
 mod detect;
 // Shared with the host's butterpollo-win-pnp, as is usb_driver.
+#[allow(dead_code, reason = "shared module via #[path]; setup uses a subset")]
 #[path = "../../windows/pnp/src/device_access.rs"]
 mod device_access;
 mod exit;
