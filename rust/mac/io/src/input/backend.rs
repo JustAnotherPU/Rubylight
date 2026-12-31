@@ -1,7 +1,7 @@
 //! Stateful translation from session `Record`s into macOS `PostedEvent`s.
 
 use super::{
-    keymap::{ModifierKey, ModifierState, key_extra_flags, mac_keycode},
+    keymap::{ModifierKey, ModifierState, in_layout, key_extra_flags, mac_keycode},
     sink::{EventSink, MouseMoveKind, PostedEvent},
 };
 use anyhow::{Context, Result};
@@ -401,6 +401,7 @@ impl BackendState {
         let keycode = mac_keycode(code, extended).with_context(|| {
             format!("client key ({code:?}, extended={extended}) has no macOS mapping")
         })?;
+        let keycode = in_layout(keycode);
         if let Some(modifier) = ModifierKey::from_keycode(keycode) {
             let lock = modifier == ModifierKey::CapsLock;
             if lock && down && self.held_keys.contains(&keycode) {

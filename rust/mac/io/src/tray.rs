@@ -175,6 +175,8 @@ impl Tray {
                 for line in BufReader::new(socket).lines().map_while(Result::ok) {
                     if let Some(displays) = line.strip_prefix("displays ") {
                         rubylight_mac_display::display::headroom::told(displays);
+                    } else if let Some(keys) = line.strip_prefix("keys ") {
+                        crate::input::layout_told(keys);
                     } else if let Some(a) = action(&line, hidden)
                         && events.send(a).is_err()
                     {

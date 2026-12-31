@@ -1993,3 +1993,49 @@ fn volume_keys_reach_the_mac_unless_a_stream_keeps_it_quiet() {
         }
     }
 }
+
+/// What the two keys type in Apple's layouts, read with `UCKeyTranslate`; an ANSI and an ISO
+/// keyboard type get the same.
+#[test]
+fn the_keys_beside_1_and_left_shift_follow_the_macs_layout() {
+    let _guard = lock_tests();
+    let (grave, section) = (super::keymap::KVK_ANSI_GRAVE, KVK_ISO_SECTION);
+    // (layout, beside the left Shift, beside the 1, made for that extra key)
+    for (layout, shift, one, iso) in [
+        ("US and British", '`', '§', false),
+        ("German", '<', '^', true),
+        ("French", '<', '@', true),
+        ("Spanish", '<', 'º', true),
+        ("Swedish", '<', '§', true),
+        ("Czech", '\\', '<', true),
+        ("Hungarian", 'í', '0', true),
+        ("Polish Pro", '`', '§', false),
+        ("Korean", '₩', '§', false),
+        ("Hebrew", ';', '\0', false),
+    ] {
+        super::layout_told(&format!("{} {}", shift as u32, one as u32));
+        let sink = MockSink::new((0.0, 0.0));
+        let mut injector = make_injector(
+            "display-1",
+            "",
+            sink.clone(),
+            dual_displays,
+            Duration::from_millis(500),
+        );
+        let mut typed = |vk| {
+            injector.apply(&key_event(vk, true)).unwrap();
+            injector.apply(&key_event(vk, false)).unwrap();
+            let PostedEvent::Key { keycode, .. } = sink.take_events()[0] else {
+                panic!("no key")
+            };
+            keycode
+        };
+        let expected = if iso {
+            (section, grave)
+        } else {
+            (grave, section)
+        };
+        assert_eq!((typed(0xc0), typed(0xe2)), expected, "{layout}");
+    }
+    super::layout_told("96 167");
+}
