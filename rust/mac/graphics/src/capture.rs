@@ -328,7 +328,7 @@ impl Capture {
         );
         ensure!(
             objc2_core_graphics::CGPreflightScreenCaptureAccess(),
-            "Allow Rubylight in System Settings > Privacy & Security > Screen & System Audio Recording, then restart Rubylight."
+            NOT_ALLOWED
         );
         let mut gpu = Device::for_display(
             name,
@@ -336,7 +336,7 @@ impl Capture {
             config.get("adapter_pnp_id", ""),
         )?;
         // Where HDR can't be captured the pictures say SDR, and the stream falls back with a notice.
-        let hdr = hdr && !gpu.virtual_display && hdr_capture_available();
+        let hdr = hdr && gpu.shows_hdr() && hdr_capture_available();
         gpu.hdr = hdr;
         let mode = device::Mode::current(&gpu)?;
         let cursor = config.boolean("wgc_cursor_capture", true);
@@ -415,6 +415,8 @@ impl Capture {
         crate::device_loss::DeviceLost::capture(&self.gpu)
     }
 }
+
+const NOT_ALLOWED: &str = "Allow Rubylight in System Settings > Privacy & Security > Screen & System Audio Recording, then restart Rubylight.";
 
 /// Canonical HDR capture is available on Apple silicon from macOS 15.
 pub fn hdr_capture_available() -> bool {

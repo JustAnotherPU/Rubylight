@@ -310,6 +310,11 @@ pub(crate) fn is_owned_online(display: CGDirectDisplayID, serial: u32) -> bool {
         }
 }
 
+/// Pixels per point of the mode a display shows.
+pub(crate) fn current_density(display: CGDirectDisplayID) -> Option<u32> {
+    current::current_mode(display, false).map(|mode| mode.pixel_width / mode.logical_width.max(1))
+}
+
 pub(crate) fn current_virtual_timing(display: CGDirectDisplayID) -> Option<(u32, u32, u32)> {
     if !display_online(display) {
         return None;
