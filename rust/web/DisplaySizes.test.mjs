@@ -32,7 +32,7 @@ test('a size is checked while it is typed', () => {
 });
 
 test('a save drops empty rows and keeps the short spelling', () => {
-  assert.deepEqual(storedSizes(['1280 x 1024@60', 'x', '0640×0480@75']), ['1280x1024', '640x480@75']);
+  assert.deepEqual(storedSizes(['1280 x 1024@60', 'x', '0640×0480@75']), ['1280x1024@60', '640x480@75']);
   assert.deepEqual(values.patchValue(setting, ['1280x1024@', 'x']), ['1280x1024']);
   assert.deepEqual(values.describeDefault(setting), { text: 'None', literal: false });
 });

@@ -5,7 +5,7 @@
 export interface DisplaySize {
   width: string;
   height: string;
-  /** Hertz; empty means 60. */
+  /** Hertz; empty means the display's own. */
   refresh: string;
 }
 
@@ -65,6 +65,6 @@ export function storedSizes(entries: readonly string[]): string[] {
     .map(({ width, height, refresh }) => sizeText({
       width: String(whole(width)),
       height: String(whole(height)),
-      refresh: refresh === '60' ? '' : refresh,
+      refresh,
     }));
 }

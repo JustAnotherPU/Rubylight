@@ -1118,36 +1118,20 @@ fn ending_an_extended_stream_keeps_the_second_screens_exact_timing() {
     );
 }
 
-/// A TV at 1080p120 fell to 60 Hz when a stream's display was put beside it.
 #[test]
-fn moving_displays_asks_for_their_running_timings_first() -> Result<()> {
-    let mut path = DISPLAYCONFIG_PATH_INFO::default();
-    path.targetInfo.Anonymous.modeInfoIdx = 1;
-    let desktop = Topology {
-        paths: vec![path],
-        modes: vec![
-            DISPLAYCONFIG_MODE_INFO {
-                infoType: DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE,
-                ..Default::default()
-            },
-            DISPLAYCONFIG_MODE_INFO::default(),
-        ],
-    };
-    let exactly = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG;
-    let commit = |answers: &[i32]| {
+fn a_moved_layout_keeps_every_refresh_unless_windows_refuses_it_as_it_is() {
+    let exact = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG;
+    let run = |refused: i32, adjusted: i32| {
         let mut asked = Vec::new();
-        let result = desktop.commit_positions(|_, _, flags| {
+        let result = exactly_or_adjusted(&mut |flags| {
             asked.push(flags);
-            answers[asked.len() - 1]
+            if flags == exact { refused } else { adjusted }
         });
-        (result.is_ok(), asked)
+        (result, asked)
     };
-    assert_eq!(commit(&[0]), (true, vec![exactly]));
-    // Windows may refuse that, and then places them as it can.
-    let both = vec![exactly, exactly | SDC_ALLOW_CHANGES];
-    assert_eq!(commit(&[87, 0]), (true, both.clone()));
-    assert_eq!(commit(&[87, 87]), (false, both));
-    Ok(())
+    assert_eq!(run(0, 5), (0, vec![exact]));
+    assert_eq!(run(87, 0), (0, vec![exact, exact | SDC_ALLOW_CHANGES]));
+    assert_eq!(run(87, 31).0, 31);
 }
 
 fn test_path(

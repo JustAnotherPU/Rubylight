@@ -3755,7 +3755,7 @@ category = "display"
 group = "Streamed display"
 label = "Your own virtual display sizes"
 description = "Add sizes a game can choose on the virtual display, such as 1280 × 1024 for an older game. They count from the next stream."
-details = "Choose the size in the game's own display settings. The picture keeps its shape, with black bars where it does not fill your screen. A stream leaves out sizes larger than its own picture, so games still start in the size of your device. Up to 8 sizes; without a refresh rate a size runs at 60 Hz, and never faster than the stream."
+details = "Choose the size in the game's own display settings. The picture keeps its shape, with black bars where it does not fill your screen. A stream leaves out sizes larger than its own picture, so games still start in the size of your device. Up to 8 sizes. Leave the refresh rate empty unless the game needs a certain one: the size then runs as fast as the virtual display."
 control = { kind = "display-sizes" }
 visible_when = { ref = "virtualDisplayOs" }
 host_gated = "virtual_display_os"
@@ -4051,7 +4051,7 @@ group = "Frame limiter"
 label = "Virtual display refresh rate"
 description = "Runs the virtual display at a multiple of the stream rate or a fixed ceiling for smoother pacing. Leave on 2× unless tuning frame pacing; use Off to match the stream rate."
 doc_summary = "Virtual display refresh mode: `legacy` (2× stream rate, default), `enabled` (4×), `480hz` (fixed 480 Hz), `vrr` (fixed 1000 Hz), or `disabled` (match stream rate and turn off automatic FPS capping). Arbitrary Hz values such as `120hz` are unsupported; use `disabled` to match the stream rate or `legacy` for 2×."
-details = "All choices except Off cap the frame rate when Frame limiter is set to Automatic, and use 1000 Hz for VRR devices. Falls back to the highest supported rate if a mode is rejected."
+details = "All choices except Off cap the frame rate when Frame limiter is set to Automatic, and use 1000 Hz for VRR devices. Falls back to the highest supported rate if a mode is rejected. Off is for a game that insists on 60 Hz, for example one that does not start in fullscreen: start it from a 60 fps stream. Other games run smoother without it."
 validate = { kind = "select" }
 control = { kind = "select", options = [{ value = "legacy", label = "2× stream rate" }, { value = "enabled", label = "4× stream rate" }, { value = "480hz", label = "480 Hz" }, { value = "vrr", label = "1000 Hz" }, { value = "disabled", label = "Off (match stream rate)" }] }
 visible_when = { ref = "virtualDisplayOs" }
