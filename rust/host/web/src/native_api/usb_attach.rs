@@ -10,7 +10,7 @@ use axum::{
 use butterpollo_stream::{state::Shared, tls::Connection, usb_forward::Rules};
 use rubylight_native_api::{
     error::ErrorCode,
-    usb::{UsbAttach, UsbAttachAnswer},
+    usb::{UsbAttach, UsbAttachAnswer, valid_start},
 };
 use rubylight_protocol::usb::UsbMessage;
 use std::time::{Duration, Instant};
@@ -54,7 +54,7 @@ fn parse(body: &[u8]) -> Result<Asked, Failure> {
     let refused = |why: &str| Failure::new(ErrorCode::InvalidRequest, why);
     let UsbAttach { start, message } = serde_json::from_slice(body)
         .map_err(|_| refused("Send the start and a USB message as JSON."))?;
-    if !(1..=32).contains(&start.len()) || !start.bytes().all(|b| b.is_ascii_alphanumeric()) {
+    if !valid_start(&start) {
         return Err(refused("The start is 1 to 32 letters or digits."));
     }
     let message = match message {

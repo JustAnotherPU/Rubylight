@@ -63,9 +63,12 @@ fn a_launch_keeps_it_however_long_that_prepares() {
     let forwarding = forwarding(vhci);
     let now = Instant::now();
     let uuid = client(true).uuid;
-    assert!(forwarding.launching(&uuid).is_none(), "nothing was brought");
+    assert!(
+        forwarding.launching(&uuid, None).is_none(),
+        "nothing was brought"
+    );
     token(&ahead(&forwarding, START, 1, rules(4), now));
-    let launch = forwarding.launching(&uuid).unwrap();
+    let launch = forwarding.launching(&uuid, Some(START)).unwrap();
     assert!(forwarding.sweep_ahead(now + TTL * 10));
     assert_eq!(forwarding.list().len(), 1);
     // Refused, or nobody came to its stream: the time starts anew.
@@ -82,9 +85,11 @@ fn the_stream_goes_on_with_it_and_ends_it() {
     let now = Instant::now();
     let uuid = client(true).uuid;
     token(&ahead(&forwarding, START, 1, rules(4), now));
-    // Another device's stream leaves it alone.
-    forwarding.join("uuid-other", "session-2");
-    forwarding.join(&uuid, SESSION);
+    // Another device's stream leaves it alone, and so does one whose launch named nothing.
+    forwarding.join("uuid-other", "session-2", Some(START));
+    forwarding.join(&uuid, "session-0", None);
+    drop(forwarding.end_session("session-0"));
+    forwarding.join(&uuid, SESSION, Some(START));
     assert!(!forwarding.sweep_ahead(now + TTL * 10));
     assert_eq!(forwarding.list().len(), 1);
 
@@ -106,9 +111,36 @@ fn the_stream_goes_on_with_it_and_ends_it() {
     token(&ahead(&forwarding, "b2", 1, rules(4), now));
     drop(forwarding.end_session(SESSION));
     assert_eq!(forwarding.list().len(), 1);
-    forwarding.join(&uuid, "session-3");
+    forwarding.join(&uuid, "session-3", Some("b2"));
     drop(forwarding.end_session("session-3"));
     assert!(forwarding.list().is_empty());
+}
+
+/// A device whose driver or password took longer than the start of the game.
+#[test]
+fn a_device_that_arrives_late_is_the_running_streams() {
+    let (vhci, _) = FakeVhci::new(true);
+    let forwarding = forwarding(vhci);
+    let now = Instant::now();
+    let uuid = client(true).uuid;
+    drop(forwarding.launching(&uuid, Some(START)).unwrap());
+    forwarding.join(&uuid, SESSION, Some(START));
+    // The answer goes to the stream, which keeps the device for as long as it runs.
+    assert!(ahead(&forwarding, START, 1, rules(4), now).is_empty());
+    token(&forwarding.take(SESSION, now));
+    assert!(!forwarding.needs_sweeper(), "it waits for no stream");
+    forwarding.sweep_ahead(now + TTL * 10);
+    assert_eq!(forwarding.list().len(), 1);
+    // And gives it back at once.
+    let back = UsbMessage::Detach { request_id: 1 };
+    forwarding.on_message(SESSION, &client(true), 2, rules(4), back);
+    assert!(forwarding.list().is_empty());
+
+    // The next start's devices are not this stream's, which may still be ending.
+    drop(forwarding.launching(&uuid, Some("b2")).unwrap());
+    token(&ahead(&forwarding, "b2", 1, rules(4), now));
+    drop(forwarding.end_session(SESSION));
+    assert_eq!(forwarding.list().len(), 1);
 }
 
 #[test]
@@ -119,6 +151,9 @@ fn a_new_start_gives_back_what_an_earlier_one_left() {
     token(&ahead(&forwarding, START, 1, rules(1), now));
     token(&ahead(&forwarding, "b2", 1, rules(1), now));
     assert_eq!(forwarding.list().len(), 1);
+    // One that launches first and brings something later does the same.
+    drop(forwarding.launching(&client(true).uuid, Some("c3")));
+    assert!(forwarding.list().is_empty());
 }
 
 #[test]
@@ -137,7 +172,7 @@ fn a_locked_pc_takes_it_once_somebody_signs_in() {
         }]
     ));
     assert!(heard(&forwarding, START, now).is_empty());
-    forwarding.join(&client(true).uuid, SESSION);
+    forwarding.join(&client(true).uuid, SESSION, Some(START));
     vhci.locked.store(false, Ordering::Relaxed);
     let deadline = Instant::now() + Duration::from_secs(5);
     let messages = loop {
