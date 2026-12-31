@@ -192,3 +192,16 @@ test('Mac settings expose supported stream and session controls with their depen
   assert.match(keyName(91), /⌘/);
   assert.match(keyName(92), /⌘/);
 });
+
+test('a device on a Mac has its own display scaling, with the choices of a Mac only', async () => {
+  const client = { uuid: 'u', name: 'Tablet', perm: 0x071f1f00, enabled: true, connected: false };
+  const { default: DeviceEditor } = await load('/src/components/devices/DeviceEditor.svelte');
+  const { body } = render(DeviceEditor, { props: { client: { ...client, config_overrides: { dd_virtual_display_scale: '200' } }, sleepUnavailable: null } });
+  assert.match(body, /<summary[^>]*>Display for this device/);
+  const select = /<select[^>]*id="[^"]*-scale"[\s\S]*?<\/select>/.exec(body)[0];
+  assert.deepEqual([...select.matchAll(/<option value="([^"]*)"/g)].map(([, value]) => value), ['', '0', '100', '200']);
+  assert.match(select, /<option value="200" selected/);
+  for (const other of ['Display rotation', 'Monitor layout while streaming', 'Stream settings', 'unsupported percentage']) {
+    assert.ok(!body.includes(other), other);
+  }
+});

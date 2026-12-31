@@ -298,6 +298,8 @@ pub fn activate(
         joins: false,
         mode_list_mhz: config.fps_millihz(),
         #[cfg(target_os = "macos")]
+        dense: false,
+        #[cfg(target_os = "macos")]
         relaunch_client: None,
         skip_hotplug_settle: false,
         #[cfg(windows)]

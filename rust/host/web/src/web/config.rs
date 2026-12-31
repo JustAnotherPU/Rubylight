@@ -373,6 +373,8 @@ fn refresh_permissions(h: &Shared) {
     if !h.config.read().unwrap().usb_forwarding() {
         h.usb.disable();
     }
+    #[cfg(target_os = "macos")]
+    butterpollo_win_io::tray::settings_saved(&h.config.read().unwrap());
 }
 
 const METADATA_TTL: Duration = Duration::from_secs(30);
@@ -567,9 +569,11 @@ fn metadata(
         "game_mode": game_mode,
     });
     #[cfg(target_os = "macos")]
+    let allowed = butterpollo_win_io::permission::Allowed::now(metadata_streaming(shared));
+    #[cfg(target_os = "macos")]
     let capture_status = {
         let mut status = capture_status;
-        status["permission"] = json!(butterpollo_win_io::permission::missing());
+        status["permission"] = json!(allowed.missing());
         status
     };
     // A Mac can capture HDR on a physical screen from macOS 15, but it
@@ -632,7 +636,7 @@ fn metadata(
         use butterpollo_win_io::permission;
         let mut metadata = metadata;
         metadata["capture_status"]["input_denied"] =
-            json!(permission::needs_input(&config) && !permission::post_events());
+            json!(permission::needs_input(&config) && !allowed.input);
         metadata
     };
     Ok(metadata)
