@@ -5,6 +5,8 @@ use crate::input::Input;
 
 /// One stream's pointer. It is brought over at most once: the player may take it to another
 /// monitor on purpose later, and a pointer already on the display stays where it is.
+/// A move of one pixel is not the player's: Moonlight clients send one there and back as they
+/// connect, to wake the display.
 #[derive(Debug, Default)]
 pub struct FirstPointer {
     settled: bool,
@@ -18,15 +20,13 @@ impl FirstPointer {
         if self.settled {
             return;
         }
-        let Some(first) = events.iter().position(|event| {
-            matches!(
-                event,
-                Input::Absolute { .. }
-                    | Input::Relative { .. }
-                    | Input::MouseButton { down: true, .. }
-                    | Input::Scroll { .. }
-                    | Input::Touchpad { .. }
-            )
+        let Some(first) = events.iter().position(|event| match event {
+            Input::Relative { x, y } => x.unsigned_abs().max(y.unsigned_abs()) > 1,
+            Input::Absolute { .. }
+            | Input::MouseButton { down: true, .. }
+            | Input::Scroll { .. }
+            | Input::Touchpad { .. } => true,
+            _ => false,
         }) else {
             return;
         };
@@ -94,6 +94,20 @@ mod tests {
         assert_eq!(brought(&mut pointer, &[PRESS], Some(true)), [PRESS]);
         let mut pointer = FirstPointer::default();
         assert_eq!(brought(&mut pointer, &[MOVE], Some(true)), [MIDDLE, MOVE]);
+    }
+
+    #[test]
+    fn a_connecting_client_waking_the_display_leaves_the_pointer_alone() {
+        let wake = [
+            Input::Relative { x: 1, y: 1 },
+            Input::Relative { x: -1, y: -1 },
+        ];
+        for elsewhere in [Some(true), Some(false)] {
+            let mut pointer = FirstPointer::default();
+            assert_eq!(brought(&mut pointer, &wake, elsewhere), wake);
+            // The player's own first move is still to come.
+            assert_eq!(brought(&mut pointer, &[MOVE], Some(true)), [MIDDLE, MOVE]);
+        }
     }
 
     #[test]
