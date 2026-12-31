@@ -3,15 +3,19 @@ use super::config::save_setting;
 use anyhow::{Result, anyhow, bail};
 use butterpollo_stream::{
     state::Shared,
-    usb_setup::{self, Refusal},
+    usb_setup::{self, Refusal, UsbHostState},
 };
 use serde_json::{Value, json};
 
 /// `GET /api/usb`. `state` is what paired devices are told, null where a PC never takes any.
+/// `restart_may_help`: it is ready, and restarting it is the first thing to try if a device does not
+/// appear.
 pub(super) fn list(h: &Shared) -> Value {
+    let state = usb_setup::supported().then(|| usb_setup::state(h));
     json!({
         "status": true,
-        "state": usb_setup::supported().then(|| usb_setup::state(h)),
+        "state": state,
+        "restart_may_help": state == Some(UsbHostState::Ready) && h.usb.restart_may_help(),
         "error": h.usb_setup.error(),
         "devices": h.usb.list(),
     })
