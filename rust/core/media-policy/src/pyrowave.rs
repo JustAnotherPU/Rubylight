@@ -439,6 +439,8 @@ const STEADY_MAX_INTERVAL: Duration = Duration::from_micros(16_667);
 const STEADY_WINDOW: usize = 4;
 /// Maximum multiplier over `nominal` for steady slower-cadence scaling.
 const STEADY_MAX_MULTIPLIER: u32 = 4;
+/// Repeats in a row after which the picture counts as still.
+const STILL_REPEATS: u32 = 4;
 
 /// The time each frame's budget pays for: the gap since the previous encode.
 /// A new picture right after a repeat of the old one would get only that short
@@ -447,6 +449,14 @@ const STEADY_MAX_MULTIPLIER: u32 = 4;
 /// repeats within one stream period (`stable`), while a steady slower source
 /// (such as 24–60 fps video on a 120–240 Hz stream) may scale up to the minimum
 /// of its recent fresh gaps, bounded by `4 × nominal` and `1/60 s`.
+///
+/// A repeat gets the same cap as the new pictures around it: with a smaller one
+/// a desktop where only a caret blinks alternated between two qualities of the
+/// same text, and its coloured edges flickered. A picture that has been still for
+/// `STILL_REPEATS` repeats gets the largest cap, so text that stopped scrolling
+/// does not stay at a moving picture's quality. Only repeats do: the first new
+/// picture after a pause is still no larger burst. Neither pays for more than
+/// the time since the previous encode.
 pub struct Interval {
     nominal: Duration,
     stable: bool,
@@ -456,6 +466,7 @@ pub struct Interval {
     fresh_count: usize,
     fresh_cursor: usize,
     repeat_budget: Duration,
+    repeats: u32,
 }
 impl Interval {
     pub fn new(nominal: Duration, stable: bool) -> Self {
@@ -468,6 +479,7 @@ impl Interval {
             fresh_count: 0,
             fresh_cursor: 0,
             repeat_budget: Duration::ZERO,
+            repeats: 0,
         }
     }
     pub fn next(&mut self, now: Instant, repeat: bool) -> Duration {
@@ -477,6 +489,7 @@ impl Interval {
         let mut interval = since(self.previous.replace(now));
         let cap = if !repeat {
             let spent_repeats = std::mem::take(&mut self.repeat_budget);
+            self.repeats = 0;
             let fresh_gap = self
                 .fresh
                 .replace(now)
@@ -495,7 +508,12 @@ impl Interval {
             interval = interval.max(fresh_interval.min(steady_cap));
             steady_cap
         } else {
-            nominal
+            self.repeats = self.repeats.saturating_add(1);
+            if self.repeats >= STILL_REPEATS {
+                self.largest_cap()
+            } else {
+                self.steady_cap()
+            }
         };
         let out = if self.stable {
             interval.min(cap)
@@ -517,12 +535,13 @@ impl Interval {
             .copied()
             .min()
             .unwrap_or(self.nominal);
-        let limit = self
-            .nominal
+        min_gap.clamp(self.nominal, self.largest_cap())
+    }
+    fn largest_cap(&self) -> Duration {
+        self.nominal
             .saturating_mul(STEADY_MAX_MULTIPLIER)
             .min(STEADY_MAX_INTERVAL)
-            .max(self.nominal);
-        min_gap.clamp(self.nominal, limit)
+            .max(self.nominal)
     }
 }
 pub fn container(bitstream: &[u8], packets: &[(usize, usize)]) -> Result<Vec<u8>> {

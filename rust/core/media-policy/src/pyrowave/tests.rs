@@ -481,9 +481,10 @@ fn steady_slower_source_scales_budget_within_60hz_burst_cap_without_pause_bursts
         us(16_667),
         "steady 30 fps on 120 Hz caps at 1/60 s"
     );
-    // Repeats stay capped at one nominal period and don't break steady scaling for fresh frames.
+    // A repeat pays for the time since the last encode and doesn't break steady scaling for fresh
+    // frames.
     t += us(10_000);
-    assert_eq!(slow.next(t, true), nominal_120);
+    assert_eq!(slow.next(t, true), us(10_000));
     t += us(23_333);
     assert_eq!(slow.next(t, false), us(16_667));
     // Returning to 120 fps snaps the cap back immediately on the first fast frame.
@@ -512,6 +513,59 @@ fn steady_slower_source_scales_budget_within_60hz_burst_cap_without_pause_bursts
         assert_eq!(stream_60.next(t, false), nominal_60);
     }
 }
+/// A desktop where only a small part changes ten times a second, on a 110 fps VRR stream that
+/// resends the picture at 48 fps: new pictures and repeats alternated between 16.7 and 9.1 ms of
+/// bitrate, two visibly different qualities of the same text.
+#[test]
+fn repeats_of_a_slow_source_get_the_budget_of_its_new_pictures() {
+    let us = Duration::from_micros;
+    let nominal = us(9_091);
+    let mut interval = Interval::new(nominal, true);
+    let start = Instant::now();
+    let mut spent = Duration::ZERO;
+    for picture in 0..20u32 {
+        let new = start + Duration::from_millis(100) * picture;
+        let mut got = vec![interval.next(new, false)];
+        got.extend((1..=4).map(|n| interval.next(new + us(20_833) * n, true)));
+        if picture >= 4 {
+            assert_eq!(got, [us(16_667); 5], "picture {picture}");
+            spent += got.iter().sum::<Duration>();
+        }
+    }
+    assert!(spent <= Duration::from_millis(100) * 16);
+}
+
+#[test]
+fn a_still_picture_is_sharpened_once_without_a_burst_when_motion_resumes() {
+    let us = Duration::from_micros;
+    let nominal = us(9_091);
+    let mut interval = Interval::new(nominal, true);
+    let mut t = Instant::now();
+    for _ in 0..30 {
+        t += nominal;
+        assert_eq!(interval.next(t, false), nominal);
+    }
+    // Motion stops. The first repeats keep the moving picture's size: this may be a hitch.
+    let still: Vec<_> = (0..6)
+        .map(|_| {
+            t += us(20_833);
+            interval.next(t, true)
+        })
+        .collect();
+    assert_eq!(still[..3], [nominal; 3]);
+    assert_eq!(still[3..], [us(16_667); 3]);
+    // The pause buys the next new pictures nothing.
+    for _ in 0..5 {
+        t += nominal;
+        assert_eq!(interval.next(t, false), nominal);
+    }
+    // Repeats at the stream rate never pay for more than the time they take.
+    for _ in 0..20 {
+        t += nominal;
+        assert_eq!(interval.next(t, true), nominal);
+    }
+}
+
 #[test]
 fn first_fit_skips_four_byte_tails_and_reuses_the_next_same_size_record() {
     // The first packet has 496 bytes free. Skip the 492, take the earliest

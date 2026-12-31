@@ -124,9 +124,15 @@ pub struct Candidate<'a, T> {
     texture: &'a Arc<T>,
     cursor_pixels: Option<&'a Arc<[u8]>>,
     meta: MetaKey,
+    budget: usize,
 }
 
 impl<T> Candidate<'_, T> {
+    /// The bytes this repeat may take. A cached picture made with clearly fewer is encoded again.
+    pub fn with_budget(mut self, budget: usize) -> Self {
+        self.budget = budget;
+        self
+    }
     /// Windows uses both luminance values for white and linear scale.
     pub fn with_peak(mut self, peak: u16) -> Self {
         self.meta.peak = peak;
@@ -169,6 +175,7 @@ impl<'a, T> Frame<'a, T> {
             texture: self.texture,
             cursor_pixels: self.cursor.map(|c| c.pixels),
             meta,
+            budget: 0,
         }
     }
 }
@@ -181,6 +188,7 @@ pub struct RepeatKey<T> {
     _cursor_pixels: Option<Arc<[u8]>>,
     _overlay_rgba: Option<Arc<[u8]>>,
     meta: MetaKey,
+    budget: usize,
 }
 
 impl<T> std::fmt::Debug for RepeatKey<T> {
@@ -207,13 +215,17 @@ impl<T> Candidate<'_, T> {
             _cursor_pixels: self.cursor_pixels.cloned(),
             _overlay_rgba: overlay.map(|o| o.rgba.clone()),
             meta: self.meta,
+            budget: self.budget,
         }
     }
 }
 
 impl<T> RepeatKey<T> {
     pub fn matches(&self, candidate: &Candidate<'_, T>) -> bool {
-        Arc::ptr_eq(&self.source_texture, candidate.texture) && self.meta == candidate.meta
+        Arc::ptr_eq(&self.source_texture, candidate.texture)
+            && self.meta == candidate.meta
+            // Timer jitter moves the budget by a few percent; that is not worth an encode.
+            && candidate.budget <= self.budget.saturating_add(self.budget / 8)
     }
 }
 
@@ -447,6 +459,19 @@ mod tests {
         assert!(!bright.retain(None).matches(&dim));
         assert!(!cache.matches(&dim, limit));
         assert!(!cache.matches(&key, f1.len() - 1));
+        // A repeat that may be clearly larger is encoded again; timer jitter and a smaller one hit.
+        cache.clear();
+        cache.store(
+            candidate(42).with_budget(1000).retain(None),
+            f1.as_slice().into(),
+            flight_offset,
+        )?;
+        for (budget, hit) in [(500, true), (1000, true), (1100, true), (1800, false)] {
+            assert_eq!(
+                cache.matches(&candidate(42).with_budget(budget), limit),
+                hit
+            );
+        }
         let first_ptr = cache.cached.as_ref().unwrap().bytes.as_ptr();
         let first_cap = cache.cached.as_ref().unwrap().bytes.capacity();
         let offsets = cache.cached.as_ref().unwrap().seq_offsets.as_ptr();

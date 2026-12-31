@@ -6,6 +6,7 @@ This is the dated measurement record. For a guided comparison, start with the [p
 
 | Find a result | Recorded evidence |
 | --- | --- |
+| Text that flickers on a quiet PyroWave desktop: two picture sizes in turn, before and after, and what it costs on the wire | [December 31, PyroWave repeats on a quiet desktop](#december-31-pyrowave-repeats-on-a-quiet-desktop) |
 | Windows GPU encoding after a keyframe | [December 30, NVENC keyframes and overlap](#december-30-nvenc-keyframes-and-overlap) |
 | Windows timers and claim CPU cost | [December 30, Windows frame claim timers](#december-30-windows-frame-claim-timers) |
 | Host readback, native XInput, AMF H.264 header repair, packet recording and x264 wrapper | [December 29, host CPU work](#december-29-host-cpu-work) |
@@ -47,6 +48,43 @@ This is the dated measurement record. For a guided comparison, start with the [p
 | PyroWave encode overlap, send buffer, Nightjar receive path | [November 10, PyroWave at 1.4 Gbps](#november-10-pyrowave-at-14-gbps-to-a-780m-laptop) |
 | Temporal upscaler for Nightjar (SGSR 2 adaptation), not landed | [November 16, temporal upscaler](#november-16-a-temporal-upscaler-for-nightjar-measured-offline-not-landed) |
 | A capped path and a busy PC | [November 17, a capped path holds its learned rate](#november-17-a-capped-path-holds-its-learned-rate-and-a-busy-pc-is-not-the-network) |
+
+## December 31, PyroWave repeats on a quiet desktop
+
+Host: 8.1.5 on Linux 7.4, KWin 6.8.4, RX 9070 XT (Mesa 26.3.3), Ryzen 7 7800X3D.
+Client: Nightjar 8.1.3 on Windows 11, GTX 1070 Ti, 144 Hz. The stream was 1440p at
+110 fps with VRR, HDR 10-bit 4:4:4 PyroWave at 850 Mbps, between two sites. This is
+above the 607 Mbps floor and below the 1296 Mbps recommendation for that size.
+
+A full-screen page of white text on blue scrolled for 5 s, stood still for 12 s and
+then changed one 40×40 square ten times a second. The client's screen was read back
+in the still part and in the square's part, 100 times in about 2 s each, over
+1280×960 pixels of text that did not include the square. A pixel counts as changed
+when a channel moved by more than 4 of 255 between two reads. Fringe is the mean
+difference between red and green on the letters, which are white in the source. Four
+runs of the old build, the last one after a restart, then four of the new one.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Text pixels changed at once, largest per run, square blinking | 71.6, 85.8, 82.3, 78.5 % | 2.6, 2.6, 2.6, 41.5 % |
+| Fringe on the still page after scrolling | 14.3–15.9 | 8.6 |
+| Sent, still page | 406 Mbps | 685 Mbps |
+| Sent, square blinking (log windows wholly inside that part) | 376–391 Mbps | 656–713 Mbps |
+| Mean send stage, square blinking | 12.6–13.3 ms | 13.2–14.7 ms |
+
+Before, new pictures got 16.7 ms of the bitrate and the repeats between them 9.1 ms,
+so the same text alternated between two qualities. The last run after the change
+still had three large changes in 2 s. Their cause was not traced; a new picture less
+than 16.7 ms after the previous encode still gets only the time since that encode.
+Unrecoverable frames came at 1.0 and 3.9 a minute in the two longer sessions before
+(39 and 3 minutes) and at 3.3 a minute in the one after (6 minutes). Those sessions
+differ in length and content, so they do not show whether the larger repeats lose
+more on this link.
+
+The installed 8.1.5 was measured, not `main`, with this change rebuilt from its tag.
+That build left out PipeWire explicit sync, as the published package does. A first
+build with it stopped capturing on KWin after a few seconds, the fault 2c1e3be4c6
+describes, and its three runs are left out. The Windows host was not measured.
 
 ## December 30, NVENC keyframes and overlap
 
