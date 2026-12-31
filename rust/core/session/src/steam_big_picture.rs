@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+pub mod command;
 pub mod entry;
 
 /// Steam URI that enters Big Picture mode.

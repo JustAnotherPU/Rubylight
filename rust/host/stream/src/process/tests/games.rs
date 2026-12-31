@@ -358,11 +358,11 @@ fn check_emulator(has_folder: bool) {
 
 #[test]
 fn the_big_picture_entry_ends_with_big_picture_and_leaves_steam_alone() {
-    use butterpollo_session::steam_big_picture::{CLOSE_URI, entry::Look};
+    use butterpollo_session::steam_big_picture::entry::Look;
     let mut app = App::desktop();
     app.name = "Steam Big Picture".into();
     app.prep = serde_json::from_value(serde_json::json!([
-        {"do":"", "undo":CLOSE_URI}, {"do":"", "undo":"exit 0"}
+        {"do":"", "undo":r#"cmd /c start "" steam://close/bigpicture"#}, {"do":"", "undo":"exit 0"}
     ]))
     .unwrap();
     assert!(
@@ -417,4 +417,21 @@ fn the_big_picture_entry_ends_with_big_picture_and_leaves_steam_alone() {
     // Closing it once more could start a Steam the player has quit.
     let undo: Vec<_> = running.undo.iter().map(|prep| prep.undo.as_str()).collect();
     assert_eq!(undo, ["", "exit 0"]);
+}
+
+#[test]
+fn a_steam_the_player_quit_is_not_started_to_close_big_picture() {
+    // The stream may end before the host notices, or by hand.
+    let undos = |steam_runs| {
+        let mut running = RunningApp::base(&App::desktop(), BTreeMap::new());
+        running.undo = serde_json::from_value(serde_json::json!([
+            {"do":"", "undo":"exit 0"}, {"do":"", "undo":"\"steam://close/bigpicture\""}
+        ]))
+        .unwrap();
+        let undo = running.undos(|| steam_runs);
+        assert!(running.undo.is_empty());
+        undo.into_iter().map(|prep| prep.undo).collect::<Vec<_>>()
+    };
+    assert_eq!(undos(true), ["\"steam://close/bigpicture\"", "exit 0"]);
+    assert_eq!(undos(false), ["exit 0"]);
 }

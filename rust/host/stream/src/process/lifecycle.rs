@@ -7,7 +7,10 @@ use super::focus::{
 use super::{RunningApp, session_processes};
 use anyhow::Result;
 use butterpollo_session::{
-    session::session_return::Owner, state::App, steam::Tracked, tray::QuitGame,
+    session::session_return::Owner,
+    state::{App, PrepCommand},
+    steam::Tracked,
+    tray::QuitGame,
 };
 use butterpollo_win_io::process::Process;
 use std::{collections::HashMap, time::Duration};
@@ -287,7 +290,7 @@ impl RunningApp {
                 }
             }
         }
-        for prep in self.undo.drain(..).rev() {
+        for prep in self.undos(butterpollo_win_io::steam::is_running) {
             if !prep.undo.is_empty() {
                 match Process::shell_leaving_children(
                     &prep.undo,
@@ -306,6 +309,18 @@ impl RunningApp {
         // The game is closed: its settings files become the device's copies and the PC's own
         // go back.
         drop(self.settings_swap.take());
+    }
+    /// The undo commands in their order, each once. One that only closes Big Picture would start
+    /// a Steam the player has quit.
+    pub(super) fn undos(&mut self, steam_runs: impl FnOnce() -> bool) -> Vec<PrepCommand> {
+        let closes = |prep: &PrepCommand| {
+            butterpollo_session::steam_big_picture::command::closes(&prep.undo)
+        };
+        let mut undo: Vec<_> = self.undo.drain(..).rev().collect();
+        if undo.iter().any(closes) && !steam_runs() {
+            undo.retain(|prep| !closes(prep));
+        }
+        undo
     }
     /// App menu command `index`, ready to start with the app's environment, and
     /// recorded so its undo runs when the app stops. None for an index the app

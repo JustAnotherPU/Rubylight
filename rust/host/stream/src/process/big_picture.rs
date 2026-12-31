@@ -3,7 +3,7 @@ use super::{RunningApp, app_bool};
 use butterpollo_session::{
     state::App,
     steam_big_picture::{
-        CLOSE_URI, OPEN_URI,
+        OPEN_URI, command,
         entry::{Look, Watch, only_opens},
     },
 };
@@ -102,7 +102,7 @@ impl RunningApp {
         tracing::info!(app = %self.name, "Steam Big Picture was closed");
         // Its own undo would start Steam again after the player quit it.
         for prep in &mut self.undo {
-            if prep.undo.trim() == CLOSE_URI {
+            if command::closes(&prep.undo) {
                 prep.undo.clear();
             }
         }

@@ -6,7 +6,7 @@
 //! window's handle. It writes nothing when a window goes, so the host asks the desktop whether
 //! that handle still is one. A window behind a game or minimised still exists. MoonDeck Buddy
 //! tells the two interfaces apart by the same names (see NOTICE).
-use super::mentions_big_picture;
+use super::command;
 use crate::{state::App, steam::Process};
 use std::time::{Duration, Instant};
 
@@ -28,7 +28,7 @@ pub fn only_opens(app: &App) -> bool {
         .filter_map(serde_json::Value::as_str)
         .filter(|command| !command.trim().is_empty())
         .peekable();
-    app.cmd.trim().is_empty() && detached.peek().is_some() && detached.all(mentions_big_picture)
+    app.cmd.trim().is_empty() && detached.peek().is_some() && detached.all(command::opens)
 }
 
 /// The handles of the newest window of each interface, as Steam's log names them.
@@ -359,6 +359,11 @@ mod tests {
             "",
             json!(["steam://open/bigpicture", "tool.exe"])
         )));
+        assert!(!only_opens(&app(
+            "",
+            json!([r#"cmd /c start "" steam://open/bigpicture && start "" tool.exe"#])
+        )));
+        assert!(!only_opens(&app("", json!(["launcher.exe -bigpicture"]))));
         assert!(!only_opens(&app("", json!(["steam://rungameid/570"]))));
         assert!(!only_opens(&app("", json!([]))));
     }
