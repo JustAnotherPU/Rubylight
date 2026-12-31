@@ -97,7 +97,7 @@ EXPECTED_HOST_LOG = (
     r'and Windows lists no graphics card with a working driver on this PC\.',
     # True of a runner, which is a Windows Server, with the type SETTINGS chooses. The sentence for an old gamepad driver
     # ends differently and stays a fault.
-    r"games can't see it\. Windows Server comes without that driver\.$",
+    r"games can't see it\. Windows Server comes without that driver\. code=",
 )
 # 7.9.7's display driver bears the driver kit's version, 10.0.28000, above every Rubylight version.
 KIT_VERSION = {('7.9.7', 'display')}

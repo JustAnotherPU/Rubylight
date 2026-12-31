@@ -68,7 +68,8 @@ class Reading(unittest.TestCase):
         source = (ROOT / 'rust/host/stream/src/gamepad_driver.rs').read_text(encoding='utf-8')
         said = re.findall(r'"(The virtual controller type is an Xbox One [^"]+)"', source)
         self.assertEqual(len(said), 2)
-        problems = [du.host_problems(f'2026-12-31T14:17:00.000000Z  WARN butterpollo_session::session::warnings: {text}\n') for text in said]
+        problems = [du.host_problems(f'2026-12-31T14:17:00.000000Z  WARN butterpollo_session::session::warnings: {text} code="gamepad_xbox_unseen"\n')
+                    for text in said]
         self.assertEqual([len(found) for found in problems], [0, 1])
 
     def test_a_driver_rises_to_the_candidates_version(self):
