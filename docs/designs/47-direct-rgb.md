@@ -34,14 +34,19 @@ in a game.
   stream's frame period using the existing `W_STREAM_RATE_MHZ` header hint
   (`DirectCadence`) without delaying `IddCxSwapChainFinishedProcessingFrame`:
   DWM and games keep presenting at full display refresh while excess
-  intermediate frames skip GPU conversion completely. If motion stops right
-  on a skipped frame, a one-shot settle deadline at the next stream tick
-  sets `STREAMING_SETTLE` on `STATUS_STREAMING` so the host nudges DWM once
-  for the final picture. A second reader, an encoder or output change, or a
-  feature that needs RGB withdraws that request. Each image keeps its
-  generation's tag until its final GPU read completes. Stale direct pictures
-  must never be interpreted as RGB. No consumer holds a capture lock over a
-  device operation or a wait. A connection attempts promotion once. A new
+  intermediate frames skip GPU conversion completely. A skipped frame stays
+  the driver's until Windows hands over the next one, so the driver only
+  remembers it. If none follows for one stream period, motion stopped on it
+  and the driver converts it then. A driver that does this says so with
+  `CAP_LAST_PICTURE`. Up to 8.3.0 the driver asked the host for the final
+  picture instead, and the host had every window on the PC repainted. A game
+  faster than the stream met that several times a second (issue #500), so the
+  host leaves such a driver without the rate and it converts every frame.
+  A second reader, an encoder or output change, or a feature that needs
+  RGB withdraws that request. Each image keeps its generation's tag until
+  its final GPU read completes. Stale direct pictures must never be
+  interpreted as RGB. No consumer holds a capture lock over a device
+  operation or a wait. A connection attempts promotion once. A new
   connection starts with RGB.
 * HDR streams with `hdr_dynamic_metadata = true` (the default) use direct
   conversion too. Instead of adding GPU work to the driver's swap-chain
