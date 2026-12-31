@@ -152,12 +152,16 @@ fn rtkit(priority: i32, thread: i32) -> Result<(), String> {
 /// Makes a thread of this process realtime. It is in the table first, so that an overrun always
 /// finds it; a thread the table has no room for stays an ordinary one.
 fn raise(thread: i32, priority: i32) -> Option<usize> {
+    enter(thread, priority, || make_realtime(thread, priority))
+}
+/// As [`raise`], where `realtime` sees to the priority and says whether the thread has it.
+fn enter(thread: i32, priority: i32, realtime: impl FnOnce() -> bool) -> Option<usize> {
     recovery::start();
     let slot = REALTIME.iter().position(|slot| {
         slot.compare_exchange(0, thread, Ordering::AcqRel, Ordering::Relaxed)
             .is_ok()
     })?;
-    let realtime = make_realtime(thread, priority);
+    let realtime = realtime();
     if realtime {
         recovery::arm(slot, priority);
         watch::wake();
@@ -167,6 +171,10 @@ fn raise(thread: i32, priority: i32) -> Option<usize> {
     realtime.then_some(slot)
 }
 fn make_realtime(thread: i32, priority: i32) -> bool {
+    #[cfg(test)]
+    if !tests::granted() {
+        return false;
+    }
     (limit_realtime(false).is_ok()
         && set_policy(thread, libc::SCHED_RR | RESET_ON_FORK, priority).is_ok())
         || rtkit(priority, thread).is_ok()
@@ -178,34 +186,60 @@ fn make_realtime(thread: i32, priority: i32) -> bool {
 /// the same CPU: the helper waits for that CPU, and the scheduler moves it only by chance.
 #[derive(Debug)]
 pub struct Helpers {
-    name: &'static str,
+    /// None where the threads keep their priority once nothing needs it.
+    name: Option<String>,
     raised: Vec<i32>,
 }
 /// Helper threads that are realtime: the thread, its place in `REALTIME`, and how many need it.
-/// Encoders on one graphics device share the driver's thread.
+/// Encoders on one graphics device share the driver's thread. An audio cycle waits for this lock, so
+/// nobody holds it while rtkit answers.
 static HELPERS: Mutex<Vec<(i32, usize, usize)>> = Mutex::new(Vec::new());
 impl Helpers {
     /// The threads called `name`, realtime until the last holder is gone. `priority` has to be above that of the
     /// threads which wait for them: equal ones take turns only every 100 ms.
-    pub fn realtime(name: &'static str, priority: i32) -> Self {
-        let mut helpers = HELPERS.lock().unwrap_or_else(|e| e.into_inner());
+    pub fn realtime(name: &str, priority: i32) -> Self {
+        // Two encoders that start together must not both raise a thread.
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let raised = std::fs::read_dir("/proc/self/task")
             .into_iter()
             .flatten()
             .flatten()
             .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
             .filter(|thread| is_called(*thread, name))
-            .filter(|thread| {
-                if let Some(helper) = helpers.iter_mut().find(|helper| helper.0 == *thread) {
-                    helper.2 += 1;
-                    return true;
-                }
-                let slot = raise(*thread, priority);
-                helpers.extend(slot.map(|slot| (*thread, slot, 1)));
-                slot.is_some()
-            })
+            .filter(|thread| Self::hold(*thread, || raise(*thread, priority)))
             .collect();
-        Self { name, raised }
+        Self {
+            name: Some(name.to_owned()),
+            raised,
+        }
+    }
+    /// The calling thread, watched while this lives; that may be dropped on another thread. It
+    /// keeps its priority, and one that has it already asks for nothing: rtkit grants 25 requests
+    /// in 20 seconds, of which each start of a stream takes about a dozen.
+    pub(crate) fn current(priority: i32) -> Self {
+        let thread = thread_id();
+        let held = Self::hold(thread, || {
+            enter(thread, priority, || {
+                (watch::is_realtime(thread) && limit_realtime(false).is_ok())
+                    || make_realtime(thread, priority)
+            })
+        });
+        Self {
+            name: None,
+            raised: held.then_some(thread).into_iter().collect(),
+        }
+    }
+    /// Counts one more that needs the thread; `enter` has it entered in `REALTIME` for the first.
+    fn hold(thread: i32, enter: impl FnOnce() -> Option<usize>) -> bool {
+        let helpers = || HELPERS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(helper) = helpers().iter_mut().find(|helper| helper.0 == thread) {
+            helper.2 += 1;
+            return true;
+        }
+        let slot = enter();
+        helpers().extend(slot.map(|slot| (thread, slot, 1)));
+        slot.is_some()
     }
     pub fn count(&self) -> usize {
         self.raised.len()
@@ -225,7 +259,9 @@ impl Drop for Helpers {
             let (_, slot, _) = helpers.swap_remove(at);
             recovery::arm(slot, 0);
             // It may have ended with what it worked for, and its number may be another's now.
-            if is_called(*thread, self.name) {
+            if let Some(name) = &self.name
+                && is_called(*thread, name)
+            {
                 let _ = set_policy(*thread, libc::SCHED_OTHER | RESET_ON_FORK, 0);
             }
             REALTIME[slot].store(0, Ordering::Release);
@@ -326,7 +362,24 @@ pub(crate) fn set_background(nice: i32, io: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
+    use std::{
+        cell::Cell,
+        time::{Duration, Instant},
+    };
+
+    thread_local! {
+        /// How often this thread asked for realtime priority, and whether it gets an answer.
+        static ASKED: Cell<u32> = const { Cell::new(0) };
+        static GRANT: Cell<fn() -> bool> = const { Cell::new(|| true) };
+    }
+    pub(super) fn granted() -> bool {
+        ASKED.set(ASKED.get() + 1);
+        GRANT.get()()
+    }
+    /// From now on for the requests of the calling thread.
+    pub(super) fn answer(grant: fn() -> bool) {
+        GRANT.set(grant);
+    }
 
     /// The signal puts every raised thread of the process back, so these tests take turns.
     pub(super) fn alone() -> std::sync::MutexGuard<'static, ()> {
@@ -425,6 +478,80 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+    /// PipeWire's data thread, which outlives the streams.
+    #[test]
+    fn a_thread_that_kept_its_priority_asks_only_once() {
+        let _turn = alone();
+        std::thread::spawn(|| {
+            let watched = || {
+                let thread = thread_id();
+                REALTIME
+                    .iter()
+                    .any(|slot| slot.load(Ordering::Acquire) == thread)
+            };
+            // Refused, it stays as it was, and the next stream asks again.
+            answer(|| false);
+            assert_eq!(Helpers::current(5).count(), 0);
+            assert!(!watched() && !watch::is_realtime(thread_id()));
+            answer(|| true);
+            let first = Helpers::current(5);
+            if first.count() == 0 {
+                eprintln!("not run: no realtime priority here");
+                return;
+            }
+            let second = Helpers::current(5);
+            drop(first);
+            assert!(watched());
+            drop(second);
+            assert!(!watched() && watch::is_realtime(thread_id()));
+            // Counted from here: the first realtime thread of a process asks for the watcher's too.
+            ASKED.set(0);
+            answer(|| false);
+            let next = Helpers::current(5);
+            assert_eq!((next.count(), ASKED.get()), (1, 0));
+            assert!(watched() && watch::is_realtime(thread_id()));
+        })
+        .join()
+        .unwrap();
+    }
+    /// An encoder that starts must not hold up a cycle of sound.
+    #[test]
+    fn nobody_waits_for_another_threads_request() {
+        let _turn = alone();
+        let (tell, told) = std::sync::mpsc::channel();
+        let (end, ended) = std::sync::mpsc::channel::<()>();
+        let named = tell.clone();
+        let helper = std::thread::Builder::new()
+            .name("slow helper".into())
+            .spawn(move || {
+                named.send(()).unwrap();
+                let _ = ended.recv();
+            })
+            .unwrap();
+        told.recv().unwrap();
+        static ASKS: Mutex<Option<std::sync::mpsc::Sender<()>>> = Mutex::new(None);
+        *ASKS.lock().unwrap() = Some(tell);
+        const ANSWER: Duration = Duration::from_secs(2);
+        let encoder = std::thread::spawn(|| {
+            answer(|| {
+                let asks = ASKS.lock().unwrap().take();
+                asks.unwrap().send(()).unwrap();
+                std::thread::sleep(ANSWER);
+                false
+            });
+            Helpers::realtime("slow helper", 5).count()
+        });
+        told.recv().unwrap();
+        let start = Instant::now();
+        std::thread::spawn(|| drop(Helpers::current(5)))
+            .join()
+            .unwrap();
+        let waited = start.elapsed();
+        assert_eq!(encoder.join().unwrap(), 0);
+        drop(end);
+        helper.join().unwrap();
+        assert!(waited < ANSWER / 2, "{waited:?}");
     }
     #[test]
     fn a_library_thread_is_raised_and_put_back() {

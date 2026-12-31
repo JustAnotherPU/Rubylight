@@ -91,26 +91,16 @@ impl Session {
                 node: device.node.clone(),
             }),
         };
-        let (runner, ()) = Runner::start("desktop-capture", move |slot, ready| {
+        let open = move |slot: &Slot| {
             let mut options = options;
             let buffers = options.dmabuf.clone();
-            let opened =
-                Source::open(&mut options, device.display.refresh_mhz).and_then(|capture| {
-                    settle(capture, &mut options, &device, software, desktop, slot)
-                });
-            let mut capture = match opened {
-                Ok((capture, route)) => {
-                    tracing::info!(protocol = capture.protocol(), output = ?options.output, encoder = %device.display.adapter, route = route.name(), "capturing through the compositor");
-                    let _ = ready.send(Ok(()));
-                    capture
-                }
-                Err(error) => {
-                    let _ = ready.send(Err(error));
-                    return;
-                }
-            };
-            // Not before the test of the route, which starts an encoder.
-            let _priority = super::Priority::input();
+            let capture = Source::open(&mut options, device.display.refresh_mhz)?;
+            let (capture, route) = settle(capture, &mut options, &device, software, desktop, slot)?;
+            tracing::info!(protocol = capture.protocol(), output = ?options.output, encoder = %device.display.adapter, route = route.name(), "capturing through the compositor");
+            Ok((capture, options, buffers, device))
+        };
+        let runner = Runner::start("desktop-capture", open, move |slot, opened, priority| {
+            let (capture, options, buffers, device) = opened;
             while !slot.stopped() {
                 let cursor = wanted.load(Ordering::Acquire);
                 let refused = options.dmabuf.is_some() && device.through_memory();
@@ -125,30 +115,30 @@ impl Session {
                     options.cursor = cursor;
                     Err(Error::Changed)
                 } else {
-                    step(&mut capture, &device, desktop, slot)
+                    step(capture, device, desktop, slot)
                 };
                 let Err(error) = step else { continue };
                 device.update(|shown| shown.cursor = None);
-                let reopened = match error {
-                    Error::Changed => {
-                        // What stood against GPU buffers may be gone, such as a turned monitor.
-                        if !device.through_memory() {
-                            options.dmabuf.clone_from(&buffers);
-                        }
-                        reopen(&mut options, &device, slot)
-                    }
-                    error => Err(anyhow!(error)),
-                };
-                match reopened {
-                    Ok(Some(next)) => {
-                        capture = next;
-                        refresh(&device);
-                    }
-                    Ok(None) => return,
-                    Err(error) => return slot.fail(error),
+                if !matches!(error, Error::Changed) {
+                    return Err(anyhow!(error));
+                }
+                // What stood against GPU buffers may be gone, such as a turned monitor.
+                if !device.through_memory() {
+                    options.dmabuf.clone_from(buffers);
+                }
+                let reopened = priority.without(|| {
+                    let next = reopen(options, device, slot)?;
+                    Ok::<_, anyhow::Error>(next.map(|next| {
+                        *capture = next;
+                        refresh(device);
+                    }))
+                })?;
+                if reopened.is_none() {
+                    return Ok(());
                 }
             }
             device.update(|shown| shown.cursor = None);
+            Ok(())
         })?;
         Ok(Self {
             runner,
@@ -326,16 +316,16 @@ mod tests {
     fn a_pointer_move_is_no_new_desktop_but_never_hides_one() {
         let (step, steps) = std::sync::mpsc::channel::<Vec<bool>>();
         let (put, done) = std::sync::mpsc::channel();
-        let (runner, ()) = Runner::start("test cast", move |slot, ready| {
-            let _ = ready.send(Ok(()));
+        let run = move |slot: &Slot| {
             for pictures in steps {
                 for desktop in pictures {
                     slot.put(image(desktop));
                 }
                 let _ = put.send(());
             }
-        })
-        .unwrap();
+            Ok(())
+        };
+        let runner = Runner::start("test cast", |_| Ok(()), move |slot, _, _| run(slot)).unwrap();
         let mut session = Session {
             runner,
             cursor: Arc::default(),

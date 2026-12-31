@@ -27,6 +27,9 @@ const VERSION: u8 = 1;
 /// it for a device that is away. Proven together with the native `wake.relay` feature.
 pub const AWAY_WAKE_RELAY_SERVERINFO_FIELD: &str = "AwayWakeRelayVersion";
 
+/// See [`Offered::scroll_points`].
+pub const SCROLL_POINTS_SERVERINFO_FIELD: &str = "ScrollPointsPerNotch";
+
 /// The `ServerCodecModeSupport` bit of HEVC Main10, which Dolby Vision
 /// profile 8 needs.
 const HEVC_MAIN10: u32 = 0x200;
@@ -96,6 +99,10 @@ pub struct Offered {
     pub pipeline_rates: bool,
     /// `DisplayScaleVersion` and the `rlDisplayScale` launch option.
     pub display_scale: bool,
+    /// `ScrollPointsPerNotch`: how many points of its screen the host scrolls for one wheel notch
+    /// (120 units), so a device can scroll the page as far as the fingers go; 0 where the host
+    /// does not know, as on Windows, where each program decides.
+    pub scroll_points: u16,
     /// `SecondScreenVersion` and the `rlSecondScreen` launch option.
     pub second_screen: bool,
     /// `FrameWarpProtocol` 2 and Frame Warp 2's messages (0x5543-0x5546 and 0x5549). The
@@ -209,6 +216,7 @@ impl Offered {
         cursor_shape: false,
         pipeline_rates: false,
         display_scale: false,
+        scroll_points: 0,
         second_screen: false,
         frame_warp: false,
         motion_cover: false,
@@ -302,6 +310,12 @@ impl Offered {
             fields.push((
                 crate::display_policy::DISPLAY_SCALE_SERVERINFO_FIELD,
                 version(),
+            ));
+        }
+        if self.scroll_points != 0 {
+            fields.push((
+                SCROLL_POINTS_SERVERINFO_FIELD,
+                self.scroll_points.to_string(),
             ));
         }
         if self.second_screen {

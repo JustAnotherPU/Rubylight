@@ -1,2 +1,2 @@
-# Tailscale
-- **Streams start with the Tailscale built into Rubylight, too.** If you set up Tailscale in Rubylight's **Network** settings and used the ordinary Tailscale app on your phone, the PC answered, but the stream stopped at "Setting up the stream". Picture, sound, controls and microphone now get through. Only the PC needs the update. Thanks to [@Warkratos](https://github.com/RamazanKara/Rubylight/issues/487) for the report and the support file.
+# Network
+- **Stream over the Tailscale built into Rubylight.** Set it up once under **Network** in Rubylight, use the ordinary Tailscale app on your phone, and play: picture, sound, controls and microphone all get through. Before, the PC answered, but the stream stopped at “Setting up the stream”. Only the PC needs the update. Thanks to [@Warkratos](https://github.com/RamazanKara/Rubylight/issues/487) for the report and the support file.

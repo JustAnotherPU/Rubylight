@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build the release packages: a .deb, an .rpm and an Arch package with the same files.
+# Build the release packages: a .deb, an .rpm and an Arch package with the same files, and the
+# virtual display driver's .deb (packaging/dkms/package-deb.sh).
 #
 #   packaging/linux/package.sh <output directory>
 #
@@ -67,7 +68,7 @@ overrides:
   deb:
     depends: ["libc6 (>= $glibc)", libdrm2, libgbm1, libgcc-s1, libopus0, "libpipewire-0.3-0t64 | libpipewire-0.3-0", libsqlite3-0, libstdc++6, libva2, libva-drm2, libvulkan1, libwayland-client0, libxkbcommon0, pipewire, systemd, udev, wireplumber, xdg-utils]
     recommends: [libcap2-bin, libcap2, pipewire-pulse, pkexec, rtkit, "va-driver-all | va-driver", xdg-desktop-portal]
-    suggests: [bubblewrap, dbus-daemon, libei1, openbox, xterm, xvfb, xwayland]
+    suggests: [bubblewrap, dbus-daemon, libei1, openbox, rubylight-vdisplay-dkms, xterm, xvfb, xwayland]
   rpm:
     depends: ["libc.so.6(GLIBC_$glibc)(64bit)", "libdrm.so.2()(64bit)", "libgbm.so.1()(64bit)", "libgcc_s.so.1()(64bit)", "libopus.so.0()(64bit)", "libpipewire-0.3.so.0()(64bit)", "libsqlite3.so.0()(64bit)", "libstdc++.so.6()(64bit)", "libva.so.2()(64bit)", "libva-drm.so.2()(64bit)", "libvulkan.so.1()(64bit)", "libwayland-client.so.0()(64bit)", "libxkbcommon.so.0()(64bit)", pipewire, systemd, wireplumber, xdg-utils]
     recommends: ["/usr/sbin/setcap", "libpsx.so.2()(64bit)", pipewire-pulseaudio, polkit, rtkit, xdg-desktop-portal]
@@ -93,3 +94,4 @@ name=$out/rubylight-$version-linux-x86_64
 "$work/nfpm" package -f "$work/nfpm.yaml" -p deb -t "$name.deb"
 "$work/nfpm" package -f "$work/nfpm.yaml" -p rpm -t "$name.rpm"
 "$work/nfpm" package -f "$work/nfpm.yaml" -p archlinux -t "$name.pkg.tar.zst"
+packaging/dkms/package-deb.sh "$work/nfpm" "$out"

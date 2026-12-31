@@ -47,7 +47,7 @@ impl Session {
         let software = for_cpu(config);
         let wanted = Arc::new(Wanted::default());
         let (source, shared) = (display.clone(), wanted.clone());
-        let (runner, ()) = Runner::start("display-capture", move |slot, ready| {
+        let open = move |slot: &Slot| {
             let mut state = State {
                 display: source,
                 device,
@@ -58,17 +58,10 @@ impl Session {
                 cursor_serial: 0,
                 image_serial: 0,
             };
-            let opened = state.start(slot);
-            let failed = opened.is_err();
-            let _ = ready.send(opened);
-            if failed {
-                return;
-            }
-            let _priority = super::Priority::input();
-            if let Err(error) = state.run(slot) {
-                slot.fail(error);
-            }
-        })?;
+            state.start(slot)?;
+            Ok(state)
+        };
+        let runner = Runner::start("display-capture", open, |slot, state, _| state.run(slot))?;
         Ok(Some(Self {
             runner,
             wanted,

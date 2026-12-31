@@ -35,7 +35,8 @@ pub(super) struct Source {
     pub(super) thread: Option<thread::JoinHandle<()>>,
 }
 
-/// What the player reads when a capture gave neither a picture nor a reason.
+/// For the console, the session history and the log, when a capture gave neither a picture nor a
+/// reason. A client has given up on the picture by itself by then, after 10 seconds.
 fn start_error(error: std::sync::mpsc::RecvTimeoutError) -> anyhow::Error {
     use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
     match error {

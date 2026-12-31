@@ -40,7 +40,7 @@ BUILT = {'checks', 'windows', 'installed', 'linux-package'}
 BETA, BETA_BUILT = 'beta.yml', {f'build / {job}' for job in BUILT - {'checks'}}
 RED = {'failure', 'timed_out', 'startup_failure', 'action_required'}
 # Nightjar's release run signs with the same account. The other two lead to one.
-LOGINS = (('RamazanKara/nightjar', 'release.yml'), ('RamazanKara/nightjar', 'rc.yml'), (None, 'nightjar-mirror.yml'))
+LOGINS = (('RamazanKara/nightjar', 'release.yml'), ('RamazanKara/nightjar', 'release-build.yml'), (None, 'nightjar-mirror.yml'))
 
 
 class Refused(Exception):
@@ -212,9 +212,16 @@ def before_signing(commit, keep, beta=None):
 
 def others():
     """Refuses while a run is under way that may log in to the same account."""
-    busy = [f'{workflow} run {made["id"]} is {made["status"]}' for repository, workflow in LOGINS
-            for made in api(f'actions/workflows/{workflow}/runs', '.workflow_runs[] | {id, status} | tojson', repository)
-            if made['status'] != 'completed']
+    busy = []
+    for repository, workflow in LOGINS:
+        try:
+            made = api(f'actions/workflows/{workflow}/runs', '.workflow_runs[] | {id, status} | tojson', repository)
+        except RuntimeError as reason:
+            # Nightjar has no such workflow, and so no run of it, until the mirror brought it over. No other missing answer is a no.
+            if workflow != 'release-build.yml' or 'HTTP 404' not in str(reason):
+                raise
+            made = []
+        busy += [f'{workflow} run {run["id"]} is {run["status"]}' for run in made if run['status'] != 'completed']
     if busy:
         raise Refused(f'never two logins at once: {"; ".join(busy)}. Nothing was sent, no login was used. Wait for the end, then run this again')
 

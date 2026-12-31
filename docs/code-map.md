@@ -154,13 +154,14 @@ This table has the areas whose files are named differently, and what their heade
 | Encoder selection and loss | `rust/core/media-policy/src/encoder_policy.rs`, `rust/core/media-policy/src/user_helper.rs`, `rust/linux/graphics/src/encoder.rs`, `rust/linux/graphics/src/device_loss.rs`, `rust/linux/encode/src/lib.rs`. |
 | Private Work desktop | `rust/linux/io/src/workstation/supervisor/`: `card.rs` for the graphics card it may use, `display.rs` for its X server and `screen.rs` for what Xwayland draws on. `identity/modifiers.rs` holds Shift, Ctrl and Alt under Xwayland. `rust/linux/desktop/src/x11/private.rs`, `rust/linux/graphics/src/capture/x11/buffer.rs` and [Linux Work checks](linux.md#verification). |
 | Packages, installer and updates | `packaging/linux/package.sh`, `packaging/linux/install.sh`, `rust/host/stream/src/updater/package.rs`, `rust/host/src/bin/rubylight-update.rs`; `packaging/linux/check-package.sh` tries a package in a container. |
+| Virtual display driver and its packages | `kernel/rubylight-vdisplay/`; its `Kbuild` looks up what a kernel has. `packaging/dkms/stage.sh` lays out the files for `packaging/dkms/PKGBUILD` and `packaging/dkms/package-deb.sh`; `packaging/dkms/deb/build` runs DKMS for each kernel, and `packaging/dkms/check-deb.sh` tries the `.deb` in a container. |
 | Build and console | `packaging/linux/build.sh`, `packaging/linux/stage.sh`, `rust/web/src/lib/schema/linux.ts` and [Linux installation](linux-install.md). |
 
 ### macOS host
 
 | Change | Start here |
 | --- | --- |
-| App, signing and login | [Package the app](../packaging/macos/README.md), `packaging/macos/{main,Menu,Permissions}.swift`, `rust/mac/io/src/{tray,permission}.rs`. Run `python3 -m unittest discover -s packaging/macos` and the Mac IO tests. |
+| App, signing and login | [Package the app](../packaging/macos/README.md), `packaging/macos/{main,Facts,Menu,Permissions,Restart}.swift`, `rust/mac/io/src/{tray,permission}.rs`. Run `python3 -m unittest discover -s packaging/macos` and the Mac IO tests. |
 | Update and rollback | `rust/host/stream/src/updater/macos.rs`, `packaging/macos/Update.swift`, `.github/workflows/macos-host.yml`. Run the stream crate’s `updater::platform` tests on Mac. |
 | Check, build, sign and verify a Mac host release | `packaging/macos/release.py`, on GitHub and on a local Mac. Run `python3 -m unittest discover -s packaging/macos`. |
 | Publish the Mac host cask | [Signing and publication](../packaging/macos/README.md), `rust/release/publish_homebrew.py` and `rust/release/packages.py`. Run `python3 -m unittest discover -s rust/release -p 'test_p*.py'`. |

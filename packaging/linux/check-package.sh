@@ -19,7 +19,7 @@ again() {
 if command -v apt-get >/dev/null; then
 	export DEBIAN_FRONTEND=noninteractive
 	again apt-get update -q -o APT::Update::Error-Mode=any
-	install=(apt-get install -y -q --no-install-recommends curl "$packages"/*.deb)
+	install=(apt-get install -y -q --no-install-recommends curl "$packages"/rubylight-*-linux-x86_64.deb)
 	again "${install[@]}" --download-only
 	remove=(apt-get purge -y -q rubylight)
 elif command -v pacman >/dev/null; then
