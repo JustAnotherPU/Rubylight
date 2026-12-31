@@ -94,6 +94,8 @@ pub struct FakeVhci {
     pub found: Mutex<UsbipProbe>,
     /// Whether the PC is locked.
     pub locked: AtomicBool,
+    /// Whether the driver runs since its first installation without a restart of the PC.
+    pub restart_may_help: AtomicBool,
     /// Whether Rubylight could install the driver on this PC.
     pub installable: AtomicBool,
     /// How an installation ends. It waits for the answer; without one here nothing may be
@@ -126,6 +128,7 @@ impl FakeVhci {
         let vhci = Arc::new(Self {
             found: Mutex::new(if ready { working_driver() } else { no_driver() }),
             locked: AtomicBool::new(false),
+            restart_may_help: AtomicBool::new(false),
             installable: AtomicBool::new(true),
             installs: Mutex::default(),
             failed_detaches: AtomicUsize::new(script.failed_detaches),
@@ -181,6 +184,9 @@ impl Vhci for FakeVhci {
     fn driver(&self) -> Driver {
         self.checks.fetch_add(1, Ordering::Relaxed);
         diagnose(&self.found.lock().unwrap()).driver()
+    }
+    fn restart_may_help(&self) -> bool {
+        self.restart_may_help.load(Ordering::Relaxed)
     }
     fn is_driver(&self, peer: SocketAddr, relay: SocketAddr) -> Result<bool> {
         assert!(relay.ip().is_loopback());

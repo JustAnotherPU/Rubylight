@@ -2350,6 +2350,7 @@
 "If 4K HDR feels slower, try D3D11.": "4K HDR이 더 느리게 느껴지면 D3D11을 사용해 보세요.",
 "If <device/> rejected the PIN, start pairing on that device again and enter the new PIN here.": "<device/>에서 PIN이 거부되었다면 그 기기에서 페어링을 다시 시작하고 새 PIN을 여기에 입력하세요.",
 "If Steam was already open, games may start without the limit. Put this into the game’s launch options in Steam:": "Steam이 이미 열려 있었다면 게임이 제한 없이 시작될 수 있습니다. Steam에서 게임의 실행 옵션에 다음을 입력하세요:",
+"If a USB device does not appear, restart this PC once.": "USB 장치가 나타나지 않으면 이 PC를 한 번 다시 시작하세요.",
 "If a game drifts the camera or cursor with no input, switch to DualSense with waveform haptics (USB/IP) or Xbox Series.": "입력이 없는데 게임의 카메라나 커서가 저절로 움직이면 파형 햅틱 지원 DualSense(USB/IP)나 Xbox Series로 바꾸세요.",
 "If a physical monitor lacks the requested resolution, Rubylight keeps its native mode and scales the video. Virtual displays always match the client unless Fixed resolution is chosen.": "물리 모니터가 요청받은 해상도를 지원하지 않으면 Rubylight가 기본 모드를 유지하고 영상 크기를 조절합니다. ‘고정 해상도’를 선택하지 않으면 가상 디스플레이는 항상 클라이언트에 맞춥니다.",
 "If another program uses this port, the motion server does not start and the console shows a warning.": "다른 프로그램이 이 포트를 사용하면 모션 서버가 시작되지 않고 웹 UI에 경고가 표시됩니다.",

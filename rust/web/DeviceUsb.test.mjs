@@ -94,6 +94,13 @@ test('one line says what USB devices are for until this PC takes them', () => {
   for (const host of ['ready', 'needs_restart', 'off', null]) assert.doesNotMatch(panel({ host }), line, String(host));
 });
 
+test('after a first installation the page names the restart as what to try, only while it is ready', () => {
+  const line = /If a USB device does not appear, restart this PC once\./;
+  assert.match(panel({ host: 'ready', restartMayHelp: true }), line);
+  assert.doesNotMatch(panel({ host: 'ready' }), line);
+  for (const host of ['needs_setup', 'needs_restart', 'off']) assert.doesNotMatch(panel({ host, restartMayHelp: true }), line, host);
+});
+
 test('this PC needs one press before it takes a device, and is a switch afterwards', () => {
   const toggle = /type="checkbox"/;
   assert.match(panel({ host: 'needs_setup' }), /This PC[\s\S]*Needs one step[\s\S]*Set up/);
