@@ -111,6 +111,7 @@
       kind === 'commands' ||
       kind === 'server-commands' ||
       kind === 'folders' ||
+      kind === 'display-sizes' ||
       kind === 'rom-profiles',
   );
   /** Wide controls (and paths with their folder browser) go under the text instead of in the control column. */

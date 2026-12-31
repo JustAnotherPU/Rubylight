@@ -48,6 +48,7 @@ mod xinputhid_target;
 
 pub use administrator::{administrator_needed, limit_gamepad};
 pub use butterpollo_session::gamepad_thread::PadReport;
+pub(crate) use desktop::on_players_desktop;
 pub use desktop::{
     desktop_refused, follow_input_desktop, input_desktop_name, keep_on_input_desktop,
     on_input_desktop, secure_desktop_shown,
