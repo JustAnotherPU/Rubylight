@@ -21,7 +21,7 @@ Rubylight, called Butterpollo until rc.29, is written in Rust: host, native help
 
 #### Thank you!
 
-Thanks to **JackRushante** (@JackRushante, [#505](https://github.com/RamazanKara/Rubylight/pull/505)), whose first contribution keeps text steady on a quiet PyroWave desktop. Welcome!
+Thanks to **JackRushante** (@JackRushante, [#505](https://github.com/RamazanKara/Rubylight/pull/505)), whose first contribution keeps text steady on a quiet PyroWave desktop, and to **Ricardo Silva** (@rtlsilva, [#510](https://github.com/RamazanKara/Rubylight/pull/510)), whose first contribution brings back the covers of games that came over from Vibepollo or Apollo. Welcome, both of you!
 
 **Your reports made this version better:**
 
@@ -39,6 +39,7 @@ Nightjar 8.3.1 has changes by **NickMagic25**, **JustAnotherPU**, **Randy Kim**,
 - **Windows Firewall in the way? One click lets your devices through.** Home says so when Rubylight's own firewall rules keep devices from finding your PC, and **Allow Rubylight** puts it right: it turns off the rules that shut Rubylight out, tells you their names, and adds its own again. Rules you made for single ports or devices stay as they are.
 - **“Ready to play” as soon as you are.** Home no longer warns about a codec your graphics card was built without, and what Rubylight merely chose for you no longer looks like a fault: it is listed under **Good to know**. Work appears on Home once you have set it up. Until then it is in the menu.
 - **Something wrong? A useful report in two clicks.** Under **Help → Report a problem**, one button saves the support bundle and the other opens a report that already names your version, system and graphics card. Say what happened and on which device, drop the file in and send it. Before, the form asked for twelve things.
+- **Your covers come along from Vibepollo and Apollo.** Games you brought over showed the default cover, and Home warned about a network path. Now they show their own covers again, also if you moved to Rubylight before this version. Thanks to **Ricardo Silva** (@rtlsilva, [#510](https://github.com/RamazanKara/Rubylight/pull/510)).
 
 #### Smoother games
 
