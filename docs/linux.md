@@ -112,7 +112,8 @@ openSUSE Tumbleweed and Arch. Its packages appear in the downloads of each
 [release](https://github.com/RamazanKara/Rubylight/releases/latest) once the
 separate Gamescope job attaches them; `SHA256SUMS-gamescope` lists them. If a
 package is not there yet, the release is still valid and that job can be
-re-run. HDR and frame pacing need Vulkan loader 1.3.296 or newer; Ubuntu
+re-run. Install it once by hand: from then on it is
+[updated together with Rubylight](linux-install.md#update). HDR and frame pacing need Vulkan loader 1.3.296 or newer; Ubuntu
 24.04's 1.3.275 loader is older, so Vulkan games that use the system's loader
 get neither. Steam games in a current Steam Runtime Sniper container
 (2026-08-11 / pressure-vessel 0.20260326.0 or newer) bring their own. It can
