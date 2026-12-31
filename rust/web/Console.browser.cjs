@@ -1040,8 +1040,10 @@ test('Home keeps ordinary streaming separate from Work setup and protects edits 
   const main = page.getByRole('main');
   await main.getByRole('heading', { name: 'Ready to play' }).waitFor();
   assert.equal(reads, 0, 'Windows discovery belongs to Work');
-  const work = main.getByRole('link', { name: /Work.*Check availability/ });
-  await work.press('Enter');
+  // Until Work is set up on this PC, Home is about games: Work has its page in the menu.
+  assert.equal(await main.getByRole('navigation', { name: 'Work' }).count(), 0);
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('link', { name: 'Work', exact: true }).press('Enter');
   await main.getByRole('heading', { name: 'Set up Work' }).waitFor();
   await main.getByRole('heading', { name: 'Device access' }).waitFor();
   const button = await main.getByRole('button', { name: 'Set up', exact: true }).boundingBox();
@@ -1429,7 +1431,8 @@ test('Home offers one PIN entry for a pending request, with the permission contr
     await page.goto(base + '/');
     await page.getByLabel(paired_devices ? 'PIN for Tablet' : 'PIN shown on Tablet', { exact: true }).waitFor();
     assert.equal(await page.getByPlaceholder('PIN', { exact: true }).count(), 1);
-    if (!paired_devices) await page.getByText('The first device gets Everything. Work needs separate permission.').waitFor();
+    if (!paired_devices) await page.getByText('The first device can play, share the clipboard, run PC commands and approve new devices. Change that any time in Devices.').waitFor();
+    assert.equal(await page.getByRole('link', { name: 'rubylight.de/nightjar' }).count(), 0, 'a device that asks has the app');
   }
 });
 
@@ -1441,8 +1444,8 @@ test('a device that pairs while Home shows the code becomes its card, and Home i
   await page.goto(base + '/');
   const hero = page.getByRole('region', { name: 'PC status' });
   await hero.getByRole('heading', { name: 'Let’s connect your device', exact: true }).waitFor();
-  // The first device gets everything, so there is nothing to choose yet.
-  await hero.getByText('The first device gets Everything. Work needs separate permission.').waitFor();
+  // What the first device may do is fixed, so there is nothing to choose yet.
+  await hero.getByText('The first device can play, share the clipboard, run PC commands and approve new devices. Change that any time in Devices.').waitFor();
   assert.equal(await page.getByRole('group', { name: 'This device can' }).count(), 0);
   clients.push({ uuid: 'pixel', name: 'Pixel 9', enabled: true, perm: 0x071f1f00 });
   metadata.paired_devices = 1;
@@ -1949,13 +1952,67 @@ test('QR and PIN methods switch by touch, and a locked PIN link never changes ho
   assert(writes.every(path => path === '/api/pairing/qr'));
 });
 
+test('a newcomer gets the app from its code first, then the code that pairs, and keeps the keyboard throughout', async t => {
+  const { page } = await fixture(t, { clients: [],
+    metadata: { paired_devices: 0, capture_status: { virtual_display_configured: false, displays: [{ active: true, display_name: 'Monitor' }] } } });
+  await page.goto(base + '/');
+  const hero = page.getByRole('region', { name: 'PC status' });
+  const pairing = hero.getByRole('heading', { name: 'Scan with Nightjar', exact: true });
+  await pairing.waitFor();
+  assert.equal(await hero.getByRole('link', { name: 'rubylight.de/nightjar' }).getAttribute('href'), 'https://rubylight.de/nightjar');
+  await hero.getByRole('button', { name: 'Show its QR code' }).press('Enter');
+  const camera = hero.getByRole('heading', { name: 'Scan with the device’s camera', exact: true });
+  await camera.waitFor();
+  assert(await focused(camera));
+  await hero.getByRole('img', { name: 'QR code for rubylight.de/nightjar' }).waitFor();
+  assert.equal(await pairing.count(), 0, 'one code at a time');
+  await hero.getByRole('button', { name: 'Scan QR code' }).press('Enter');
+  await pairing.waitFor();
+  assert(await focused(pairing));
+  assert.equal(await camera.count(), 0);
+});
+
+test('Home lets devices through Windows Firewall after one question, then goes on to pairing', async t => {
+  const { page, writes, metadata } = await fixture(t, { clients: [],
+    metadata: { paired_devices: 0, capture_status: { virtual_display_configured: false, displays: [{ active: true, display_name: 'Monitor' }] },
+      warnings: [{ code: 'firewall_rules', message: 'Windows Firewall rule "butterpollo.exe" blocks incoming connections to the host.' }] },
+    api: (method, path) => {
+      if (method !== 'POST' || path !== '/api/firewall/allow') return null;
+      metadata.warnings = [];
+      return { json: { status: true, turned_off: ['butterpollo.exe'] } };
+    } });
+  const asked = () => writes.filter(path => path === '/api/firewall/allow').length;
+  await page.goto(base + '/');
+  const hero = page.getByRole('region', { name: 'PC status' });
+  await hero.getByRole('heading', { name: 'Windows Firewall blocks Rubylight', exact: true }).waitFor();
+  const code = hero.getByRole('heading', { name: 'Scan with Nightjar', exact: true });
+  assert.equal(await code.count(), 0, 'no code to scan while no device gets through');
+  const allow = hero.getByRole('button', { name: 'Allow Rubylight' });
+  await allow.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText(/on every network this PC is on.*completely are turned off\. All other rules stay/).waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(asked(), 0);
+  await allow.press('Enter');
+  await dialog.getByRole('button', { name: 'Allow Rubylight' }).click();
+  await code.waitFor();
+  await page.getByText('Turned off in Windows Firewall: butterpollo.exe', { exact: true }).waitFor();
+  assert.equal(asked(), 1);
+});
+
+/** A pairing code that says which one it is: on the PC itself the page has no link to tell by. */
+const pairingCode = (address, count) => ({
+  address, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><title>code-${count}</title></svg>`, uri: `rubylight://pair?fixture=${count}`,
+});
+const shownCode = (page, count) => page.locator(`img[src*="code-${count}"]`);
+
 /** A host whose codes keep the access they were made with; `asked` is what each request wanted. */
 function pairingCodes(asked, more) {
   return (method, path, request) => {
     if (path === '/api/pairing/qr') {
       asked.push(request.postDataJSON().access);
-      return { json: { status: true, name: 'Fixture host', expires_in_seconds: 180, codes: [{ address: '127.0.0.1',
-        svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>', uri: `rubylight://pair?fixture=${asked.length}` }] } };
+      return { json: { status: true, name: 'Fixture host', expires_in_seconds: 180, codes: [pairingCode('127.0.0.1', asked.length)] } };
     }
     return more?.(method, path);
   };
@@ -1970,19 +2027,14 @@ test('unpairing every device while a code shows replaces it with one for the fir
     return { json: { status: true } };
   }) });
   await page.goto(base + '/devices?pair=qr');
-  const link = page.getByRole('link', { name: 'Open in Nightjar' });
-  await link.waitFor();
-  const before = await link.getAttribute('href');
+  await shownCode(page, 1).waitFor();
   await page.locator('summary', { hasText: 'Manage' }).click();
   await page.getByRole('button', { name: 'Unpair all' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Unpair all', exact: true }).click();
-  // The page now promises the next device everything, which the code for a later one never gives.
-  await page.getByText(/^The first device gets Everything\./).waitFor();
+  // The page now promises what the first device gets, which the code for a later one never gives.
+  await page.getByText(/^The first device can play, /).waitFor();
   assert.equal(await page.locator('summary', { hasText: 'Pairing access' }).count(), 0);
-  await page.waitForFunction(old => {
-    const now = document.querySelector('a[href^="rubylight:"]')?.getAttribute('href');
-    return now && now !== old;
-  }, before);
+  await shownCode(page, 2).waitFor();
 });
 
 test('the access choice goes with the last device, although the console’s own stays listed', async t => {
@@ -1991,15 +2043,15 @@ test('the access choice goes with the last device, although the console’s own 
   const { page, metadata } = await fixture(t, { clients, api: pairingCodes(asked) });
   await page.clock.install();
   await page.goto(base + '/devices?pair=qr');
-  await page.locator('a[href="rubylight://pair?fixture=1"]').waitFor();
+  await shownCode(page, 1).waitFor();
   const choice = page.locator('summary', { hasText: 'Pairing access' });
   await choice.click();
   await page.getByRole('radio', { name: /^Watch only/ }).check();
-  await page.locator('a[href="rubylight://pair?fixture=2"]').waitFor();
+  await shownCode(page, 2).waitFor();
   clients.shift();
   metadata.paired_devices = 0;
   await page.clock.runFor(5_100);
-  await page.locator('a[href="rubylight://pair?fixture=3"]').waitFor();
+  await shownCode(page, 3).waitFor();
   assert.equal(await choice.count(), 0);
   assert.deepEqual(asked, ['play', 'view', 'play']);
 });
@@ -2010,14 +2062,14 @@ test('a Watch only link sent to someone does not choose for the next device', as
   await page.goto(base + '/devices');
   const pair = page.getByRole('button', { name: 'Pair a device', exact: true });
   await pair.click();
-  await page.getByRole('link', { name: 'Open in Nightjar' }).waitFor();
+  await shownCode(page, 1).waitFor();
   const choice = page.locator('summary', { hasText: 'Pairing access' });
   await choice.click();
   await page.getByRole('radio', { name: /^Watch only/ }).check();
-  await page.waitForFunction(() => document.querySelector('a[href="rubylight://pair?fixture=2"]'));
+  await shownCode(page, 2).waitFor();
   await page.getByRole('button', { name: 'Close pairing', exact: true }).click();
   await pair.click();
-  await page.waitForFunction(() => document.querySelector('a[href="rubylight://pair?fixture=3"]'));
+  await shownCode(page, 3).waitFor();
   assert.match(await choice.innerText(), /Play games/);
   assert.deepEqual(asked, ['play', 'view', 'play']);
 });
@@ -3325,15 +3377,12 @@ test('QR replacement removes the old image and links during loading, failure and
       await replacement.promise;
       return route.fulfill({ status: 503, json: { error: 'Offline' } });
     }
-    return route.fulfill({ json: { status: true, expires_in_seconds: 180, codes: [{
-      address: 'fixture', svg: '<svg xmlns="http://www.w3.org/2000/svg"/>', uri: 'rubylight://pair?' + requests,
-    }] } });
+    return route.fulfill({ json: { status: true, expires_in_seconds: 180, codes: [pairingCode('fixture', requests)] } });
   });
   await page.clock.install();
   await page.goto(base + '/devices?pair=qr');
   const qr = page.locator('#qr-method');
-  const link = qr.getByRole('link', { name: 'Open in Nightjar' });
-  await link.waitFor();
+  await shownCode(qr, 1).waitFor();
   const frame = qr.locator('.frame');
   const height = await frame.evaluate(node => node.offsetHeight);
   async function empty() {
@@ -3350,14 +3399,12 @@ test('QR replacement removes the old image and links during loading, failure and
   await retry.waitFor();
   await empty();
   await retry.click();
-  await link.waitFor();
-  assert.equal(await link.getAttribute('href'), 'rubylight://pair?3');
+  await shownCode(qr, 3).waitFor();
   await page.clock.fastForward(181000);
   const renew = qr.getByRole('button', { name: 'Show a new code' });
   await renew.waitFor();
   assert.equal(requests, 3);
-  assert.equal(await link.count(), 0);
+  assert.equal(await qr.getByText('Copy pairing link').count(), 0, 'nothing to copy from an expired code');
   await renew.click();
-  await link.waitFor();
-  assert.equal(await link.getAttribute('href'), 'rubylight://pair?4');
+  await shownCode(qr, 4).waitFor();
 });

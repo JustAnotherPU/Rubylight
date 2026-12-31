@@ -8,6 +8,7 @@
   import Button from '../Button.svelte';
   import CopyButton from '../CopyButton.svelte';
   import type { PairingAccess } from '../../lib/api';
+  import { loopback } from '../../lib/guests';
   import { QrRequest } from './qr-request.svelte';
   import { SAMPLE_QR } from './sample-qr';
 
@@ -111,7 +112,8 @@
       </div>
       <div class="actions">
         <CopyButton value={code.uri} label="Copy pairing link" what="the pairing link" showLabel />
-        <Button size="sm" href={code.uri}>Open in Nightjar</Button>
+        <!-- On this PC nothing opens it: the app is on the device that plays. -->
+        {#if !loopback(location.hostname)}<Button size="sm" href={code.uri}>Open in Nightjar</Button>{/if}
       </div>
     {/if}
     {#if codes.length > 1 && !lock}

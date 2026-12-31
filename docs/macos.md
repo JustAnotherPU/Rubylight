@@ -36,7 +36,9 @@ A Windows executable alone does not tell Rubylight which bottle to use.
    **Open Anyway**. Confirm and enter your Mac login password if asked.
    [Apple says](https://support.apple.com/guide/mac-help/mh40616/mac) the button stays for
    about an hour after you try to open the app. Stop if macOS reports damage or malware.
-3. The console opens in your browser. Set a password and pair a device. Rubylight lives in
+3. The console opens in your browser, which warns once, because the page comes from your own Mac.
+   In Safari choose **Show Details**, then **visit this website**; in other browsers **Advanced**,
+   then continue to localhost. Set a password and pair a device. Rubylight lives in
    the menu bar. Use **Open Rubylight** to return to the console and **Notifications** to
    allow pairing requests and problem alerts.
 4. Choose **Start at login** in the menu if you want Rubylight whenever you sign in.

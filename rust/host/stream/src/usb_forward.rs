@@ -39,7 +39,12 @@ pub use relay::Attached;
 const READY_FOR: Duration = Duration::from_secs(10);
 /// How long the control loop waits to hear whether the PC is locked; it usually takes under a
 /// millisecond. After that the request waits as on a locked PC and the next pass looks again.
-const LOCK_WAIT: Duration = Duration::from_millis(50);
+/// Tests ask a made-up PC and need its answer, however busy the real one is.
+const LOCK_WAIT: Duration = if cfg!(any(test, feature = "test-support")) {
+    Duration::from_secs(10)
+} else {
+    Duration::from_millis(50)
+};
 /// How many devices one client may ask for within [`ATTEMPTS_WITHIN`]: a hub full at the start of
 /// a stream and some plugging about, not a program trying one description after the other.
 const ATTEMPTS: usize = 20;

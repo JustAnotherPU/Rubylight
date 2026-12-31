@@ -492,8 +492,7 @@ pub(crate) fn restore(h: &Host, failed: bool) {
     // Quit can beat the next housekeeping tick, even during teardown.
     let unstarted = saved.unstarted();
     let Parked {
-        #[cfg_attr(not(windows), expect(unused_mut))]
-        mut app,
+        app,
         suspended,
         was_paused,
         displays,
@@ -505,10 +504,6 @@ pub(crate) fn restore(h: &Host, failed: bool) {
     *h.confirmations.lock().unwrap() = Default::default();
     h.quick_suspend.returns.fetch_add(1, Ordering::Release);
     let app_id = app.id;
-    #[cfg(windows)]
-    if let Some((_, windows)) = &mut app.displaced {
-        windows.forget_input();
-    }
     *current = Some(app);
     *slot = Some(suspended);
     h.quick_suspend.changed(&slot);
