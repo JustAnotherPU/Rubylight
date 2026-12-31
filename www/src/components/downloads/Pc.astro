@@ -175,7 +175,8 @@ const { iphone } = downloadText[lang].here.on
         </div>
         <div>
           <SetupArt t={t.setup} version={version(setup.release)} />
-          <dl class="asks" aria-label={t.setup.asks}>
+          <p class="small options" id="setup-options" set:html={t.setup.options} />
+          <dl class="asks" aria-labelledby="setup-options">
             {t.setup.questions.map((question) => <div><dt lang="en">{question.says}</dt><dd>{question.means}</dd></div>)}
           </dl>
         </div>
@@ -525,7 +526,10 @@ const { iphone } = downloadText[lang].here.on
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-5) clamp(20px, 2.4vw, 36px);
-    margin-block-start: clamp(28px, 3vw, 44px);
+  }
+
+  .options {
+    margin-block: clamp(28px, 3vw, 44px) var(--space-3);
   }
 
   dt {

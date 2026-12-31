@@ -102,11 +102,11 @@ const en = {
 
   setup: {
     title: 'Let setup do the rest',
-    text: ['Choose <b>Next</b>: the defaults fit. After that, your games are ready for every screen in the house.'],
+    text: ['Choose <b>Install Rubylight</b>: the defaults fit. After that, your games are ready for every screen in the house.'],
     small:
       'Setup adds a virtual display, a virtual controller, a firewall rule, and a service that starts Rubylight with Windows. Before it begins, it names the certificates that come with them.',
-    picture: 'Setup’s first window: “Install Rubylight”, with the install folder, a box for the virtual controller’s driver and the button “Next”.',
-    asks: 'What it asks',
+    picture: 'Setup’s first window: “Install Rubylight”, with the install folder and the buttons “Install Rubylight”, “Change folder…” and “Options…”.',
+    options: 'Want to decide more? Choose <b>Options…</b> there:',
     questions: [
       { says: 'Install the virtual gamepad driver for controllers', means: 'With it, you play with a controller. The box is checked already.' },
       { says: 'Install USB audio and haptics support', means: 'For your microphone without Steam, and for fine vibration and sound on a DualSense or Steam Deck.' },
@@ -315,12 +315,12 @@ const de: PcText = {
 
   setup: {
     title: 'Lass das Setup machen',
-    text: ['Klick auf <b lang="en">Next</b>: Die Vorgaben passen. Danach sind deine Spiele für jeden Bildschirm im Haus bereit.'],
+    text: ['Klick auf <b lang="en">Install Rubylight</b>: Die Vorgaben passen. Danach sind deine Spiele für jeden Bildschirm im Haus bereit.'],
     small:
       'Das Setup spricht Englisch. Es richtet ein virtuelles Display, einen virtuellen Controller, eine Firewallregel und einen Dienst ein, der Rubylight mit Windows startet. Bevor es losgeht, nennt es die Zertifikate, die dazukommen.',
     picture:
-      'Das erste Fenster des Setups auf Englisch: „Install Rubylight“, mit dem Ordner, einem Häkchen für den Treiber des virtuellen Controllers und der Schaltfläche „Next“.',
-    asks: 'Was es fragt',
+      'Das erste Fenster des Setups auf Englisch: „Install Rubylight“, mit dem Ordner und den Schaltflächen „Install Rubylight“, „Change folder…“ und „Options…“.',
+    options: 'Du willst mehr festlegen? Klick dort auf <b lang="en">Options…</b>:',
     questions: [
       { says: 'Install the virtual gamepad driver for controllers', means: 'Damit spielst du mit einem Controller. Das Häkchen ist schon gesetzt.' },
       { says: 'Install USB audio and haptics support', means: 'Für dein Mikrofon ohne Steam und für die feine Vibration und den Ton von DualSense und Steam Deck.' },

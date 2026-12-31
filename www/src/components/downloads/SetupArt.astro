@@ -23,8 +23,7 @@ const { t, version } = Astro.props
       </div>
     </div>
     <Fragment slot="foot">
-      <span class="tick"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" rx="3"></rect><path d="m4 8.4 2.7 2.7L12 5.6"></path></svg>Install the virtual gamepad driver for controllers</span>
-      <span class="push main">Next</span><span class="push">Change folder…</span><span class="push">Cancel</span>
+      <span class="push main">Install Rubylight</span><span class="push">Change folder…</span><span class="push">Options…</span><span class="push">Cancel</span>
     </Fragment>
   </Window>
 </Scene>
@@ -49,27 +48,6 @@ const { t, version } = Astro.props
     font-size: 20px;
     font-weight: 500;
     line-height: 1.25;
-  }
-
-  .tick {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    flex: 1 1 100%;
-    margin-block-end: 4px;
-    line-height: 1.3;
-  }
-
-  .tick svg {
-    flex: none;
-  }
-
-  .tick rect {
-    fill: var(--ink);
-  }
-
-  .tick path {
-    stroke: var(--bg);
   }
 
   .push {
