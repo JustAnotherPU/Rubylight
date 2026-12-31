@@ -25,6 +25,14 @@ pub fn cut(picture: &mut Vec<u8>, real: usize, codec: u8) {
     }
 }
 
+/// `picture`, an encoded HEVC access unit, without the padding that ends it.
+pub fn without_hevc_padding(picture: &[u8]) -> &[u8] {
+    match picture.iter().rposition(|&byte| byte != 0) {
+        Some(last) => &picture[..without_filler(&picture[..=last], &[0x4C, 0x01])],
+        None => picture,
+    }
+}
+
 /// The length of an Annex-B picture without the filler units (`header`) that end it.
 fn without_filler(picture: &[u8], header: &[u8]) -> usize {
     let mut rest = picture;

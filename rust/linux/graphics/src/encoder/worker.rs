@@ -663,11 +663,15 @@ fn copy_packet(av1: bool, packet: &native::Packet<'_>, whole: Option<Vec<u8>>) -
 }
 
 /// Leaves out what a constant rate fills a finished HEVC picture up with, which only costs the
-/// link: one filler unit at the end, as long as the rest of the picture's share.
-fn leave_out_padding(padded: bool, bytes: &mut Vec<u8>) {
-    if padded {
-        let real = bytes.iter().rposition(|&byte| byte != 0);
-        encoder_padding::cut(bytes, real.map_or(0, |last| last + 1), 1);
+/// link: one filler unit at the end, as long as the rest of the picture's share. Before the copy,
+/// or a still picture of 2 KB would hold 170 KB for as long as the recorder keeps it.
+fn leave_out_padding(padded: bool, packet: native::Packet<'_>) -> native::Packet<'_> {
+    if !padded || !packet.last {
+        return packet;
+    }
+    native::Packet {
+        data: encoder_padding::without_hevc_padding(packet.data),
+        ..packet
     }
 }
 
@@ -686,8 +690,8 @@ impl Encoding {
         };
         let mut tail = None;
         let result = self.active.encoder.drain_nvenc(&mut |packet| {
-            let mut bytes = copy_packet(self.av1, &packet, None);
-            leave_out_padding(self.padded, &mut bytes);
+            let packet = leave_out_padding(self.padded, packet);
+            let bytes = copy_packet(self.av1, &packet, None);
             tail = Some(stamp.piece(bytes, Unit::Whole, packet.keyframe));
         });
         // A failed submission may already have torn down the codec. In that
@@ -891,21 +895,20 @@ impl Encoding {
         let stamp = Stamp::output(prior, current);
         let mut emitted_idr = false;
         let mut emit = |packet: native::Packet<'_>| {
+            let packet = leave_out_padding(padded, packet);
             emitted_idr |= packet.keyframe;
             let ends = packet.last && !std::mem::replace(finished, true);
             if joined || packet.keyframe || whole.is_some() || (packet.last && index == 0) {
-                let mut bytes = copy_packet(av1, &packet, whole.take());
+                let bytes = copy_packet(av1, &packet, whole.take());
                 if packet.last {
-                    leave_out_padding(padded, &mut bytes);
                     shared.deliver(stamp.piece(bytes, Unit::Whole, packet.keyframe), ends);
                 } else {
                     whole = Some(bytes);
                 }
                 return;
             }
-            let mut bytes = copy_packet(av1, &packet, None);
+            let bytes = copy_packet(av1, &packet, None);
             let unit = if packet.last {
-                leave_out_padding(padded, &mut bytes);
                 Unit::Last { index }
             } else {
                 Unit::Slice { index }
@@ -1018,15 +1021,25 @@ mod tests {
         let picture = [0, 0, 0, 1, 0x02, 0x01, 0xD0, 0x24, 0x80];
         let filler = [&[0, 0, 0, 1, 0x4C, 1][..], &[0xFF; 170_000], &[0x80]].concat();
         let written = [&picture[..], &filler].concat();
-        let mut bytes = written.clone();
-        leave_out_padding(true, &mut bytes);
-        assert!(bytes == picture, "{} bytes", bytes.len());
-        leave_out_padding(true, &mut bytes);
-        assert_eq!(bytes, picture);
-        // Every other encoder's pictures go out as they are.
-        bytes.clone_from(&written);
-        leave_out_padding(false, &mut bytes);
-        assert!(bytes == written);
+        let packet = |last| native::Packet {
+            data: &written,
+            last,
+            keyframe: false,
+        };
+        let left = leave_out_padding(true, packet(true));
+        assert_eq!(left.data, picture);
+        // Only the picture itself is copied: what is kept takes no more room than it needs.
+        assert!(copy_packet(false, &left, None).capacity() < written.len());
+        assert_eq!(leave_out_padding(true, left).data, picture);
+        // Every other encoder's pictures go out as they are, and so does all but the last piece.
+        assert!(leave_out_padding(false, packet(true)).data == written);
+        assert!(leave_out_padding(true, packet(false)).data == written);
+        let zeros = native::Packet {
+            data: &[0; 9],
+            last: true,
+            keyframe: false,
+        };
+        assert_eq!(leave_out_padding(true, zeros).data, [0; 9]);
     }
 
     #[test]
