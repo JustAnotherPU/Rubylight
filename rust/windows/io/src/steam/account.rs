@@ -130,6 +130,12 @@ fn client_in(key: Option<&str>, processes: &[Process]) -> Client {
     }
 }
 
+/// The game that Steam says runs, 0 for none.
+pub fn running_app() -> Option<u32> {
+    let key = key().ok()?;
+    as_session_user_strict(|| number(&key, "RunningAppID"))?
+}
+
 /// Whether the running Steam says a game runs; none when it does not say.
 pub fn game_runs() -> Option<bool> {
     game_runs_in(&key().ok()?)
