@@ -518,7 +518,8 @@ impl Drop for Route {
         if managed {
             // The default moves first, so programs go straight to it and not to a third device.
             if let Err(error) = restore(&self.directory, JOURNAL, false) {
-                tracing::warn!(error = %format!("{error:#}"), "the audio device was not restored; trying again when PipeWire changes");
+                tracing::warn!(error = %format!("{error:#}"), "the audio device was not restored; trying again when PipeWire is back");
+                restore_later();
             } else if let Err(error) = hooks::mark_audio(false) {
                 tracing::warn!(%error, "the audio recovery mark was not cleared");
             }
@@ -571,6 +572,17 @@ pub fn warm_steam_speakers(_config: &Config, _directory: &Path) {
 const RETRY: Duration = Duration::from_secs(1);
 const RETRY_LONGEST: Duration = Duration::from_secs(8);
 
+/// Wakes the watch below, if there is one.
+static RESTORE_LATER: Mutex<Option<std::sync::mpsc::Sender<bool>>> = Mutex::new(None);
+/// A stream ended and could not put a device back: only now may the watch do it, and PipeWire may
+/// have gone long before, with nobody left to hear of its return.
+fn restore_later() {
+    let watch = RESTORE_LATER.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(watch) = &*watch {
+        let _ = watch.send(false);
+    }
+}
+
 /// Retries restores that failed, whenever PipeWire's devices change and until PipeWire is back.
 pub struct PendingRestoreWatch {
     stop: std::sync::mpsc::Sender<bool>,
@@ -580,6 +592,7 @@ impl PendingRestoreWatch {
     pub fn start(directory: PathBuf) -> Self {
         let (stop, wake) = std::sync::mpsc::channel();
         let changed = stop.clone();
+        *RESTORE_LATER.lock().unwrap_or_else(PoisonError::into_inner) = Some(stop.clone());
         let thread = std::thread::Builder::new()
             .name("audio-restore".into())
             .spawn(move || {

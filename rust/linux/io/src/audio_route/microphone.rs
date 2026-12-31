@@ -61,7 +61,8 @@ impl Drop for MicrophoneRoute {
             let restored = restore(&self.directory, JOURNAL, true)
                 .and_then(|()| hooks::mark_microphone(false));
             if let Err(error) = restored {
-                tracing::warn!(error = %format!("{error:#}"), "the recording device was not restored");
+                tracing::warn!(error = %format!("{error:#}"), "the recording device was not restored; trying again when PipeWire is back");
+                restore_later();
             }
         }
     }

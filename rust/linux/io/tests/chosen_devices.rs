@@ -274,24 +274,46 @@ fn the_choice_survives_the_session_manager(directory: &Path, server: &mut pipewi
     choose(DESK);
     wait_for("the old default", || is_default(DESK));
 
+    // PipeWire itself goes during a stream, and is still away when the stream ends.
     let watch = PendingRestoreWatch::start(directory.into());
-    // PipeWire itself goes at the end of a stream, and takes its time to come back.
-    let route = Route::acquire(&config, directory, false, 2).unwrap();
-    wait_for("the stream's default", || is_default(&route.sink));
-    server.stop("wireplumber");
-    server.stop("pipewire");
-    drop(route);
-    assert!(saved()[0]);
-    std::thread::sleep(Duration::from_millis(1_500));
-    assert!(saved()[0]);
-    server.start("pipewire");
-    std::thread::sleep(Duration::from_millis(500));
-    server.start("wireplumber");
-    // Nothing here asks PipeWire for anything: the host is idle.
-    wait_for("the devices restored without a stream", || {
-        (!saved()[0]).then_some(())
-    });
-    assert!(chosen(DESK));
+    for (at, microphone) in [(1, true), (0, false)] {
+        let held: Box<dyn std::any::Any> = if microphone {
+            Box::new(MicrophoneRoute::acquire(directory).unwrap())
+        } else {
+            Box::new(Route::acquire(&config, directory, false, 2).unwrap())
+        };
+        // The session manager stores the choices only after a moment.
+        let (sink, source) = if microphone {
+            (DESK, "rubylight-microphone")
+        } else {
+            ("rubylight-speakers", "test-mic")
+        };
+        wait_for("the stored devices", || {
+            let stored =
+                std::fs::read_to_string(directory.join("wireplumber/default-nodes")).ok()?;
+            (stored.contains(&format!("audio.sink={sink}\n"))
+                && stored.contains(&format!("audio.source={source}\n")))
+            .then_some(())
+        });
+        server.stop("wireplumber");
+        server.stop("pipewire");
+        // The watch has looked by then, and could do nothing.
+        std::thread::sleep(Duration::from_millis(600));
+        drop(held);
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(saved()[at]);
+        server.start("pipewire");
+        std::thread::sleep(Duration::from_millis(500));
+        server.start("wireplumber");
+        // A device each, or there is no default to wait for.
+        plug_in(DESK, "FL,FR");
+        plug_in_microphone();
+        // Nothing here asks the host for anything: it is idle.
+        wait_for("the devices restored without a stream", || {
+            (!saved()[at]).then_some(())
+        });
+    }
+    assert!(chosen(DESK) && chosen_microphone("test-mic"));
     drop(watch);
 }
 
