@@ -64,9 +64,12 @@ test('every search word belongs to a setting the console shows, on Linux for its
 test('explicit defaults save and can be reset when their presence changes the stream', async () => {
   const { computeChanges, currentValues, explicitSettings, foldStatus } = await server.ssrLoadModule('/src/components/settings/values.ts');
   const { buildRowModel, customizedReviewKeys } = await server.ssrLoadModule('/src/components/settings/settings-page.ts');
-  for (const key of ['fec_percentage', 'dd_config_revert_delay', 'amd_rc', 'amd_enforce_hrd', 'nvenc_preset']) {
+  for (const key of ['fec_percentage', 'dd_config_revert_delay', 'amd_rc', 'nvenc_preset']) {
     assert.ok(explicitSettings.has(key), key);
   }
+  // Automatic is its default, and an older host refuses to read the word.
+  assert.ok(!explicitSettings.has('amd_enforce_hrd'));
+  assert.deepEqual(computeChanges(settings, { amd_enforce_hrd: 'auto' }, {}), {});
   for (const key of explicitSettings) {
     const setting = settings.get(key);
     const chosen = { [key]: setting.default };

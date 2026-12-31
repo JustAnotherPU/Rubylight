@@ -413,6 +413,24 @@ class Words(unittest.TestCase):
             self.assertEqual(list(beta.outdated([release(f'v{FULL}'), release('v9.8.1-rc.5')])), [])
         self.assertEqual(list(beta.outdated([release('v9.8.1-beta.1')])), [])
 
+    def test_the_newest_full_release_stays_among_the_newest_30(self):
+        # Hosts up to 8.3.1 read no more. Forty days without a full release, then one, and on.
+        every = [release(f'v9.7.{patch}') for patch in range(39, -1, -1)]
+        for day in range(100):
+            gone = [made['tag'] for made in beta.outdated(every)]
+            every = [made for made in every if made['tag'] not in gone]
+            full = 'v9.8.1' if day >= 40 else 'v9.7.39'
+            if day == 40:
+                every.insert(0, release(full))
+            every.insert(0, release(f'v9.8.{2 if day >= 40 else 1}-beta.{day + 1}'))
+            self.assertIn(full, [made['tag'] for made in every][:10], day)
+            self.assertTrue(all('beta' in tag for tag in gone))
+        betas = [made['tag'] for made in every if made['pre']]
+        self.assertEqual(betas, [f'v9.8.2-beta.{number}' for number in range(100, 92, -1)])
+        # Somebody else's are not ours to delete.
+        others = [release(f'v9.8.2-beta.{number}', bot=False) for number in range(20, 0, -1)] + [release('v9.8.1')]
+        self.assertEqual(list(beta.outdated(others)), [])
+
 
 class Runs(unittest.TestCase):
     def call(self, *arguments, **patches):

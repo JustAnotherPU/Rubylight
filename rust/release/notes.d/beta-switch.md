@@ -1,0 +1,2 @@
+- **Beta releases, on and off at once.** Turn the switch on and Rubylight looks for the newest beta right away. Turn it off and no beta is offered any more, not in the console, not in the tray, not in Nightjar. During a stream, it looks as soon as the stream is over.
+- **The weekly version is always found.** With Beta releases off, Rubylight asks for the newest full version directly, however many betas came out in between.
