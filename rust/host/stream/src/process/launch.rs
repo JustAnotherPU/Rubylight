@@ -8,7 +8,10 @@ use butterpollo_session::{
     session::session_return::Owner,
     state::{App, PrepCommand},
 };
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    time::Duration,
+};
 
 /// Sanitizes an application display name before placing it in `SUNSHINE_APP_NAME` /
 /// `APOLLO_APP_NAME`, which `expand()` substitutes into `cmd.exe` command templates.
@@ -192,6 +195,8 @@ fn launch_in(
             .unwrap()
             .boolean("terminate_on_pause", false),
     );
+    let close_delay =
+        Duration::from_secs(h.config.read().unwrap().terminate_on_pause_delay_minutes() * 60);
     let exit_timeout = exit_timeout(app, &h.config.read().unwrap());
     let scale_factor = args
         .get("scaleFactor")
@@ -265,6 +270,7 @@ fn launch_in(
             let mut running = RunningApp::with_environment(&placeholder, system)?;
             running.background = background;
             running.terminate_on_pause = terminate_on_pause;
+            running.close_delay = close_delay;
             running.exit_timeout = exit_timeout;
             if runs_commands(h, app) {
                 tracing::info!(app = %app.name, %error, "no signed-in user; the application starts after sign-in");
@@ -594,6 +600,7 @@ fn launch_in(
     running.watch_game();
     running.background = background;
     running.terminate_on_pause = terminate_on_pause;
+    running.close_delay = close_delay;
     running.exit_timeout = exit_timeout;
     if fullscreen || playnite_id.is_some() {
         let launch = crate::playnite::Launch::start(

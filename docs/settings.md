@@ -224,6 +224,7 @@ Every setting in the console, with its key and the default an unset key uses, in
 | --- | --- | --- | --- |
 | App behavior: Confirm takeover from other devices | `remote_takeover_confirm` | `always` (Always (quit and replace)) | Require a second confirmation within 60 seconds before another paired device can quit or replace the running game. |
 | App behavior: Quit game when everyone leaves | `terminate_on_pause` | `false` | Closes the running game when the last device disconnects (unsaved progress may be lost). Keep off to resume later. |
+| App behavior: Delay before quitting the game | `terminate_on_pause_delay_minutes` | `0` min | Minutes Quit game when everyone leaves waits after the last device disconnects, and a returning device cancels it. Set to 0 to close at once. |
 | App behavior: App shutdown timeout | `exit_timeout` | `10` s | Seconds an app gets to exit cleanly when you quit it before Rubylight forces it closed. Set to 0 to force-close immediately. |
 | App behavior: Game exit grace delay | `game_exit_grace_secs` | `5` s | Seconds to wait after a tracked game exits on its own before ending the stream. Set to 0 to end immediately. |
 | App behavior: Pause games | `quick_suspend` | `off` (Off) | Allow devices to pause a running game's process and resume it later, even from another device. Disabled automatically when anti-cheat is detected. |
