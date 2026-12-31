@@ -99,6 +99,12 @@ fn the_host_is_idle_only_with_nothing_the_tick_follows() {
     assert!(!idle(&f.host));
     f.host.updates.lock().unwrap()["phase"] = serde_json::json!("idle");
     assert!(idle(&f.host));
+    // A remote monitor's end, which is off the list while the displays move back.
+    f.host.monitors_ending.during(|| {
+        assert!(!idle(&f.host));
+        assert!(f.host.has_displays_to_release());
+    });
+    assert!(idle(&f.host));
     // The session machine, held by an action.
     let held = f.host.session.lock().unwrap();
     assert!(!idle(&f.host));

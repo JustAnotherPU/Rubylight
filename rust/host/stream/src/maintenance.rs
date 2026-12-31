@@ -335,7 +335,12 @@ fn ensure_display_idle<'a>(h: &'a Shared, verb: &str) -> Result<std::sync::Mutex
 
 pub fn capture_golden(h: &Shared) -> Result<Value> {
     let _transition = ensure_display_idle(h, "saving")?;
-    if butterpollo_win_display::display_recovery::has_pending() {
+    // What waits for a monitor that is off is none of the layout shown now.
+    #[cfg(windows)]
+    let going_back = butterpollo_win_display::display_recovery::going_back();
+    #[cfg(not(windows))]
+    let going_back = butterpollo_win_display::display_recovery::has_pending();
+    if going_back {
         bail!(DISPLAYS_SETTLING);
     }
     butterpollo_session::state::write_json(

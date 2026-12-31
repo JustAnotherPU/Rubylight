@@ -285,6 +285,7 @@ pub struct Host {
     pub monitors: Mutex<BTreeMap<String, Arc<butterpollo_win_display::display::Retained>>>,
     /// The remote monitors still being made, outside the `monitors` lock.
     pub monitors_creating: crate::remote_display::Creating,
+    pub(crate) monitors_ending: crate::remote_display::Ending,
     pub updates: Mutex<Value>,
     pub metadata: Mutex<Option<(Instant, Value)>>,
     pub serverinfo_cache: Mutex<crate::nvhttp::ServerInfoCache>,

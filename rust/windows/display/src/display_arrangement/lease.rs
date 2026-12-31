@@ -5,11 +5,11 @@ use super::{
     apply, beside_the_streams, connected, connected_ports, disabled_original_displays,
     display_left, displays_to_watch, ensure_desktop_origin, first_baseline, first_layout,
     forget_saved_layout, joins_a_cut_watch, lay_out_after_wake, layout_matches_current,
-    left_as_applied, monitors_come_back, note_device, owner_target_slot, persist,
-    physical_displays, recall_to_undo, reconcile_committed_positions, release_owner, remembered,
-    remove_added_owner, repair_saves, settle_layout, settled, start_left_watch,
-    start_post_unplug_watch, start_wake_watch, state, switch_off_strays, unchanged,
-    undo_recall_after_departure, wake_follow,
+    lays_out_again, monitors_come_back, note_device, owner_target_slot, persist, physical_displays,
+    recall_to_undo, reconcile_committed_positions, release_owner, remembered, remove_added_owner,
+    repair_saves, settle_layout, settled, start_left_watch, start_post_unplug_watch,
+    start_wake_watch, state, switch_off_strays, unchanged, undo_recall_after_departure,
+    wake_follow,
 };
 use crate::display::{Snapshot, Topology};
 use anyhow::Result;
@@ -805,7 +805,7 @@ impl Drop for Lease {
                     state.arrangement = Some(Arrangement::Isolated);
                 }
                 let arrangement = state.arrangement.unwrap_or(self.arrangement);
-                let as_applied = left_as_applied(|| unchanged(&state.applied));
+                let as_applied = lays_out_again(&state, arrangement, || unchanged(&state.applied));
                 let result = display_left(&mut state, &target, as_applied, |state| {
                     let modes = LayoutModes::capture(state, None)?;
                     Topology::verified_layout(

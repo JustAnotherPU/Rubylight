@@ -552,6 +552,7 @@ pub(crate) fn idle(h: &Shared) -> bool {
     !h.sessions.lock().unwrap().owns_capture()
         && !keeps_house(h)
         && h.monitors.lock().unwrap().is_empty()
+        && !h.monitors_ending.any()
         && !h.curtain.up()
         && !matches!(
             h.updates.lock().unwrap()["phase"].as_str(),

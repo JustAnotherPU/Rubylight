@@ -848,14 +848,21 @@ fn stale_entry_remains_pending_while_live_stream_owns_journal() -> Result<()> {
     assert!(recover_pending_at_with(&path, &pending, |_| Ok(())).is_err());
     assert!(pending.load(Ordering::Acquire));
 
-    // TV reconnects and only the stale entry is removed; live monitor stays.
+    // TV reconnects and only the stale entry is removed; live monitor stays, and is looked at
+    // again: its stream can end without putting it back.
     let cleared = recover_pending_at_with(&path, &pending, |p| {
         let mut journal = read_journal(p)?;
         journal.entries.remove("tv");
         butterpollo_session::state::write_json(p, &journal)
     })?;
     assert!(cleared);
-    assert!(!pending.load(Ordering::Acquire));
+    assert!(pending.load(Ordering::Acquire));
+    assert!(!recover_pending_at_with(
+        &path,
+        &pending,
+        |_| unreachable!()
+    )?);
+    assert!(pending.load(Ordering::Acquire));
     assert!(read_journal(&path)?.entries.contains_key("monitor"));
     Ok(())
 }
@@ -998,7 +1005,7 @@ fn a_reset_that_tried_nothing_keeps_the_record() -> Result<()> {
                 audio: |_| unreachable!(),
                 microphone: |_| unreachable!(),
             },
-            departed: &|| {},
+            settle: &|_| Default::default(),
             capture: &capture,
             arrange: &|_, _| panic!("the layout must not be tried without a snapshot"),
             active: &|| panic!("the display list must not be read"),
@@ -1058,7 +1065,7 @@ fn a_reset_of_per_display_entries_keeps_the_record_when_active_displays_are_unre
                     audio: |_| unreachable!(),
                     microphone: |_| unreachable!(),
                 },
-                departed: &|| {},
+                settle: &|_| Default::default(),
                 capture: &|| unreachable!(),
                 arrange: &|_, _| unreachable!(),
                 active: &active,
@@ -1109,7 +1116,7 @@ fn a_reset_of_a_layout_keeps_the_record_when_incomplete_listing_hides_all_displa
                 audio: |_| unreachable!(),
                 microphone: |_| unreachable!(),
             },
-            departed: &|| {},
+            settle: &|_| Default::default(),
             capture: &capture,
             arrange: &|before, _| {
                 before.restore_excluding_with(
@@ -1198,7 +1205,7 @@ fn a_reset_keeps_a_two_monitor_layout_when_one_saved_display_is_unreadable() -> 
                     audio: |_| unreachable!(),
                     microphone: |_| unreachable!(),
                 },
-                departed: &|| {},
+                settle: &|_| Default::default(),
                 capture: &capture,
                 arrange: &|before, _applied| {
                     let right = known_right.get();
@@ -1258,7 +1265,7 @@ fn a_reset_keeps_a_two_monitor_layout_when_one_saved_display_is_unreadable() -> 
                 audio: |_| unreachable!(),
                 microphone: |_| unreachable!(),
             },
-            departed: &|| {},
+            settle: &|_| Default::default(),
             capture: &capture,
             arrange: &|_, _| {
                 bail!("display layout restored except hisense mode 1920x1080@120.000: refused")
@@ -1319,7 +1326,7 @@ fn a_reset_keeps_an_unreadable_monitors_per_display_entry_when_another_monitor_i
                 audio: |_| unreachable!(),
                 microphone: |_| unreachable!(),
             },
-            departed: &|| {},
+            settle: &|_| Default::default(),
             capture: &|| unreachable!(),
             arrange: &|_, _| unreachable!(),
             active: &|| Ok(partial_listing.clone()),
@@ -1404,7 +1411,7 @@ fn a_reset_clears_away_entries_and_refused_layout_when_only_available_is_incompl
                     audio: |_| unreachable!(),
                     microphone: |_| unreachable!(),
                 },
-                departed: &|| {},
+                settle: &|_| Default::default(),
                 capture: &capture,
                 arrange: &|_, _| {
                     bail!("display layout restored except hisense mode 1920x1080@120.000: refused")
@@ -1478,7 +1485,7 @@ fn a_reset_of_a_previously_refused_layout_under_incomplete_active_listing_return
                     audio: |_| unreachable!(),
                     microphone: |_| unreachable!(),
                 },
-                departed: &|| {},
+                settle: &|_| Default::default(),
                 capture: &capture,
                 arrange: &|_, _| {
                     bail!("display layout restored except hisense mode 1920x1080@120.000: refused")
@@ -1516,7 +1523,7 @@ fn a_reset_of_a_previously_refused_layout_under_incomplete_active_listing_return
                     audio: |_| unreachable!(),
                     microphone: |_| unreachable!(),
                 },
-                departed: &|| {},
+                settle: &|_| Default::default(),
                 capture: &capture,
                 arrange: &|_, _| {
                     panic!("previously refused layout must not be re-applied on Reset")
@@ -1581,7 +1588,7 @@ fn incomplete_lists_preserve_absence_and_an_inactive_return_resets_it() -> Resul
                     audio: |_| unreachable!(),
                     microphone: |_| unreachable!(),
                 },
-                departed: &|| {},
+                settle: &|_| Default::default(),
                 capture: &|| unreachable!(),
                 arrange: &|_, _| unreachable!(),
                 active: &|| Ok(active.clone()),
@@ -1634,21 +1641,24 @@ fn an_absent_virtual_entry_expires_on_its_second_absence_and_a_physical_one_afte
 
 #[test]
 fn a_drifted_dpi_baseline_is_kept_for_retry_and_a_settled_one_clears() {
-    let mut baseline = Some(
-        [("tv".to_owned(), 100), ("side".to_owned(), 125)]
-            .into_iter()
-            .collect::<BTreeMap<_, _>>(),
-    );
+    let mut entry = Entry {
+        dpi_baseline: Some([("tv".to_owned(), 100), ("side".to_owned(), 125)].into()),
+        ..Default::default()
+    };
+    let drifted = |ids: &[&str]| dpi_settle::Settled {
+        drifted: ids.iter().map(|id| (*id).to_owned()).collect(),
+        ..Default::default()
+    };
     // Only the drifted display stays owed; the settled one clears.
-    retain_drifted_baseline(&mut baseline, &["tv".to_owned()]);
     assert_eq!(
-        baseline,
-        Some([("tv".to_owned(), 100)].into_iter().collect())
+        dpi::keep_owed(&mut entry, &drifted(&["tv"]), false, 0),
+        ["tv"]
     );
-    retain_drifted_baseline(&mut baseline, &[]);
-    assert_eq!(baseline, None);
-    retain_drifted_baseline(&mut baseline, &["tv".to_owned()]);
-    assert_eq!(baseline, None);
+    assert_eq!(entry.dpi_baseline, Some([("tv".to_owned(), 100)].into()));
+    assert!(dpi::keep_owed(&mut entry, &drifted(&[]), false, 0).is_empty());
+    assert_eq!(entry.dpi_baseline, None);
+    assert!(dpi::keep_owed(&mut entry, &drifted(&["tv"]), false, 0).is_empty());
+    assert_eq!(entry.dpi_baseline, None);
 }
 
 mod adoption_tests {
@@ -2071,7 +2081,7 @@ fn partial_layout_tracks_the_rate_windows_chose_until_restore_or_manual_override
                     audio: |_| unreachable!(),
                     microphone: |_| unreachable!(),
                 },
-                departed: &|| {},
+                settle: &|_| Default::default(),
                 capture: &capture,
                 arrange: &|before, _| {
                     assert_eq!(before.timing_in("tv", Some(1)), Some(original));
@@ -2205,7 +2215,7 @@ mod startup_replay {
                         audio: |dir| once(dir, "audio"),
                         microphone: |dir| once(dir, "microphone"),
                     },
-                    departed: &|| {},
+                    settle: &|_| Default::default(),
                     capture: &capture,
                     arrange: &|before, applied| {
                         assert!(crate::display_arrangement::disabled_original_displays(
@@ -2385,7 +2395,7 @@ mod startup_replay {
                     audio: |_| unreachable!(),
                     microphone: |_| unreachable!(),
                 },
-                departed: &|| {},
+                settle: &|_| Default::default(),
                 capture: &capture,
                 arrange: &|_, _| {
                     arranged.set(true);
@@ -2461,7 +2471,7 @@ mod startup_replay {
                     audio: |_| unreachable!(),
                     microphone: |_| unreachable!(),
                 },
-                departed: &|| {},
+                settle: &|_| Default::default(),
                 capture: &capture,
                 arrange: &|before, _applied| {
                     before.restore_excluding_with(
@@ -2532,7 +2542,7 @@ mod startup_replay {
                         audio: |_| unreachable!(),
                         microphone: |_| unreachable!(),
                     },
-                    departed: &|| {},
+                    settle: &|_| Default::default(),
                     capture: &capture,
                     arrange: &|before, _applied| {
                         let right = known_right.get();
@@ -2653,7 +2663,7 @@ mod startup_replay {
                         audio: |_| unreachable!(),
                         microphone: |_| unreachable!(),
                     },
-                    departed: &|| {},
+                    settle: &|_| Default::default(),
                     capture: &capture,
                     arrange: &|before, applied| {
                         let current_nodes = pass_live.borrow().nodes.clone();
@@ -2987,7 +2997,7 @@ fn manual_timing_replaces_both_old_journal_baselines_before_the_next_layout() ->
 mod owed_tests {
     use super::super::*;
     use crate::display::{RecoveryListing, monitor};
-    use butterpollo_media_policy::topology::Position;
+    use butterpollo_media_policy::topology::{Node, Position};
     use std::cell::RefCell;
 
     /// This host's journal, as streams that ended or still run left it.
@@ -3029,7 +3039,7 @@ mod owed_tests {
                         audio: |_| unreachable!(),
                         microphone: |_| unreachable!(),
                     },
-                    departed: &|| {},
+                    settle: &|_| Default::default(),
                     capture: &|| unreachable!(),
                     arrange: &|_, _| unreachable!(),
                     active: &list,
@@ -3073,43 +3083,64 @@ mod owed_tests {
         Ok(())
     }
 
-    /// Replay a journal over displays that take everything, all of `on` shown. `step` hears of
-    /// each step but the per-display ones.
-    fn replay_noted(path: &Path, on: &[&str], step: &dyn Fn(&'static str)) -> Result<()> {
-        let list = || {
-            Ok(RecoveryListing {
-                monitors: on.iter().map(|id| monitor(id, 1, false)).collect(),
-                complete: true,
+    /// The displays the resting host finds: `on` with their scales, which it can set but for
+    /// those Windows `refuses`.
+    struct Shown<'a> {
+        scales: RefCell<BTreeMap<String, u32>>,
+        refuses: &'a [&'a str],
+    }
+
+    impl<'a> Shown<'a> {
+        fn new(on: &[(&str, u32)], refuses: &'a [&'a str]) -> Self {
+            Self {
+                scales: RefCell::new(on.iter().map(|(id, p)| ((*id).into(), *p)).collect()),
+                refuses,
+            }
+        }
+
+        /// One pass, as the resting host makes it.
+        fn pass(&self, path: &Path) -> Result<bool> {
+            let list = || {
+                let on = self.scales.borrow();
+                Ok(RecoveryListing {
+                    monitors: on.keys().map(|id| monitor(id, 1, false)).collect(),
+                    complete: true,
+                })
+            };
+            let set = |id: &str, percent| {
+                anyhow::ensure!(!self.refuses.contains(&id), "refused");
+                self.scales.borrow_mut().insert(id.to_owned(), percent);
+                Ok(())
+            };
+            mark_owed_at(path, |_| false, |_| false)?;
+            recover_pending_at(path, |path| {
+                restore::replay(
+                    path,
+                    RecoverScope::StaleOnlyIfOwned,
+                    restore::Replay {
+                        hooks: RecoveryHooks {
+                            limiter: |_| unreachable!(),
+                            audio: |_| unreachable!(),
+                            microphone: |_| unreachable!(),
+                        },
+                        capture: &|| unreachable!(),
+                        arrange: &|_, _| unreachable!(),
+                        active: &list,
+                        available: &list,
+                        rotation: &|_| unreachable!(),
+                        set_rotation: &|_, _| unreachable!(),
+                        timing: &|_, _, _, _, _, _| unreachable!(),
+                        hdr: &|_, _| unreachable!(),
+                        scale: &|m| Ok(self.scales.borrow()[&m.device_id]),
+                        set_scale: &|m, percent| set(&m.device_id, percent),
+                        settle: &|wanted| {
+                            let read = || Ok(self.scales.borrow().clone());
+                            dpi_settle::settle(wanted, read, set, |_| {})
+                        },
+                    },
+                )
             })
-        };
-        restore::replay(
-            path,
-            RecoverScope::StaleOnlyIfOwned,
-            restore::Replay {
-                hooks: RecoveryHooks {
-                    limiter: |_| unreachable!(),
-                    audio: |_| unreachable!(),
-                    microphone: |_| unreachable!(),
-                },
-                departed: &|| step("the dead host's display left"),
-                capture: &|| {
-                    step("look");
-                    layout()
-                },
-                arrange: &|_, _| {
-                    step("layout");
-                    Ok(())
-                },
-                active: &list,
-                available: &list,
-                rotation: &|_| unreachable!(),
-                set_rotation: &|_, _| unreachable!(),
-                timing: &|_, _, _, _, _, _| unreachable!(),
-                hdr: &|_, _| unreachable!(),
-                scale: &|_| unreachable!(),
-                set_scale: &|_, _| unreachable!(),
-            },
-        )
+        }
     }
 
     fn layout() -> Result<crate::display::Snapshot> {
@@ -3119,63 +3150,241 @@ mod owed_tests {
         }))
     }
 
+    fn node(id: &str, x: i32, primary: bool) -> Node {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "device_id": id, "label": id, "kind": "physical", "active": true,
+            "primary": primary, "desired_position": {"x": x, "y": 0},
+            "mode": {"width": 1920, "height": 1080, "refresh_hz": 60.0},
+        }))
+        .unwrap()
+    }
+
+    /// The streaming PC died with its virtual display as the main one. As that display leaves,
+    /// Windows makes the second monitor the main one, which nobody chose.
     #[test]
-    fn a_dead_hosts_display_has_left_before_the_layout_goes_back() -> Result<()> {
+    fn a_dead_hosts_layout_goes_back_however_windows_moves_the_rest_as_its_display_leaves()
+    -> Result<()> {
+        let before: crate::display::Snapshot = serde_json::from_value(serde_json::json!({
+            "version": 1, "hdr": {},
+            "nodes": [node("desk", 0, true), node("side", 1920, false)],
+        }))?;
+        let applied = vec![
+            node("stream", 0, true),
+            node("desk", 1920, false),
+            node("side", 3840, false),
+        ];
+        let moved = [node("desk", -1920, false), node("side", 0, true)];
+        let listing = RecoveryListing {
+            monitors: ["desk", "side"].map(|id| monitor(id, 1, false)).to_vec(),
+            complete: true,
+        };
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("display-recovery.json");
-        let entry = Entry {
-            arrangement: Some((layout()?, vec![])),
-            stale: true,
+        // Whether the layout goes back when the displays were still as the stream left them
+        // (`untouched`) before the virtual one left, and how often that was waited for.
+        let goes_back = |untouched: bool| -> Result<(bool, u32)> {
+            let entry = Entry {
+                arrangement: Some((before.clone(), applied.clone())),
+                ..Default::default()
+            };
+            let mut dead = journal([("display-arrangement", entry)])?;
+            (dead.pid, dead.started) = (u32::MAX, 1);
+            butterpollo_session::state::write_json(&path, &dead)?;
+            let waits = std::cell::Cell::new(0);
+            // The crash's own pass, and the next host's or a retry's.
+            for _ in 0..2 {
+                restore::await_departure(
+                    &path,
+                    |found| {
+                        assert_eq!(found.len(), applied.len());
+                        untouched
+                    },
+                    || waits.set(waits.get() + 1),
+                )?;
+            }
+            let (before, applied) = read_journal(&path)?
+                .entries
+                .remove("display-arrangement")
+                .and_then(|entry| entry.arrangement)
+                .unwrap();
+            let mut back = false;
+            crate::display_arrangement::restore_arrangement_with(
+                &before,
+                &applied,
+                &moved,
+                &listing,
+                &listing,
+                || {
+                    back = true;
+                    Ok(())
+                },
+            )?;
+            Ok((back, waits.get()))
+        };
+        assert_eq!(goes_back(true)?, (true, 1));
+        // Somebody moved a display during the stream: theirs stays.
+        assert_eq!(goes_back(false)?, (false, 1));
+
+        // Nothing is waited for on this host's own journal, or for the sound alone.
+        let own = Entry {
+            arrangement: Some((before.clone(), applied.clone())),
             ..Default::default()
         };
-        let mut left = journal([("display-arrangement", entry)])?;
-        let steps = |left: &Journal| -> Result<Vec<&'static str>> {
-            butterpollo_session::state::write_json(&path, left)?;
-            let steps = RefCell::new(Vec::new());
-            replay_noted(&path, &["a"], &|step| steps.borrow_mut().push(step))?;
-            Ok(steps.into_inner())
+        let mut left = journal([("display-arrangement", own)])?;
+        for sound in [false, true] {
+            if sound {
+                let audio = Entry {
+                    audio: true,
+                    ..Default::default()
+                };
+                left = journal([("audio-routing", audio)])?;
+                (left.pid, left.started) = (u32::MAX, 1);
+            }
+            butterpollo_session::state::write_json(&path, &left)?;
+            let bytes = std::fs::read(&path)?;
+            restore::await_departure(&path, |_| unreachable!(), || unreachable!())?;
+            assert_eq!(std::fs::read(&path)?, bytes);
+        }
+        Ok(())
+    }
+
+    /// This host's journal with scales of monitors a virtual display's end left owed.
+    fn owed_scales(path: &Path, scales: &[(&str, u32)]) -> Result<()> {
+        let scales = scales.iter().map(|(id, p)| ((*id).into(), *p)).collect();
+        let entry = Entry {
+            dpi_baseline: Some(scales),
+            ..Default::default()
         };
-        // This host lives, and its displays are still in use or already gone.
-        assert_eq!(steps(&left)?, ["look", "layout"]);
-        // Windows arranges the displays once more as that one leaves.
-        (left.pid, left.started) = (0, 0);
-        assert_eq!(
-            steps(&left)?,
-            ["the dead host's display left", "look", "layout"]
-        );
+        butterpollo_session::state::write_json(path, &journal([(dpi::ID, entry)])?)
+    }
+
+    #[test]
+    fn a_scale_windows_refuses_is_given_up_and_one_somebody_chose_stays() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("display-recovery.json");
+        // The baseline from before a virtual display, and a stream's own change of the scale.
+        let leased = Entry {
+            scale: Some((150, 100)),
+            scale_requested: true,
+            ..Default::default()
+        };
+        let leased = journal([("tv", leased)])?;
+        for baseline in [true, false] {
+            let start = || {
+                if baseline {
+                    owed_scales(&path, &[("tv", 150)])
+                } else {
+                    butterpollo_session::state::write_json(&path, &leased)
+                }
+            };
+            start()?;
+            let shown = Shown::new(&[("tv", 100)], &["tv"]);
+            for _ in 1..passes::REFUSED_PASSES {
+                assert!(shown.pass(&path).is_err());
+            }
+            assert!(shown.pass(&path)?, "the last try gives it up");
+            assert!(read_journal(&path)?.entries.is_empty());
+
+            // Two refusals later somebody picks a scale, which Windows would now take back.
+            start()?;
+            for _ in 0..passes::SETTLED_PASSES {
+                assert!(shown.pass(&path).is_err());
+            }
+            let chosen = Shown::new(&[("tv", 125)], &[]);
+            assert!(chosen.pass(&path)?);
+            assert_eq!(chosen.scales.borrow()["tv"], 125);
+            assert!(read_journal(&path)?.entries.is_empty());
+
+            // One that only failed once goes back.
+            start()?;
+            assert!(shown.pass(&path).is_err());
+            let taken = Shown::new(&[("tv", 100)], &[]);
+            assert!(taken.pass(&path)?);
+            assert_eq!(taken.scales.borrow()["tv"], 150);
+        }
         Ok(())
     }
 
     #[test]
-    fn a_scale_waits_for_a_waking_monitor_but_not_for_one_that_is_gone() -> Result<()> {
-        const WAKING: &str = "a monitor that is not on this PC";
+    fn a_scale_waits_for_its_own_monitor_for_a_limited_time() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("display-recovery.json");
-        let entry = Entry {
-            dpi_baseline: Some([(WAKING.to_owned(), 150)].into()),
-            stale: true,
+        owed_scales(&path, &[("desk", 100), ("long off", 125), ("tv", 150)])?;
+        let on = Shown::new(&[("desk", 100)], &[]);
+        assert!(on.pass(&path).is_err());
+        // The first of the two went off a month before the other.
+        let mut left = read_journal(&path)?;
+        let entry = left.entries.get_mut(dpi::ID).unwrap();
+        assert_eq!(entry.scale_tries.len(), 2);
+        let grace = u64::try_from(ABSENT_EXPIRY_GRACE.as_millis())?;
+        let long = serde_json::json!({
+            "failed": 0, "left": null, "away_since_unix_ms": restore::now_unix_ms() - grace,
+        });
+        *entry.scale_tries.get_mut("long off").unwrap() = serde_json::from_value(long)?;
+        butterpollo_session::state::write_json(&path, &left)?;
+        assert!(on.pass(&path).is_err());
+        let owed = read_journal(&path)?.entries[dpi::ID].dpi_baseline.clone();
+        assert_eq!(owed, Some([("tv".to_owned(), 150)].into()));
+        // It is on again.
+        let on = Shown::new(&[("desk", 100), ("tv", 100)], &[]);
+        assert!(on.pass(&path)?);
+        assert_eq!(on.scales.borrow()["tv"], 150);
+        Ok(())
+    }
+
+    #[test]
+    fn a_layout_can_be_saved_while_something_waits_for_a_monitor_that_is_off() -> Result<()> {
+        let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect();
+        let going_back = |entry: (&'static str, Entry), on: &[&str], connected: &[&str]| {
+            journal([entry]).map(|journal| journal.going_back(&ids(on), &ids(connected)))
+        };
+        let scales = || Entry {
+            dpi_baseline: Some([("tv".to_owned(), 150)].into()),
             ..Default::default()
         };
-        butterpollo_session::state::write_json(&path, &journal([(dpi::ID, entry)])?)?;
-        let look = |on: &[&str]| -> Result<Option<Entry>> {
-            replay_noted(&path, on, &|_| {})?;
-            Ok(read_journal(&path)?.entries.remove(dpi::ID))
-        };
-        // Off the list for some seconds, as after its signal came back.
-        let waiting = look(&["a"])?.expect("its scale is still owed");
-        let since = waiting.absent_since_unix_ms.unwrap();
-        assert!(look(&["a"])?.is_some());
-        // Listed, but Windows does not show anything on it yet.
-        assert_eq!(look(&["a", WAKING])?.unwrap().absent_since_unix_ms, None);
-
-        let mut left = read_journal(&path)?;
-        let wake_return = crate::display_arrangement::WAKE_RETURN.as_millis() as u64;
-        left.entries.get_mut(dpi::ID).unwrap().absent_since_unix_ms = Some(since - wake_return);
-        butterpollo_session::state::write_json(&path, &left)?;
-        assert!(look(&["a", WAKING])?.is_some());
-        left.entries.get_mut(dpi::ID).unwrap().absent_since_unix_ms = Some(since - wake_return - 1);
-        butterpollo_session::state::write_json(&path, &left)?;
-        assert!(look(&["a"])?.is_none());
+        assert!(!going_back(
+            ("tv", hdr_entry()),
+            &["desk"],
+            &["desk", "tv"]
+        )?);
+        assert!(going_back(
+            ("tv", hdr_entry()),
+            &["desk", "tv"],
+            &["desk", "tv"]
+        )?);
+        assert!(!going_back(
+            (dpi::ID, scales()),
+            &["desk"],
+            &["desk", "tv"]
+        )?);
+        assert!(going_back(
+            (dpi::ID, scales()),
+            &["desk", "tv"],
+            &["desk", "tv"]
+        )?);
+        // A layout switches its monitors on: it only needs them connected.
+        let layouts = [
+            Entry {
+                arrangement: Some((layout()?, vec![])),
+                ..Default::default()
+            },
+            Entry {
+                activation: Some((layout()?, vec![])),
+                ..Default::default()
+            },
+            Entry {
+                baseline: Some((layout()?, vec![])),
+                ..Default::default()
+            },
+        ];
+        for entry in layouts {
+            assert!(going_back(
+                ("layout", entry.clone()),
+                &["desk"],
+                &["desk", "a"]
+            )?);
+            assert!(!going_back(("layout", entry), &["desk"], &["desk"])?);
+        }
         Ok(())
     }
 

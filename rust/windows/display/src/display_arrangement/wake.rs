@@ -10,7 +10,7 @@ use std::sync::{Arc, Condvar, Mutex};
 /// its waking. Measured: 0.3 to 1.6 s.
 pub(super) const WAKE_WATCH: std::time::Duration = std::time::Duration::from_secs(3);
 /// How long a display that dropped gets to return. Measured: 3.1 to 6.0 s.
-pub(crate) const WAKE_RETURN: std::time::Duration = std::time::Duration::from_secs(10);
+pub(super) const WAKE_RETURN: std::time::Duration = std::time::Duration::from_secs(10);
 pub(super) const WAKE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 /// How long after the virtual display unplugs we watch for Windows recalling
 /// a CCD database entry that re-enables physical monitors that were off before

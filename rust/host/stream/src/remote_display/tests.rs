@@ -202,6 +202,8 @@ mod device_config_tests {
         let desktop = disconnect.find("on_input_desktop(").unwrap();
         assert!(desktop < disconnect.find("disconnect_with(").unwrap());
         assert!(desktop < disconnect.find("restore_positions(").unwrap());
+        // And the host does not rest before that is over.
+        assert!(disconnect.find("monitors_ending.during(").unwrap() < desktop);
     }
 
     #[test]

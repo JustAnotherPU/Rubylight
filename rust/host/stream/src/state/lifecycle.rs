@@ -332,6 +332,7 @@ impl Host {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .is_empty()
             || !self.monitors_creating.is_empty()
+            || self.monitors_ending.any()
     }
 
     /// Releases retained stream displays and remote monitors outside locks so
@@ -1003,6 +1004,7 @@ impl Host {
             monitor_overrides: Mutex::new(HashMap::new()),
             monitors: Mutex::new(BTreeMap::new()),
             monitors_creating: Default::default(),
+            monitors_ending: Default::default(),
             updates: Mutex::new(
                 json!({"status":true,"checking":false,"check_failed":false,"checked_at":0,"releases":[]}),
             ),

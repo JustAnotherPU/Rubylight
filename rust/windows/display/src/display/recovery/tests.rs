@@ -1487,7 +1487,7 @@ fn a_layout_taken_after_the_lease_leaves_the_streams_hdr_and_scale_to_the_guard(
     let taken = |settings: &Settings| {
         let mut before = shown.clone();
         crate::lock_unpoisoned(&SETTINGS).insert(LEASED.into(), settings.clone());
-        before.physical_lease_modes();
+        before.leave_leased_picture();
         crate::lock_unpoisoned(&SETTINGS).remove(LEASED);
         before
     };
@@ -1497,6 +1497,26 @@ fn a_layout_taken_after_the_lease_leaves_the_streams_hdr_and_scale_to_the_guard(
     assert_eq!(before.hdr.keys().collect::<Vec<_>>(), ["other"]);
     assert_eq!(before.scale.keys().collect::<Vec<_>>(), ["other"]);
     assert_eq!(before.rotation, shown.rotation);
+    // A second stream's virtual display arrives beside it: the same, but its mode stays, as
+    // that layout can go back while the first stream still runs.
+    settings.held = Some((1920, 1080, 60000));
+    settings.mode = Some(((1280, 720, 60000), (1920, 1080, 60000)));
+    crate::lock_unpoisoned(&SETTINGS).insert(LEASED.into(), settings.clone());
+    let beside = crate::display_arrangement::first_baseline(
+        None,
+        Some(shown.clone()),
+        &shown,
+        "virtual",
+        &[],
+        true,
+    );
+    crate::lock_unpoisoned(&SETTINGS).remove(LEASED);
+    assert_eq!(beside.hdr.keys().collect::<Vec<_>>(), ["other"]);
+    assert_eq!(beside.scale.keys().collect::<Vec<_>>(), ["other"]);
+    assert_eq!(
+        beside.timing_in(LEASED, None),
+        shown.timing_in(LEASED, None)
+    );
     // What the stream left alone is the player's, and stays part of the layout.
     settings.color = None;
     settings.scale = None;

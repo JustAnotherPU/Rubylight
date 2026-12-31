@@ -25,18 +25,18 @@ use recall::{
     undo_recall_after_departure,
 };
 pub use remembered::initialize as initialize_remembered;
+pub(crate) use wake::present_layout;
 use wake::{
     LeftWatch, Wake, WakeEnd, WakeLook, WakeLooks, all_listed, displays_to_watch, start_left_watch,
     start_post_unplug_watch, start_wake_watch, strays, switch_off_strays,
 };
 #[cfg(test)]
 use wake::{
-    POST_UNPLUG_POLL, POST_UNPLUG_WATCH, WAKE_POLL, WAKE_WATCH, WakeWatcher, WatchStart, WatchStop,
-    after_wake, displays_it_could_switch_on, displays_to_wake, entry_goes_unwatched,
-    layout_is_back, left_watch, run_wake_watch, settled_step, strays_off_saves,
-    watch_post_unplug_strays, watch_step, watch_wake, woken_to_watch,
+    POST_UNPLUG_POLL, POST_UNPLUG_WATCH, WAKE_POLL, WAKE_RETURN, WAKE_WATCH, WakeWatcher,
+    WatchStart, WatchStop, after_wake, displays_it_could_switch_on, displays_to_wake,
+    entry_goes_unwatched, layout_is_back, left_watch, run_wake_watch, settled_step,
+    strays_off_saves, watch_post_unplug_strays, watch_step, watch_wake, woken_to_watch,
 };
-pub(crate) use wake::{WAKE_RETURN, present_layout};
 pub use wake::{WakeWatchOff, close_wake_watch, hold_off_wake_watch, wake_watch_settling};
 pub use wake_follow::wake_layouts;
 #[cfg(test)]
@@ -250,7 +250,9 @@ fn restore_if_unchanged_or_incomplete(
         .iter()
         .map(|m| m.device_id.clone())
         .collect();
-    if matches_connected(current_nodes, applied, Some(&connected)) {
+    if matches_connected(current_nodes, applied, Some(&connected))
+        || shifted_by_departure(before, applied, current_nodes, &connected)
+    {
         return restore();
     }
     let active_ids: std::collections::BTreeSet<&str> = active
@@ -277,6 +279,38 @@ fn restore_if_unchanged_or_incomplete(
         return restore();
     }
     Ok(())
+}
+/// Whether the `current` layout is the `applied` one but for a display the stream brought that
+/// has left since: Windows then moves all the others by the same step, so that their main one
+/// is at the origin. Another main display than `before`, one more or one less, or one moved by
+/// itself is somebody's choice.
+fn shifted_by_departure(
+    before: &Snapshot,
+    applied: &[Node],
+    current: &[Node],
+    connected: &std::collections::BTreeSet<String>,
+) -> bool {
+    let there = |n: &&Node| n.active && connected.contains(&n.device_id);
+    let before_on = active_ids(&before.nodes);
+    let brought_one_that_left = applied
+        .iter()
+        .any(|n| n.active && !there(&n) && !before_on.contains(&n.device_id));
+    let main = |nodes: &[Node]| {
+        let main = nodes.iter().filter(there).find(|n| n.primary);
+        main.map(|n| n.device_id.clone())
+    };
+    let left: Vec<Node> = applied.iter().filter(there).cloned().collect();
+    let mut steps = current.iter().filter(|n| n.active).map(|n| {
+        let was = left.iter().find(|a| a.device_id == n.device_id)?;
+        let (now, was) = (n.desired_position, was.desired_position);
+        Some((now.x - was.x, now.y - was.y))
+    });
+    let first = steps.next().flatten();
+    brought_one_that_left
+        && main(&before.nodes).is_none_or(|id| main(current) == Some(id))
+        && active_ids(current) == active_ids(&left)
+        && first.is_some()
+        && steps.all(|step| step == first)
 }
 /// Tell the layouts streams hold that a remote monitor's display was
 /// switched on (`on`) or is about to be removed. Otherwise a stream's end
@@ -374,7 +408,7 @@ fn with_kept(mut nodes: Vec<Node>, current: &[Node], kept: &[String]) -> Vec<Nod
 /// The layout a first lease goes back to. One an earlier stream left pending comes first,
 /// which knows nothing of a remote monitor that arrived since: `retain` has no layout to
 /// tell while no lease is held, and a restore would switch off a display still leased.
-fn first_baseline(
+pub(crate) fn first_baseline(
     pending: Option<Snapshot>,
     original: Option<Snapshot>,
     current: &Snapshot,
@@ -387,11 +421,16 @@ fn first_baseline(
             pending.nodes = with_kept(pending.nodes, &current.nodes, retained);
             pending
         }
+        // A stream on a monitor can run beside it, and its mode stays while it does: at its end
+        // the original goes into this layout as well.
         None if virtual_target => {
-            original_layout(original.unwrap_or_else(|| current.clone()), target)
+            let mut before = original_layout(original.unwrap_or_else(|| current.clone()), target);
+            before.leave_leased_picture();
+            before
         }
         None => {
             let mut before = current.clone();
+            before.leave_leased_picture();
             before.physical_lease_modes();
             before
         }
@@ -730,6 +769,14 @@ fn lay_out(
     }
     Ok((desired, true))
 }
+/// The user's layout, when its monitors are still off for a stream that has left: those that
+/// go on in this `arrangement` need none of them off.
+fn monitors_kept_off(state: &State, arrangement: Arrangement) -> Option<&Snapshot> {
+    state.before.as_ref().filter(|before| {
+        arrangement == Arrangement::Isolated
+            && disabled_original_displays(&before.nodes, &state.applied)
+    })
+}
 /// The last stream that kept the user's monitors off has left, and those that go on stand
 /// aside from the desktop. A layout only switches monitors on and places them: restore theirs
 /// first, with its modes, HDR, turns and scales. What fails now still goes back with the last
@@ -740,10 +787,7 @@ fn monitors_come_back(
     shown: impl Fn() -> Result<(Vec<Node>, Vec<String>)>,
     restore: impl Fn(&Snapshot, &[String]) -> Result<()>,
 ) {
-    let Some(before) = state.before.as_ref().filter(|before| {
-        arrangement == Arrangement::Isolated
-            && disabled_original_displays(&before.nodes, &state.applied)
-    }) else {
+    let Some(before) = monitors_kept_off(state, arrangement) else {
         return;
     };
     let restored = settled(|| {
@@ -1219,6 +1263,16 @@ fn left_as_applied(read: impl FnMut() -> Result<bool>) -> bool {
         tracing::warn!(error = %format!("{error:#}"), "reading the layout a display left failed; laying out the remaining streams");
         true
     })
+}
+/// Whether the streams that go on are laid out again. Monitors that only the stream that left
+/// kept off come back whatever the layout is now, as at the last stream's end: nothing else
+/// would switch them on.
+fn lays_out_again(
+    state: &State,
+    arrangement: Arrangement,
+    read: impl FnMut() -> Result<bool>,
+) -> bool {
+    monitors_kept_off(state, arrangement).is_some() || left_as_applied(read)
 }
 /// A stream's display left while others go on. A layout still as it was applied
 /// is laid out without it, and again once Windows has settled ([`departures`]).

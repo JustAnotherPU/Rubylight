@@ -432,6 +432,26 @@ fn monitors_a_stream_kept_off_come_back_as_they_were_beside_an_isolated_stream()
     assert!(restored(&on, Arrangement::Isolated).is_empty());
 }
 #[test]
+fn monitors_a_stream_kept_off_come_back_although_windows_moved_a_display() {
+    let mut state = State {
+        applied: vec![
+            node("desk", false, false),
+            node("isolated", true, false),
+            node("exclusive", true, true),
+        ],
+        before: Some(snapshot(vec![node("desk", true, true)])),
+        ..Default::default()
+    };
+    let changed = || Ok(false);
+    assert!(lays_out_again(&state, Arrangement::Isolated, changed));
+    // Another exclusive stream keeps them off, and the layout is somebody's.
+    assert!(!lays_out_again(&state, Arrangement::Exclusive, changed));
+    // They were on all the time: what the player set there stays.
+    state.applied[0].active = true;
+    assert!(!lays_out_again(&state, Arrangement::Isolated, changed));
+    assert!(lays_out_again(&state, Arrangement::Isolated, || Ok(true)));
+}
+#[test]
 fn only_a_recent_departure_explains_a_minimised_window() {
     let start = std::time::Instant::now();
     let windows = |ids: &[isize]| {
@@ -656,6 +676,57 @@ fn a_remote_monitor_switched_on_mid_stream_keeps_the_streams_layout() {
         true
     ));
     assert!(idle.applied.is_empty() && idle.retained.is_empty());
+}
+
+#[test]
+fn a_layout_a_dead_hosts_display_left_goes_back_unless_somebody_changed_it() {
+    let at = |id: &str, x: i32| Node {
+        desired_position: Position { x, y: 0 },
+        ..node(id, true, x == 0)
+    };
+    let before = snapshot(vec![at("desk", 0), at("side", 1920)]);
+    let applied = [at("stream", 0), at("desk", 1920), at("side", 3840)];
+    let goes_back = |now: &[Node], connected: &[&str]| {
+        let listing = |ids: Vec<&str>| crate::display::RecoveryListing {
+            monitors: ids
+                .into_iter()
+                .map(|id| crate::display::monitor(id, 1, false))
+                .collect(),
+            complete: true,
+        };
+        let on = listing(now.iter().map(|n| n.device_id.as_str()).collect());
+        let mut back = false;
+        restore_arrangement_with(
+            &before,
+            &applied,
+            now,
+            &on,
+            &listing(connected.to_vec()),
+            || {
+                back = true;
+                Ok(())
+            },
+        )
+        .unwrap();
+        back
+    };
+    let both = ["desk", "side"];
+    // Windows moved the rest together, at whatever refresh rate it remembers for them.
+    assert!(goes_back(&[at("desk", 0), at("side", 1920)], &both));
+    // Another main display, one moved by itself, one more and one less are somebody's choice.
+    assert!(!goes_back(&[at("desk", -1920), at("side", 0)], &both));
+    assert!(!goes_back(&[at("desk", 0), at("side", -1920)], &both));
+    let tv = ["desk", "side", "tv"];
+    assert!(!goes_back(
+        &[at("desk", 0), at("side", 1920), at("tv", 3840)],
+        &tv
+    ));
+    assert!(!goes_back(&[at("desk", 0)], &both));
+    // The main one is gone as well, so Windows had to take the other.
+    assert!(goes_back(&[at("side", 0)], &["side"]));
+    // The stream's display is still there: nobody but a person moved the others.
+    let all = ["stream", "desk", "side"];
+    assert!(!goes_back(&[at("desk", 0), at("side", 1920)], &all));
 }
 
 #[test]

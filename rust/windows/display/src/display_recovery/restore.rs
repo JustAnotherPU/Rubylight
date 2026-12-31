@@ -1,6 +1,6 @@
 //! Journal replay and per-display restoration after a host crash or interrupted session.
 
-use super::{Entry, Journal, ManualDisplay, Mode, RecoveryHooks, dpi, hooks};
+use super::{Entry, Journal, ManualDisplay, Mode, RecoveryHooks, dpi, dpi_settle, hooks};
 use crate::display::{Monitor, RecoveryListing, Snapshot, Topology};
 use anyhow::{Context, Result, bail};
 use butterpollo_media_policy::topology::Node;
@@ -48,16 +48,7 @@ pub(super) fn expired_absent(
     now_unix_ms.saturating_sub(since) >= grace_ms
 }
 
-/// Whether a monitor that is gone from every target can still be waking: one that just got its
-/// signal back drops off the list and returns some seconds later. Counted from the first look
-/// that misses it.
-pub(super) fn may_be_waking(absent_since_unix_ms: &mut Option<u64>, now_unix_ms: u64) -> bool {
-    let since = *absent_since_unix_ms.get_or_insert(now_unix_ms);
-    let gone = Duration::from_millis(now_unix_ms.saturating_sub(since));
-    gone <= crate::display_arrangement::WAKE_RETURN
-}
-
-fn now_unix_ms() -> u64 {
+pub(super) fn now_unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
@@ -75,22 +66,6 @@ pub(super) fn is_display_entry(entry: &Entry) -> bool {
         || entry.position.is_some()
         || entry.rotation.is_some()
         || entry.scale.is_some()
-}
-
-/// Keep only the drifted displays in a DPI baseline: a baseline whose
-/// scales settled is cleared, one still drifting stays for the next retry,
-/// like every other entry a failed restore keeps.
-pub(crate) fn retain_drifted_baseline(
-    baseline: &mut Option<BTreeMap<String, u32>>,
-    drifted: &[String],
-) {
-    let Some(map) = baseline else {
-        return;
-    };
-    map.retain(|id, _| drifted.iter().any(|drifted| drifted == id));
-    if map.is_empty() {
-        *baseline = None;
-    }
 }
 
 /// The same for a restore that covers every entry at once, such as the
@@ -136,12 +111,61 @@ pub(super) fn recover_with_scope(path: &Path, scope: RecoverScope) -> Result<()>
     crate::desktop::on_input_desktop(|| recover_inline(path, scope))
 }
 
+/// [`recover`] right after a host died, once its virtual displays are gone.
+pub(super) fn recover_crashed(path: &Path) -> Result<()> {
+    crate::desktop::on_input_desktop(|| {
+        await_departure(
+            path,
+            |applied| crate::display_arrangement::unchanged(applied).unwrap_or(false),
+            // None are waited for that this host made since.
+            || dpi::wait_for_virtual_displays(dpi::LEAVE_AFTER_CRASH, dpi::in_use),
+        )?;
+        recover_inline(path, RecoverScope::StaleOnlyIfOwned)
+    })
+}
+
+/// A dead host's virtual displays leave Windows a moment after it, and Windows then arranges
+/// the others once more. Restored before that, a layout would be undone with its record gone;
+/// after it, what Windows moved would look like a person's change. So a layout that is still
+/// the stream's now goes back whatever Windows makes of it (nothing in `applied`). Waited for
+/// once a crash: the journal is nobody's from here on.
+pub(super) fn await_departure(
+    path: &Path,
+    as_applied: impl Fn(&[Node]) -> bool,
+    departed: impl FnOnce(),
+) -> Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let mut journal = super::read_journal(path)?;
+    if journal.pid == 0
+        || journal.pid == std::process::id()
+        || !journal.entries.values().any(Entry::concerns_displays)
+    {
+        return Ok(());
+    }
+    for entry in journal.entries.values_mut() {
+        for (_, applied) in [&mut entry.arrangement, &mut entry.activation]
+            .into_iter()
+            .flatten()
+        {
+            if as_applied(applied) {
+                applied.clear();
+            }
+        }
+    }
+    (journal.pid, journal.started) = (0, 0);
+    if let Err(error) = butterpollo_session::state::write_json(path, &journal) {
+        tracing::warn!(error = %format!("{error:#}"), "could not note what a dead host's displays leave behind");
+    }
+    departed();
+    Ok(())
+}
+
 /// A startup pass reads the desktop on both sides of the layout change.
 /// Keep the observations distinct: restoring an arrangement can wake displays.
 pub(super) struct Replay<'a> {
     pub hooks: RecoveryHooks,
-    /// Waits until the dead host's virtual displays have left Windows.
-    pub departed: &'a dyn Fn(),
     pub capture: &'a dyn Fn() -> Result<Snapshot>,
     pub arrange: &'a dyn Fn(&Snapshot, &[Node]) -> Result<()>,
     pub active: &'a dyn Fn() -> Result<RecoveryListing>,
@@ -152,6 +176,8 @@ pub(super) struct Replay<'a> {
     pub hdr: &'a dyn Fn(&Monitor, bool) -> Result<()>,
     pub scale: &'a dyn Fn(&Monitor) -> Result<u32>,
     pub set_scale: &'a dyn Fn(&Monitor, u32) -> Result<()>,
+    /// Checks that the scales stay, and puts those back that do not.
+    pub settle: &'a dyn Fn(&BTreeMap<String, u32>) -> dpi_settle::Settled,
 }
 
 type RestoreTiming<'a> =
@@ -167,8 +193,6 @@ fn recover_inline(path: &Path, scope: RecoverScope) -> Result<()> {
                 audio: hooks::audio,
                 microphone: hooks::microphone,
             },
-            // None are waited for that this host made since.
-            departed: &|| dpi::wait_for_virtual_displays(dpi::LEAVE_AFTER_CRASH, dpi::in_use),
             capture: &Snapshot::capture_for_recovery,
             arrange: &crate::display_arrangement::restore_arrangement,
             active: &|| Ok(Topology::query()?.recovery_monitors()),
@@ -179,6 +203,7 @@ fn recover_inline(path: &Path, scope: RecoverScope) -> Result<()> {
             hdr: &crate::display::set_hdr,
             scale: &crate::display::dpi_scale,
             set_scale: &crate::display::set_dpi_scale,
+            settle: &|scales| dpi::settle(scales, |_, set| set()),
         },
     )
 }
@@ -248,11 +273,6 @@ pub(super) fn replay(path: &Path, scope: RecoverScope, desktop: Replay<'_>) -> R
         return finish(path, journal, stale_only, forget, failures);
     }
 
-    // Windows arranges the displays once more as a dead host's virtual one leaves, a moment
-    // after the host. Restored before that, the layout would be undone with its record gone.
-    if journal.pid != current_pid {
-        (desktop.departed)();
-    }
     // Before any display write, as what a step moves must not look like a person's change.
     let shown = match before_layout_replay(path, &mut journal, stale_only, desktop.capture) {
         Ok(found) => found,
@@ -480,21 +500,23 @@ pub(super) fn replay(path: &Path, scope: RecoverScope, desktop: Replay<'_>) -> R
             |setting, result| step(&what(setting), result),
         );
         if let Some((previous, applied)) = entry.scale {
-            step(
-                &what("scale"),
-                restored(
-                    &mut pending.scale,
-                    (desktop.scale)(m).and_then(|current| {
-                        if !restore_scale_needed(entry.scale_requested, current, applied, previous)
-                        {
-                            return Ok(());
-                        }
-                        (desktop.set_scale)(m, previous)?;
+            let tries = pending.scale_tries.entry(id.clone()).or_default();
+            let result = (desktop.scale)(m).and_then(|current| {
+                if tries.chosen(current)
+                    || !restore_scale_needed(entry.scale_requested, current, applied, previous)
+                {
+                    return Ok(());
+                }
+                match (desktop.set_scale)(m, previous) {
+                    Ok(()) => {
                         scales.insert(id.clone(), previous);
                         Ok(())
-                    }),
-                ),
-            );
+                    }
+                    Err(error) if tries.again(id, Some(current)) => Err(error),
+                    Err(_) => Ok(()),
+                }
+            });
+            step(&what("scale"), restored(&mut pending.scale, result));
         }
         // A failed arrangement can still wake a display that was absent
         // from the first snapshot. Carry its result into any remaining layout.
@@ -588,12 +610,21 @@ pub(super) fn replay(path: &Path, scope: RecoverScope, desktop: Replay<'_>) -> R
     for entry in journal.entries.values().filter(|e| !stale_only || e.stale) {
         if let Some(baseline) = &entry.dpi_baseline {
             for (id, percent) in baseline {
-                scales.entry(id.clone()).or_insert(*percent);
+                let chosen = entry.scale_tries.get(id).is_some_and(|tries| {
+                    let shown = monitors.iter().find(|m| &m.device_id == id);
+                    shown
+                        .and_then(|m| (desktop.scale)(m).ok())
+                        .is_some_and(|now| tries.chosen(now))
+                });
+                if !chosen {
+                    scales.entry(id.clone()).or_insert(*percent);
+                }
             }
         }
     }
-    if !scales.is_empty() && !active_unreadable {
-        let outcome = dpi::settle(&scales, |_, set| set());
+    if !active_unreadable {
+        let outcome = (desktop.settle)(&scales);
+        let mut owed = Vec::new();
         // Preserve per-display `entry.scale` for any display whose scale drifted
         // back during settle (previously cleared when `set_dpi_scale` succeeded).
         for id in &outcome.drifted {
@@ -602,6 +633,11 @@ pub(super) fn replay(path: &Path, scope: RecoverScope, desktop: Replay<'_>) -> R
                 && let Some(scale_pair) = orig.scale
             {
                 let kept_entry = kept.entries.entry(id.clone()).or_default();
+                let tries = kept_entry.scale_tries.entry(id.clone()).or_default();
+                if !tries.again(id, outcome.left.get(id).copied()) {
+                    continue;
+                }
+                owed.push(id.clone());
                 if kept_entry.output.is_empty() {
                     kept_entry.output = orig.output.clone();
                 }
@@ -613,37 +649,18 @@ pub(super) fn replay(path: &Path, scope: RecoverScope, desktop: Replay<'_>) -> R
                 }
             }
         }
-        // Keep `dpi_baseline` entries for displays that drifted AND for absent
-        // displays that are still connected (e.g. waking/inactive) or while an
-        // arrangement restore is still pending so their baseline is not wiped.
-        let (away, gone): (Vec<_>, Vec<_>) = outcome.absent.iter().cloned().partition(|id| {
-            has_pending_arrangements
-                || available_ids
-                    .as_ref()
-                    .is_none_or(|available| available.contains(id))
-        });
-        let mut keep_baseline = outcome.drifted.clone();
-        keep_baseline.extend(away);
-        for entry in kept
-            .entries
-            .values_mut()
-            .filter(|e| (!stale_only || e.stale) && e.dpi_baseline.is_some())
-        {
-            let mut keep = keep_baseline.clone();
-            if gone.is_empty() {
-                entry.absent_since_unix_ms = None;
-            } else if may_be_waking(&mut entry.absent_since_unix_ms, now_unix_ms()) {
-                keep.extend(gone.iter().cloned());
-            }
-            retain_drifted_baseline(&mut entry.dpi_baseline, &keep);
+        for entry in kept.entries.values_mut().filter(|e| !stale_only || e.stale) {
+            owed.extend(dpi::keep_owed(
+                entry,
+                &outcome,
+                has_pending_arrangements,
+                now_unix_ms(),
+            ));
         }
-        if !outcome.drifted.is_empty() {
+        if !owed.is_empty() {
             step(
                 "Windows scale",
-                Err(anyhow::anyhow!(
-                    "did not stay on {}",
-                    outcome.drifted.join(", ")
-                )),
+                Err(anyhow::anyhow!("did not stay on {}", owed.join(", "))),
             );
         }
     }
