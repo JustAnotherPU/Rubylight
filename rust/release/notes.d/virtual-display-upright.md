@@ -1,0 +1,1 @@
+- **A virtual display always starts upright.** If you had turned it in Windows, a later stream could begin sideways and in the wrong size, such as 720x1280 instead of 1280x720. Now every stream starts upright. If you turn it while you play, it stays that way, and your own monitors keep their rotation.
