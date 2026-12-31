@@ -129,7 +129,7 @@
 "A background stream runs it without administrator rights.": "Фонова трансляція запускає його без прав адміністратора.",
 "A browser with the current Work invitation is asking to take control of your private applications. Allow only if you just requested this.": "Браузер із поточним запрошенням до розділу «Робота» просить керування вашими приватними застосунками. Дозволяйте, лише якщо ви щойно самі про це просили.",
 "A call into AMD's video encoder took more than two seconds. The encoder hung inside the AMD driver, and Windows may reset the GPU after it.": "Виклик відеокодувальника AMD тривав понад дві секунди. Кодувальник завис у драйвері AMD, і після цього Windows може скинути GPU.",
-"A change counts from the next game start. If Rubylight’s own Gamescope can’t start, the system’s takes over.": "Зміна діє з наступного запуску гри. Якщо Gamescope від Rubylight не запуститься, його замінить системний.",
+"A change counts from the next game start. If Rubylight’s own Gamescope can’t start, the system’s takes over. The system’s shows no mouse pointer in the stream.": "Зміна діє з наступного запуску гри. Якщо Gamescope від Rubylight не запуститься, його замінить системний. Системний Gamescope не показує вказівник миші в трансляції.",
 "A changed setting has a cost or a risk": "Змінене налаштування має недоліки або ризики",
 "A child session is already in use. Rubylight will leave it running.": "Дочірній сеанс уже використовується. Rubylight не перериватиме його.",
 "A client can still request local PC audio even when this is off. Background streams never play audio on the PC.": "Клієнт може попросити звук на ПК, навіть якщо це вимкнено. Фонові трансляції ніколи не відтворюють звук на ПК.",

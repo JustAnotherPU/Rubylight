@@ -117,6 +117,8 @@ re-run. HDR and frame pacing need Vulkan loader 1.3.296 or newer; Ubuntu
 get neither. Steam games in a current Steam Runtime Sniper container
 (2026-08-11 / pressure-vessel 0.20260326.0 or newer) bring their own. It can
 follow the game's frame timing and keep fractional rates such as 59.94 Hz.
+It also puts the mouse pointer into the picture, which the system's Gamescope leaves out of a
+stream, and opens Steam Big Picture in full size.
 [Build and package details](../packaging/gamescope/README.md). Rubylight uses
 it automatically when installed. Keep system Gamescope installed for fallback
 where available.
