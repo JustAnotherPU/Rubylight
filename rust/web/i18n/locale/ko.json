@@ -1277,7 +1277,6 @@
 "Could not check the Windows session.": "Windows 세션을 확인할 수 없습니다.",
 "Could not decode the selected clipboard image.": "선택한 클립보드 이미지를 디코딩할 수 없습니다.",
 "Could not find the current audio capture device ({error}); retaining the previous route. Check the Windows default playback device if sound is missing.": "현재 오디오 캡처 장치를 찾지 못해({error}) 이전 장치를 계속 사용합니다. 소리가 나지 않으면 Windows 기본 재생 장치를 확인하세요.",
-"Could not install Rubylight: {value}": "Rubylight를 설치할 수 없습니다: {value}",
 "Could not keep the Mac quiet ({error}); it may play the stream's sound too. Check the sound output in System Settings.": "Mac을 무음으로 유지하지 못했습니다({error}). 스트림 소리가 Mac에서도 날 수 있습니다. 시스템 설정에서 사운드 출력을 확인하세요.",
 "Could not keep the streaming playback device as default ({error}); game audio may go to another device. Check the Windows default playback device.": "스트리밍 재생 장치를 기본값으로 유지하지 못했습니다({error}). 게임 소리가 다른 장치로 나갈 수 있습니다. Windows 기본 재생 장치를 확인하세요.",
 "Could not leave on {name}.": "{name}에서 스트림을 나가지 못했습니다.",
@@ -7142,5 +7141,7 @@
 "“{ltrFrames}” is not a choice. Choose one.": "“{ltrFrames}”은(는) 선택할 수 없는 값입니다. 하나를 선택하세요.",
 "“{streamPreset}” is not a stream preset, so the host ignores it. Choose one.": "“{streamPreset}”은(는) 스트림 프리셋이 아니라서 호스트가 무시합니다. 하나를 선택하세요.",
 "“{text}” is not a time of day. Enter one as HH:MM on the 24-hour clock, for example 03:00.": "“{text}”은(는) 시각이 아닙니다. 24시간 형식의 HH:MM으로 입력하세요(예: 03:00).",
-"−100 to 100 (0 is neutral).": "−100~100(0은 변경 없음)."
+"−100 to 100 (0 is neutral).": "−100~100(0은 변경 없음).",
+"Could not install Rubylight: {why}": "Rubylight를 설치할 수 없습니다: {why}",
+"GitHub sent no list of releases": "GitHub에서 버전 목록을 보내지 않았습니다"
 }

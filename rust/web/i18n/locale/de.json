@@ -1277,7 +1277,6 @@
 "Could not check the Windows session.": "Die Windows-Sitzung konnte nicht geprüft werden.",
 "Could not decode the selected clipboard image.": "Das gewählte Bild aus der Zwischenablage konnte nicht dekodiert werden.",
 "Could not find the current audio capture device ({error}); retaining the previous route. Check the Windows default playback device if sound is missing.": "Das aktuelle Gerät für die Tonaufnahme wurde nicht gefunden ({error}); das bisherige bleibt in Gebrauch. Fehlt der Ton, prüfe das Standard-Wiedergabegerät in Windows.",
-"Could not install Rubylight: {value}": "Rubylight konnte nicht installiert werden: {value}",
 "Could not keep the Mac quiet ({error}); it may play the stream's sound too. Check the sound output in System Settings.": "Der Mac ließ sich nicht stumm halten ({error}); vielleicht spielt er den Ton des Streams mit ab. Prüfe die Tonausgabe in den Systemeinstellungen.",
 "Could not keep the streaming playback device as default ({error}); game audio may go to another device. Check the Windows default playback device.": "Das Wiedergabegerät fürs Streamen ließ sich nicht als Standard halten ({error}); der Spielton geht vielleicht an ein anderes Gerät. Prüfe das Standard-Wiedergabegerät in Windows.",
 "Could not leave on {name}.": "Der Stream auf {name} konnte nicht verlassen werden.",
@@ -7142,5 +7141,7 @@
 "“{ltrFrames}” is not a choice. Choose one.": "„{ltrFrames}“ steht nicht zur Auswahl. Wähle eine Option.",
 "“{streamPreset}” is not a stream preset, so the host ignores it. Choose one.": "„{streamPreset}“ ist keine Stream-Vorgabe, deshalb ignoriert der Host es. Wähle eine.",
 "“{text}” is not a time of day. Enter one as HH:MM on the 24-hour clock, for example 03:00.": "„{text}“ ist keine Uhrzeit. Gib sie als HH:MM im 24-Stunden-Format ein, zum Beispiel 03:00.",
-"−100 to 100 (0 is neutral).": "−100 bis 100 (0 ist neutral)."
+"−100 to 100 (0 is neutral).": "−100 bis 100 (0 ist neutral).",
+"Could not install Rubylight: {why}": "Rubylight konnte nicht installiert werden: {why}",
+"GitHub sent no list of releases": "GitHub hat keine Liste der Versionen gesendet"
 }

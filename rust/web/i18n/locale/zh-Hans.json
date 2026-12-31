@@ -1277,7 +1277,6 @@
 "Could not check the Windows session.": "无法检查 Windows 会话。",
 "Could not decode the selected clipboard image.": "无法解码所选的剪贴板图片。",
 "Could not find the current audio capture device ({error}); retaining the previous route. Check the Windows default playback device if sound is missing.": "找不到当前的音频捕获设备（{error}）；继续使用之前的设备。如果没有声音，请检查 Windows 的默认播放设备。",
-"Could not install Rubylight: {value}": "无法安装 Rubylight：{value}",
 "Could not keep the Mac quiet ({error}); it may play the stream's sound too. Check the sound output in System Settings.": "无法让 Mac 保持静音（{error}）；它可能也会播放串流的声音。请在“系统设置”中检查声音输出。",
 "Could not keep the streaming playback device as default ({error}); game audio may go to another device. Check the Windows default playback device.": "无法将串流的播放设备保持为默认设备（{error}）；游戏声音可能会从其他设备播放。请检查 Windows 的默认播放设备。",
 "Could not leave on {name}.": "无法在 {name} 上离开串流。",
@@ -7142,5 +7141,7 @@
 "“{ltrFrames}” is not a choice. Choose one.": "“{ltrFrames}”不是可用选项。请选择一个。",
 "“{streamPreset}” is not a stream preset, so the host ignores it. Choose one.": "“{streamPreset}”不是串流预设，因此主机会忽略它。请选择一个。",
 "“{text}” is not a time of day. Enter one as HH:MM on the 24-hour clock, for example 03:00.": "“{text}”不是有效的时间。请按 24 小时制输入 HH:MM，例如 03:00。",
-"−100 to 100 (0 is neutral).": "−100 至 100（0 为中性）。"
+"−100 to 100 (0 is neutral).": "−100 至 100（0 为中性）。",
+"Could not install Rubylight: {why}": "无法安装 Rubylight：{why}",
+"GitHub sent no list of releases": "GitHub 没有返回版本列表"
 }

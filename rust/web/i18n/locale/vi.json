@@ -1277,7 +1277,6 @@
 "Could not check the Windows session.": "Không kiểm tra được phiên Windows.",
 "Could not decode the selected clipboard image.": "Không giải mã được hình ảnh đã chọn trong bảng nhớ tạm.",
 "Could not find the current audio capture device ({error}); retaining the previous route. Check the Windows default playback device if sound is missing.": "Không tìm thấy thiết bị thu âm hiện tại ({error}); vẫn dùng thiết bị trước đó. Nếu không có tiếng, hãy kiểm tra thiết bị phát mặc định của Windows.",
-"Could not install Rubylight: {value}": "Không thể cài đặt Rubylight: {value}",
 "Could not keep the Mac quiet ({error}); it may play the stream's sound too. Check the sound output in System Settings.": "Không thể giữ Mac im lặng ({error}); máy có thể cũng phát âm thanh của luồng. Hãy kiểm tra đầu ra âm thanh trong Cài đặt hệ thống.",
 "Could not keep the streaming playback device as default ({error}); game audio may go to another device. Check the Windows default playback device.": "Không giữ được thiết bị phát của stream làm mặc định ({error}); tiếng trò chơi có thể ra thiết bị khác. Hãy kiểm tra thiết bị phát mặc định của Windows.",
 "Could not leave on {name}.": "Không rời được stream trên {name}.",
@@ -7142,5 +7141,7 @@
 "“{ltrFrames}” is not a choice. Choose one.": "“{ltrFrames}” không phải là một lựa chọn. Hãy chọn một mục.",
 "“{streamPreset}” is not a stream preset, so the host ignores it. Choose one.": "“{streamPreset}” không phải là một cấu hình stream sẵn nên PC bỏ qua. Hãy chọn một mục.",
 "“{text}” is not a time of day. Enter one as HH:MM on the 24-hour clock, for example 03:00.": "“{text}” không phải là giờ trong ngày. Hãy nhập theo dạng HH:MM, đồng hồ 24 giờ, ví dụ 03:00.",
-"−100 to 100 (0 is neutral).": "−100 đến 100 (0 là trung tính)."
+"−100 to 100 (0 is neutral).": "−100 đến 100 (0 là trung tính).",
+"Could not install Rubylight: {why}": "Không thể cài đặt Rubylight: {why}",
+"GitHub sent no list of releases": "GitHub không gửi danh sách phiên bản nào"
 }

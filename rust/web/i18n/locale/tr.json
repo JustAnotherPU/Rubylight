@@ -1277,7 +1277,6 @@
 "Could not check the Windows session.": "Windows oturumu denetlenemedi.",
 "Could not decode the selected clipboard image.": "Seçilen pano görüntüsünün kodu çözülemedi.",
 "Could not find the current audio capture device ({error}); retaining the previous route. Check the Windows default playback device if sound is missing.": "Geçerli ses yakalama cihazı bulunamadı ({error}); önceki kullanılmaya devam ediyor. Ses yoksa Windows’un varsayılan çalma cihazını denetleyin.",
-"Could not install Rubylight: {value}": "Rubylight yüklenemedi: {value}",
 "Could not keep the Mac quiet ({error}); it may play the stream's sound too. Check the sound output in System Settings.": "Mac sessiz tutulamadı ({error}); yayının sesini o da çalabilir. Sistem Ayarları'nda ses çıkışını kontrol et.",
 "Could not keep the streaming playback device as default ({error}); game audio may go to another device. Check the Windows default playback device.": "Yayının çalma cihazı varsayılan olarak tutulamadı ({error}); oyun sesi başka bir cihaza gidebilir. Windows’un varsayılan çalma cihazını denetleyin.",
 "Could not leave on {name}.": "{name} cihazında yayından ayrılınamadı.",
@@ -7142,5 +7141,7 @@
 "“{ltrFrames}” is not a choice. Choose one.": "“{ltrFrames}” geçerli bir seçenek değil. Birini seçin.",
 "“{streamPreset}” is not a stream preset, so the host ignores it. Choose one.": "“{streamPreset}” geçerli bir yayın hazır ayarı değil, bu yüzden ana bilgisayar onu yok sayıyor. Birini seçin.",
 "“{text}” is not a time of day. Enter one as HH:MM on the 24-hour clock, for example 03:00.": "“{text}” bir saat değil. 24 saat biçiminde SS:DD olarak girin; örneğin 03:00.",
-"−100 to 100 (0 is neutral).": "−100 ile 100 arası (0 nötr)."
+"−100 to 100 (0 is neutral).": "−100 ile 100 arası (0 nötr).",
+"Could not install Rubylight: {why}": "Rubylight yüklenemedi: {why}",
+"GitHub sent no list of releases": "GitHub sürüm listesi göndermedi"
 }

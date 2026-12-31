@@ -1277,7 +1277,6 @@
 "Could not check the Windows session.": "Windows セッションを確認できませんでした。",
 "Could not decode the selected clipboard image.": "選択したクリップボードの画像をデコードできませんでした。",
 "Could not find the current audio capture device ({error}); retaining the previous route. Check the Windows default playback device if sound is missing.": "現在の音声キャプチャデバイスが見つかりませんでした（{error}）。これまでのデバイスを使い続けます。音が出ない場合は、Windows の既定の再生デバイスを確認してください。",
-"Could not install Rubylight: {value}": "Rubylight をインストールできませんでした: {value}",
 "Could not keep the Mac quiet ({error}); it may play the stream's sound too. Check the sound output in System Settings.": "Mac を無音のままにできませんでした（{error}）。ストリームの音が Mac からも出る可能性があります。システム設定でサウンドの出力を確認してください。",
 "Could not keep the streaming playback device as default ({error}); game audio may go to another device. Check the Windows default playback device.": "ストリーミング用の再生デバイスを既定のままにできませんでした（{error}）。ゲームの音が別のデバイスから出る可能性があります。Windows の既定の再生デバイスを確認してください。",
 "Could not leave on {name}.": "{name} でストリームを離れられませんでした。",
@@ -7142,5 +7141,7 @@
 "“{ltrFrames}” is not a choice. Choose one.": "「{ltrFrames}」は選択肢にありません。選び直してください。",
 "“{streamPreset}” is not a stream preset, so the host ignores it. Choose one.": "「{streamPreset}」はストリームのプリセットではないため、ホストは無視します。選び直してください。",
 "“{text}” is not a time of day. Enter one as HH:MM on the 24-hour clock, for example 03:00.": "「{text}」は時刻ではありません。03:00 のように、24 時間表記の HH:MM で入力してください。",
-"−100 to 100 (0 is neutral).": "−100～100（0 で調整なし）。"
+"−100 to 100 (0 is neutral).": "−100～100（0 で調整なし）。",
+"Could not install Rubylight: {why}": "Rubylight をインストールできませんでした: {why}",
+"GitHub sent no list of releases": "GitHub からリリースの一覧が届きませんでした"
 }
