@@ -1972,6 +1972,34 @@ test('a newcomer gets the app from its code first, then the code that pairs, and
   assert.equal(await camera.count(), 0);
 });
 
+test('Home lets devices through Windows Firewall after one question, then goes on to pairing', async t => {
+  const { page, writes, metadata } = await fixture(t, { clients: [],
+    metadata: { paired_devices: 0, capture_status: { virtual_display_configured: false, displays: [{ active: true, display_name: 'Monitor' }] },
+      warnings: [{ code: 'firewall_rules', message: 'Windows Firewall rule "butterpollo.exe" blocks incoming connections to the host.' }] },
+    api: (method, path) => {
+      if (method !== 'POST' || path !== '/api/firewall/allow') return null;
+      metadata.warnings = [];
+      return { json: { status: true } };
+    } });
+  const asked = () => writes.filter(path => path === '/api/firewall/allow').length;
+  await page.goto(base + '/');
+  const hero = page.getByRole('region', { name: 'PC status' });
+  await hero.getByRole('heading', { name: 'Windows Firewall blocks Rubylight', exact: true }).waitFor();
+  const code = hero.getByRole('heading', { name: 'Scan with Nightjar', exact: true });
+  assert.equal(await code.count(), 0, 'no code to scan while no device gets through');
+  const allow = hero.getByRole('button', { name: 'Allow Rubylight' });
+  await allow.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText(/on every network this PC is on.*All other rules stay/).waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(asked(), 0);
+  await allow.press('Enter');
+  await dialog.getByRole('button', { name: 'Allow Rubylight' }).click();
+  await code.waitFor();
+  assert.equal(asked(), 1);
+});
+
 /** A pairing code that says which one it is: on the PC itself the page has no link to tell by. */
 const pairingCode = (address, count) => ({
   address, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><title>code-${count}</title></svg>`, uri: `rubylight://pair?fixture=${count}`,

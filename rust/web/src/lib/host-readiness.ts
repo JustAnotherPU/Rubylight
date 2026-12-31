@@ -12,7 +12,9 @@ export type Fix =
   /** Uses again what a warning says is left out since the graphics driver crashed. */
   | { kind: 'retry'; label: string; code: string }
   /** Has setup set the virtual gamepad driver up again. */
-  | { kind: 'driver'; label: string };
+  | { kind: 'driver'; label: string }
+  /** Lets this host through Windows Firewall again. */
+  | { kind: 'firewall'; label: string };
 
 export interface Check {
   /** Stable: the key of its row and of its fix while that runs. */
@@ -284,6 +286,7 @@ const WARNING_TITLES: Record<string, string> = {
   games_uncapped: 'No frame limiter for games',
   pyrowave_check: 'Codecs missing',
   firewall_blocked: posixHost ? 'A firewall blocks Rubylight' : 'Windows Firewall blocks Rubylight',
+  firewall_rules: 'Windows Firewall blocks Rubylight',
   webrtc_server: 'Browser streaming can’t start',
   update_failed: 'The automatic update failed',
   display_driver_not_updated: 'The virtual display driver is not set up for this version',
@@ -306,6 +309,9 @@ const WARNING_LINKS: Record<string, { href: string; settings: string }> = {
   webrtc_server: { href: '/settings/network?setting=webrtc_port', settings: 'WebRTC signaling port' },
   automatic_gpu: { href: '/settings/picture?setting=adapter_name', settings: 'Graphics card' },
 };
+
+/** No device gets through to this PC, so pairing one can wait. */
+const UNREACHABLE = new Set(['firewall_blocked', 'firewall_rules']);
 
 /** The host's warnings beyond the checks: each shown until it's dismissed. */
 export function hostWarnings(metadata: Metadata): HostWarning[] {
@@ -354,6 +360,8 @@ function warned(metadata: Metadata, dismissed: string[] = []): Check[] {
         : { warning: warning.code }),
       ...(warning.code === 'gamepad_driver_broken' ? { fix: { kind: 'driver', label: 'Set up again' } satisfies Fix } : {}),
       ...WARNING_LINKS[warning.code],
+      ...(warning.code === 'firewall_rules' ? { fix: { kind: 'firewall', label: 'Allow Rubylight' } satisfies Fix } : {}),
+      ...(UNREACHABLE.has(warning.code) ? { blocking: true } : {}),
     }));
 }
 

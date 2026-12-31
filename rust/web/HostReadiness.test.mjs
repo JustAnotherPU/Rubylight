@@ -176,6 +176,19 @@ test('a crash of an earlier run is named, leads to its report and can be dismiss
   for (const field of ['place?.module', 'place.offset', 'place.module_version', 'place?.code']) assert.ok(panel.includes(`crash.${field}`), field);
 });
 
+test('a firewall rule in the way is solved by a click where the host may change it, else the text says how', () => {
+  const rule = { code: 'firewall_rules', message: 'Windows Firewall rule "butterpollo.exe" blocks incoming connections to the host.' };
+  const [found] = problems({ ...ready, warnings: [rule] });
+  assert.equal(found.headline, 'Windows Firewall blocks Rubylight');
+  assert.deepEqual(found.fix, { kind: 'firewall', label: 'Allow Rubylight' });
+  const shown = html({ ...ready, warnings: [rule] });
+  assert.match(shown, /Allow Rubylight/);
+  assert.match(shown, />Dismiss</);
+  const [blocked] = problems({ ...ready, warnings: [{ ...rule, code: 'firewall_blocked' }] });
+  assert.equal(blocked.headline, found.headline);
+  assert.equal(blocked.fix, undefined);
+});
+
 test('a gamepad driver that is gone is set up again by a click, one that waits for Windows is not', () => {
   const gone = { code: 'gamepad_driver_broken', message: "The virtual gamepad driver is missing on this PC, so controllers don't work in games." };
   const [found] = problems({ ...ready, warnings: [gone] });
@@ -260,12 +273,14 @@ test('inline limitations keep their actions and stale metadata never offers a fi
 test('what stops every stream comes first, then what one click fixes, then the rest, host warnings last', () => {
   const firewall = { code: 'firewall_blocked', message: 'Windows Firewall blocks the host.' };
   const found = problems({ ...ready, audio_sinks: [], warnings: [firewall], capture_status: { ...ready.capture_status, displays: [], virtual_display_configured: false } }, wake('needs_setup'));
-  assert.deepEqual(found.map((check) => check.id), ['capture', 'wake', 'audio', 'warning:firewall_blocked']);
+  assert.deepEqual(found.map((check) => check.id), ['capture', 'warning:firewall_blocked', 'wake', 'audio']);
   // No monitor is on and the virtual display is ready but unused: one click streams it.
   assert.equal(found[0].blocking, true);
   assert.deepEqual(found[0].fix, { kind: 'settings', label: 'Use a virtual display', values: { virtual_display_mode: 'per_client' }, done: 'Streams use a virtual display.' });
-  assert.deepEqual(found[1].fix, { kind: 'wake', label: 'Turn on', changes: ['Realtek: allow this device to wake the computer'], previous: 41 });
-  assert.equal(found[3].headline, 'Windows Firewall blocks Rubylight');
+  // Behind a firewall no device gets through, so it comes before pairing one.
+  assert.equal(found[1].headline, 'Windows Firewall blocks Rubylight');
+  assert.equal(homeLead({ unavailable: false, loaded: true, live: false, paired: false, probing: false, top: found[1] }), 'blocked');
+  assert.deepEqual(found[2].fix, { kind: 'wake', label: 'Turn on', changes: ['Realtek: allow this device to wake the computer'], previous: 41 });
   // A dismissed warning is gone at once, until its text changes.
   assert.deepEqual(problems({ ...ready, warnings: [firewall] }, null, [`${firewall.code}\n${firewall.message}`]), []);
   assert.equal(problems({ ...ready, warnings: [{ ...firewall, message: 'Another rule blocks the host.' }] }, null, [`${firewall.code}\n${firewall.message}`]).length, 1);

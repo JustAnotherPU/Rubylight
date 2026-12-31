@@ -367,11 +367,12 @@ pub const RULES: &[Rule] = &[
         any: &[
             "blocks incoming connections to the host",
             "allows incoming connections to the host",
+            "blocks all incoming connections on this network",
         ],
         at_least: None,
         title: "Windows Firewall blocks the host",
         explanation: "A Windows Firewall rule blocks the host, or no rule allows it on this network. It is usually left behind when Windows asked whether to allow the program and the prompt was closed. Devices may not find the PC or may fail to connect.",
-        fix: "In Windows Defender Firewall, open Advanced settings, Inbound Rules, and allow butterpollo.exe or delete the rule that blocks it.",
+        fix: "Open Home: it says what stands in the way and lets Rubylight through with one click. By hand, open Advanced settings, Inbound Rules in Windows Defender Firewall, and allow butterpollo.exe or delete the rule that blocks it.",
         anchor: DISCOVER,
         setting: None,
     },

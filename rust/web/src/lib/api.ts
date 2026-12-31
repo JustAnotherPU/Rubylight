@@ -658,6 +658,8 @@ export const api = {
     /** Setup sets the driver up again; `status` says how it went. */
     repair: () => post<Ok>('/api/gamepad-driver/repair', {}),
   },
+  /** Switches off the Windows Firewall rules that block this host and puts setup's back. */
+  allowThroughFirewall: () => post<Ok>('/api/firewall/allow', {}),
   nvidiaComponent: {
     status: () => get<NvidiaComponent>('/api/nvidia-component'),
     /** Starts the download from this version's release; `status` shows its progress. */

@@ -849,8 +849,13 @@ async fn run_logged(
             let Ok(program) = std::env::current_exe() else {
                 return;
             };
+            #[cfg(windows)]
+            let administrator = butterpollo_win_io::process::elevated().unwrap_or(false);
+            #[cfg(not(windows))]
+            let administrator = false;
             host_warnings::watch_firewall(
                 &h.warnings,
+                administrator,
                 || butterpollo_win_io::firewall::problems(&program, ports.http),
                 || {
                     std::thread::sleep(Duration::from_secs(60));

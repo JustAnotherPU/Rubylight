@@ -168,6 +168,10 @@ const LINES: &[(&str, &str)] = &[
         "2026-11-01T09:12:03.000000Z  WARN butterpollo: no Windows Firewall rule allows incoming connections to the host on this network program=butterpollo.exe",
     ),
     (
+        "firewall_blocked",
+        "2026-12-31T09:12:03.000000Z  WARN butterpollo_core::session::warnings: Windows Firewall blocks all incoming connections on this network. Turn that off in Windows Security > Firewall & network protection, for the network marked active. Devices on the network may not find or reach this PC. code=\"firewall_blocked\"",
+    ),
+    (
         "virtual_display_deadline",
         "2026-10-17T10:00:03.000000Z  WARN butterpollo::nvhttp: Moonlight session launch failed error=Virtual display did not become active before the deadline app_id=1 resume=false",
     ),

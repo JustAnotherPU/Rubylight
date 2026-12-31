@@ -1,16 +1,24 @@
 //! Windows Firewall rules that keep Moonlight from reaching the host. The
 //! installer allows the host on every network, but a block rule (left when
 //! Windows' "allow access" prompt was dismissed, for instance on a network
-//! marked public) overrides any allow rule.
+//! marked public) overrides any allow rule, and restoring the firewall's
+//! defaults removes the installer's. [`allow`] puts both right when asked.
 
-use anyhow::Result;
+use anyhow::{Context, Result, ensure};
+use std::path::Path;
 use windows::{
     Win32::{
+        Foundation::{VARIANT_FALSE, VARIANT_TRUE},
         NetworkManagement::WindowsFirewall::*,
         System::{Com::*, Ole::IEnumVARIANT, Variant::*},
     },
-    core::Interface,
+    core::{BSTR, Interface},
 };
+
+/// What [`problems`] says where no rule helps. It names its own remedy.
+pub const BLOCKS_ALL: &str = "Windows Firewall blocks all incoming connections on this network. Turn that off in Windows Security > Firewall & network protection, for the network marked active";
+/// The name setup gives its rule, so that uninstalling removes this one too.
+const RULE: &str = "Rubylight";
 
 struct ComUninit(bool);
 impl Drop for ComUninit {
@@ -49,6 +57,11 @@ fn wildcard_field(value: &str) -> bool {
     trimmed.is_empty() || trimmed == "*"
 }
 
+/// Whether a rule for `app_name` is for this program and no other.
+fn names(app_name: Option<&str>, program_lower: &str) -> bool {
+    app_name.is_some_and(|name| expand_env_path(name.trim()).to_lowercase() == program_lower)
+}
+
 fn rule_applies(
     app_name: Option<&str>,
     local_ports: Option<&str>,
@@ -56,11 +69,9 @@ fn rule_applies(
     action: NET_FW_ACTION,
     program_lower: &str,
 ) -> bool {
-    let app_matches = match app_name.map(str::trim).filter(|s| !s.is_empty()) {
-        None => true, // Empty ApplicationName matches all programs.
-        Some(name) => expand_env_path(name).to_lowercase() == program_lower,
-    };
-    if !app_matches {
+    // Empty ApplicationName matches all programs.
+    let every_program = app_name.is_none_or(|name| name.trim().is_empty());
+    if !every_program && !names(app_name, program_lower) {
         return false;
     }
     let any_port = local_ports.is_none_or(wildcard_field);
@@ -68,7 +79,7 @@ fn rule_applies(
     match action {
         NET_FW_ACTION_BLOCK => {
             // Broad block-all or any block targeting the host executable overrides allow rules.
-            app_name.is_some_and(|n| !n.trim().is_empty()) || (any_port && any_remote)
+            !every_program || (any_port && any_remote)
         }
         NET_FW_ACTION_ALLOW => {
             // A generic wildcard allow without ports/remotes counts only when unrestricted;
@@ -161,11 +172,14 @@ impl FirewallTracker {
     }
 
     fn finish(mut self) -> Vec<String> {
+        if self.block_all_profiles != 0 {
+            return vec![BLOCKS_ALL.into()];
+        }
         let missing_allow = (self.allowed_tcp & self.blocking_profiles) != self.blocking_profiles
             || (self.allowed_udp & self.blocking_profiles) != self.blocking_profiles;
         if missing_allow && self.problems.is_empty() {
             self.problems.push(
-                "no Windows Firewall rule allows incoming connections to the host on this network"
+                "No Windows Firewall rule allows incoming connections to the host on this network"
                     .into(),
             );
         }
@@ -194,23 +208,102 @@ unsafe fn variant_rule(variant: &VARIANT) -> Option<INetFwRule> {
     }
 }
 
+/// Windows Firewall's settings, with COM on this thread for as long as they are in use.
+struct Policy {
+    policy: INetFwPolicy2,
+    // Last, so that COM goes after the policy.
+    _com: ComUninit,
+}
+
+impl Policy {
+    fn open() -> Result<Self> {
+        // SAFETY: COM is initialised on this thread (and uninitialised strictly when CoInitializeEx
+        // returned S_OK or S_FALSE) before the policy is created, and outlives it.
+        unsafe {
+            let init = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let _com = ComUninit(
+                init == windows::Win32::Foundation::S_OK
+                    || init == windows::Win32::Foundation::S_FALSE,
+            );
+            let policy = CoCreateInstance(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER)?;
+            Ok(Self { policy, _com })
+        }
+    }
+
+    fn each_rule(&self, mut visit: impl FnMut(&INetFwRule) -> Result<()>) -> Result<()> {
+        // SAFETY: COM is initialised for as long as `self` lives, and each enumerated VARIANT is
+        // tag-checked before VariantClear.
+        unsafe {
+            let items: IEnumVARIANT = self.policy.Rules()?._NewEnum()?.cast()?;
+            loop {
+                let mut item = [VARIANT::default()];
+                let mut fetched = 0;
+                if items.Next(&mut item, &mut fetched).is_err() || fetched == 0 {
+                    return Ok(());
+                }
+                let rule = variant_rule(&item[0]);
+                let _ = VariantClear(&mut item[0]);
+                if let Some(rule) = rule {
+                    visit(&rule)?;
+                }
+            }
+        }
+    }
+
+    /// Switches off the inbound block rules for `program` and no other program.
+    fn unblock(&self, program: &Path) -> Result<()> {
+        let program = lower(program);
+        self.each_rule(|rule| {
+            // SAFETY: COM is initialised for as long as `self` lives, and with it the rule.
+            unsafe {
+                let app_name = rule.ApplicationName().ok().map(|b| b.to_string());
+                if names(app_name.as_deref(), &program)
+                    && rule.Direction() == Ok(NET_FW_RULE_DIR_IN)
+                    && rule.Action() == Ok(NET_FW_ACTION_BLOCK)
+                    && rule.Enabled().is_ok_and(|enabled| enabled.as_bool())
+                {
+                    rule.SetEnabled(VARIANT_FALSE)?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Adds an inbound rule for `program` on every network.
+    fn add(&self, name: &str, program: &Path, action: NET_FW_ACTION) -> Result<()> {
+        // SAFETY: COM is initialised for as long as `self` lives; the rule is complete before
+        // Windows gets it.
+        unsafe {
+            let rule: INetFwRule = CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER)?;
+            rule.SetName(&BSTR::from(name))?;
+            rule.SetApplicationName(&BSTR::from(program.to_string_lossy().as_ref()))?;
+            rule.SetDirection(NET_FW_RULE_DIR_IN)?;
+            rule.SetAction(action)?;
+            rule.SetProfiles(NET_FW_PROFILE2_ALL.0)?;
+            rule.SetEnabled(VARIANT_TRUE)?;
+            self.policy.Rules()?.Add(&rule)?;
+        }
+        Ok(())
+    }
+}
+
+fn lower(program: &Path) -> String {
+    program.to_string_lossy().to_lowercase()
+}
+
 /// What Windows Firewall does to inbound traffic for `program` on the networks
 /// the PC is on now: each enabled block rule naming it, or the absence of any
 /// allow rule. Empty when nothing stands in the way or the firewall is off. Rules
 /// name the program, so the port doesn't matter here.
-pub fn problems(program: &std::path::Path, _base_port: u16) -> Result<Vec<String>> {
-    // SAFETY: COM is initialised on this thread (and uninitialised strictly when CoInitializeEx
-    // returned S_OK or S_FALSE), and each enumerated VARIANT is tag-checked before VariantClear.
+pub fn problems(program: &Path, _base_port: u16) -> Result<Vec<String>> {
+    let firewall = Policy::open()?;
+    let mut enabled_profiles = 0i32;
+    let mut blocking_profiles = 0i32;
+    let mut block_all_profiles = 0i32;
+    // SAFETY: COM is initialised for as long as `firewall` lives.
     unsafe {
-        let init = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let _com = ComUninit(
-            init == windows::Win32::Foundation::S_OK || init == windows::Win32::Foundation::S_FALSE,
-        );
-        let policy: INetFwPolicy2 = CoCreateInstance(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER)?;
+        let policy = &firewall.policy;
         let active = policy.CurrentProfileTypes()?;
-        let mut enabled_profiles = 0i32;
-        let mut blocking_profiles = 0i32;
-        let mut block_all_profiles = 0i32;
         for profile in [
             NET_FW_PROFILE2_DOMAIN,
             NET_FW_PROFILE2_PRIVATE,
@@ -229,24 +322,15 @@ pub fn problems(program: &std::path::Path, _base_port: u16) -> Result<Vec<String
                 }
             }
         }
-        if enabled_profiles == 0 {
-            return Ok(vec![]);
-        }
-        let program = program.to_string_lossy().to_lowercase();
-        let items: IEnumVARIANT = policy.Rules()?._NewEnum()?.cast()?;
-        let mut tracker =
-            FirewallTracker::new(enabled_profiles, blocking_profiles, block_all_profiles);
-        loop {
-            let mut item = [VARIANT::default()];
-            let mut fetched = 0;
-            if items.Next(&mut item, &mut fetched).is_err() || fetched == 0 {
-                break;
-            }
-            let rule = variant_rule(&item[0]);
-            let _ = VariantClear(&mut item[0]);
-            let Some(rule) = rule else {
-                continue;
-            };
+    }
+    if enabled_profiles == 0 {
+        return Ok(vec![]);
+    }
+    let program = lower(program);
+    let mut tracker = FirewallTracker::new(enabled_profiles, blocking_profiles, block_all_profiles);
+    firewall.each_rule(|rule| {
+        // SAFETY: COM is initialised for as long as `firewall` lives, and with it the rule.
+        unsafe {
             let (Ok(direction), Ok(enabled), Ok(profiles), Ok(action), Ok(protocol)) = (
                 rule.Direction(),
                 rule.Enabled(),
@@ -254,7 +338,7 @@ pub fn problems(program: &std::path::Path, _base_port: u16) -> Result<Vec<String
                 rule.Action(),
                 rule.Protocol(),
             ) else {
-                continue;
+                return Ok(());
             };
             let name = rule.Name().map(|n| n.to_string()).unwrap_or_default();
             let app_name = rule.ApplicationName().ok().map(|b| b.to_string());
@@ -275,8 +359,27 @@ pub fn problems(program: &std::path::Path, _base_port: u16) -> Result<Vec<String
                 &program,
             );
         }
-        Ok(tracker.finish())
+        Ok(())
+    })?;
+    Ok(tracker.finish())
+}
+
+/// Lets `program` through, because somebody asked: the block rules for it and no other program are
+/// switched off, and where nothing allows it yet, a rule like setup's does. Every other rule stays
+/// as it is. Needs administrator rights; what still stands in the way afterwards is the error.
+pub fn allow(program: &Path) -> Result<()> {
+    let firewall = Policy::open()?;
+    firewall
+        .unblock(program)
+        .context("Windows did not let Rubylight switch off the rule that blocks it")?;
+    if !problems(program, 0)?.is_empty() {
+        firewall
+            .add(RULE, program, NET_FW_ACTION_ALLOW)
+            .context("Windows did not let Rubylight add its rule")?;
     }
+    let left = problems(program, 0)?;
+    ensure!(left.is_empty(), "{}", left.join("; "));
+    Ok(())
 }
 
 #[cfg(test)]
@@ -330,8 +433,87 @@ mod tests {
         assert!(
             problems
                 .iter()
-                .all(|p| p.starts_with("no Windows Firewall rule"))
+                .all(|p| p.starts_with("No Windows Firewall rule") || p == BLOCKS_ALL)
         );
+    }
+
+    #[test]
+    fn only_rules_that_name_the_program_are_its_own() {
+        let prog = r"c:\program files\butterpollo\butterpollo.exe";
+        assert!(names(Some(prog), prog));
+        assert!(names(
+            Some(r"%ProgramFiles%\Butterpollo\butterpollo.exe"),
+            prog
+        ));
+        // A rule for every program or for another one is not Rubylight's to switch off.
+        assert!(!names(None, prog));
+        assert!(!names(Some(" "), prog));
+        assert!(!names(Some(r"d:\portable\butterpollo.exe"), prog));
+    }
+
+    #[test]
+    fn where_windows_blocks_everything_no_rule_is_blamed() {
+        let mut tracker = FirewallTracker::new(
+            NET_FW_PROFILE2_PUBLIC.0,
+            NET_FW_PROFILE2_PUBLIC.0,
+            NET_FW_PROFILE2_PUBLIC.0,
+        );
+        let prog = r"c:\program files\butterpollo\butterpollo.exe";
+        tracker.record(
+            RuleSummary {
+                name: "Rubylight",
+                direction: NET_FW_RULE_DIR_IN,
+                enabled: true,
+                profiles: NET_FW_PROFILE2_ALL.0,
+                action: NET_FW_ACTION_ALLOW,
+                protocol: NET_FW_IP_PROTOCOL_ANY.0,
+                app_name: Some(prog),
+                local_ports: None,
+                remote_addresses: None,
+            },
+            prog,
+        );
+        assert_eq!(tracker.finish(), [BLOCKS_ALL]);
+    }
+
+    /// Adds block rules for two programs that don't exist to this PC's firewall and takes them out
+    /// again. It never lets anything in. Needs administrator rights:
+    /// `cargo test -p butterpollo-win-io -- --ignored firewall`.
+    #[test]
+    #[ignore = "adds and removes block rules in this PC's firewall"]
+    fn only_the_block_rules_of_the_program_itself_are_switched_off() {
+        const PROBE: &str = "Rubylight firewall probe";
+        let program = Path::new(r"C:\no\such\rubylight-firewall-probe.exe");
+        let other = Path::new(r"C:\no\such\another-firewall-probe.exe");
+        let firewall = Policy::open().unwrap();
+        let left = || {
+            let mut left = 0;
+            let counted = firewall.each_rule(|rule| {
+                // SAFETY: COM is initialised for as long as `firewall` lives.
+                left += usize::from(unsafe { rule.Name() }.is_ok_and(|name| name == PROBE));
+                Ok(())
+            });
+            counted.map(|()| left).unwrap()
+        };
+        let blocked = |program: &Path| {
+            let found = problems(program, 0).unwrap();
+            found.iter().any(|problem| problem.contains(PROBE))
+        };
+        let added = [program, other].map(|path| firewall.add(PROBE, path, NET_FW_ACTION_BLOCK));
+        let before = [program, other].map(blocked);
+        let unblocked = firewall.unblock(program);
+        let after = [program, other].map(blocked);
+        // Whatever the result, both rules go again before it is judged.
+        for _ in 0..left() {
+            // SAFETY: as above.
+            unsafe { firewall.policy.Rules().unwrap().Remove(&BSTR::from(PROBE)) }.unwrap();
+        }
+        for done in added.into_iter().chain([unblocked]) {
+            done.unwrap();
+        }
+        assert_eq!(before, [true, true]);
+        assert_eq!(after, [false, true]);
+        assert_eq!(left(), 0);
     }
 
     #[test]

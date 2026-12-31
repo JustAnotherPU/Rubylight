@@ -13,6 +13,9 @@ use std::{collections::BTreeMap, path::Path, sync::Mutex};
 const FILE: &str = "host-warnings.json";
 /// Raised by the Windows Firewall check at start.
 pub const FIREWALL: &str = "firewall_blocked";
+/// The same where a rule of Windows Firewall is all that is in the way and this host may change it:
+/// the console offers to.
+pub const FIREWALL_RULES: &str = "firewall_rules";
 /// The guest page's port could not be opened.
 pub const GUEST_PORT: &str = "guest_port";
 /// An app's cover is on a network or device path, which the host no longer opens.
@@ -279,6 +282,7 @@ pub fn visible(directory: &Path, warnings: &Warnings) -> Vec<Warning> {
             !matches!(
                 warning.code.as_str(),
                 FIREWALL
+                    | FIREWALL_RULES
                     | AUTOMATIC_GPU
                     | GAMES_UNCAPPED
                     | crate::updater::DISPLAY_DRIVER
@@ -347,6 +351,7 @@ pub fn problem(directory: &Path, warnings: &Warnings) -> Option<Problem> {
     let title = match only.code.as_str() {
         FIREWALL => "Windows Firewall blocks Rubylight",
         crate::updater::UPDATE_FAILED => "the automatic update failed",
+        FIREWALL_RULES => "Windows Firewall blocks Rubylight",
         crate::updater::DISPLAY_DRIVER => {
             "the virtual display driver is not set up for this version"
         }
@@ -433,25 +438,33 @@ pub fn withdraw(directory: &Path, warnings: &Warnings, code: &str) {
 
 /// Checks Windows Firewall, and goes on while something blocks the host: the tray and the console
 /// say so all the time, and the player who has just removed the rule must see that it worked.
-/// `again` waits for the next check, false once the host stops.
+/// `administrator`: this host may change the rules itself. `again` waits for the next check, false
+/// once the host stops.
 pub fn watch_firewall(
     warnings: &Warnings,
+    administrator: bool,
     mut problems: impl FnMut() -> Result<Vec<String>>,
     mut again: impl FnMut() -> bool,
 ) {
     let mut blocked = false;
     loop {
         match problems() {
-            Ok(problems) => match firewall(&problems) {
-                Some(warning) => {
+            Ok(problems) => match firewall(&problems, administrator) {
+                Some((code, warning)) => {
                     blocked = true;
-                    warnings.set(FIREWALL, warning);
+                    warnings.clear(if code == FIREWALL {
+                        FIREWALL_RULES
+                    } else {
+                        FIREWALL
+                    });
+                    warnings.set(code, warning);
                 }
                 None => {
                     if blocked {
                         tracing::info!("The firewall no longer blocks the host");
                     }
                     warnings.clear(FIREWALL);
+                    warnings.clear(FIREWALL_RULES);
                     return;
                 }
             },
@@ -468,8 +481,19 @@ pub fn watch_firewall(
     }
 }
 
-/// The warning for the firewall problems the host found, if any. On Linux each one names its own remedy.
-pub fn firewall(problems: &[String]) -> Option<String> {
+/// Lets this host through Windows Firewall, because somebody asked on the console. The error says
+/// what still blocks it.
+#[cfg(windows)]
+pub fn allow_through_firewall(directory: &Path, warnings: &Warnings) -> Result<()> {
+    butterpollo_win_io::firewall::allow(&std::env::current_exe()?)?;
+    tracing::info!("Windows Firewall lets Rubylight through again, as asked on the console");
+    withdraw(directory, warnings, FIREWALL_RULES);
+    Ok(())
+}
+
+/// The warning for the firewall problems the host found, if any, and its code. Where no rule of
+/// Windows Firewall helps, as on Linux and macOS, each problem names its own remedy.
+pub fn firewall(problems: &[String], administrator: bool) -> Option<(&'static str, String)> {
     // Rules that share a name read the same: say each once.
     let mut unique: Vec<&str> = Vec::new();
     for problem in problems {
@@ -481,13 +505,25 @@ pub fn firewall(problems: &[String]) -> Option<String> {
     let mut chars = found.chars();
     let first = chars.next()?;
     let (first, rest) = (first.to_uppercase(), chars.as_str());
-    if cfg!(any(target_os = "linux", target_os = "macos")) {
-        return Some(format!(
-            "{first}{rest}. Devices on the network may not find or reach this PC."
+    #[cfg(windows)]
+    let a_rule_helps = !unique.contains(&butterpollo_win_io::firewall::BLOCKS_ALL);
+    #[cfg(not(windows))]
+    let a_rule_helps = false;
+    if a_rule_helps && !administrator {
+        return Some((
+            FIREWALL,
+            format!(
+                "{first}{rest}. Devices on the network may not find or reach this PC. In Windows Defender Firewall, open Advanced settings, Inbound Rules, and allow butterpollo.exe or delete the rule that blocks it."
+            ),
         ));
     }
-    Some(format!(
-        "{first}{rest}. Devices on the network may not find or reach this PC. In Windows Defender Firewall, open Advanced settings, Inbound Rules, and allow butterpollo.exe or delete the rule that blocks it."
+    Some((
+        if a_rule_helps {
+            FIREWALL_RULES
+        } else {
+            FIREWALL
+        },
+        format!("{first}{rest}. Devices on the network may not find or reach this PC."),
     ))
 }
 
@@ -783,7 +819,8 @@ mod tests {
                 .to_string();
         let other = "Windows Firewall rule \"Rubylight\" blocks incoming connections to the host"
             .to_string();
-        let warning = firewall(&[rule.clone(), rule.clone(), other.clone(), rule]).unwrap();
+        let (_, warning) =
+            firewall(&[rule.clone(), rule.clone(), other.clone(), rule], false).unwrap();
         assert_eq!(
             warning.matches("\"butterpollo.exe\" blocks").count(),
             1,
@@ -807,6 +844,7 @@ mod tests {
         let mut waits = 0;
         watch_firewall(
             &warnings,
+            false,
             || found.pop().expect("no check after the all-clear"),
             || {
                 waits += 1;
@@ -817,20 +855,58 @@ mod tests {
         assert_eq!(waits, 2);
         assert!(warnings.snapshot().is_empty());
         // Nothing blocks it at the start: one check, as before.
-        watch_firewall(&warnings, || Ok(Vec::new()), || panic!("checked again"));
+        watch_firewall(
+            &warnings,
+            false,
+            || Ok(Vec::new()),
+            || panic!("checked again"),
+        );
         // The host stops while it is blocked.
         let blocked = || Ok(vec!["a rule blocks".to_owned()]);
-        watch_firewall(&warnings, blocked, || false);
+        watch_firewall(&warnings, false, blocked, || false);
         assert_eq!(warnings.snapshot().len(), 1);
+    }
+
+    /// The console's button is there exactly where pressing it helps.
+    #[cfg(windows)]
+    #[test]
+    fn the_firewall_warning_offers_to_help_only_where_the_host_can() {
+        let rule = "Windows Firewall rule \"x\" blocks incoming connections to the host".to_owned();
+        let everything = butterpollo_win_io::firewall::BLOCKS_ALL.to_owned();
+        let (code, warning) = firewall(std::slice::from_ref(&rule), true).unwrap();
+        assert_eq!(code, FIREWALL_RULES);
+        assert!(!warning.contains("Inbound Rules"), "{warning}");
+        // Without administrator rights a person has to do it, and where Windows blocks everything
+        // no rule helps.
+        let (code, _) = firewall(std::slice::from_ref(&rule), false).unwrap();
+        assert_eq!(code, FIREWALL);
+        let (code, warning) = firewall(&[everything], true).unwrap();
+        assert_eq!(code, FIREWALL);
+        assert!(
+            warning.contains("Turn that off in Windows Security"),
+            "{warning}"
+        );
+        assert!(!warning.contains("Inbound Rules"), "{warning}");
+        // One warning at a time, whichever it is now.
+        let warnings = Warnings::default();
+        warnings.set(FIREWALL, "blocks everything");
+        watch_firewall(&warnings, true, || Ok(vec![rule.clone()]), || false);
+        let codes: Vec<_> = warnings.snapshot().into_iter().map(|w| w.code).collect();
+        assert_eq!(codes, [FIREWALL_RULES]);
+        watch_firewall(&warnings, true, || Ok(Vec::new()), || false);
+        assert!(warnings.snapshot().is_empty());
     }
 
     #[test]
     fn a_firewall_block_rule_becomes_a_warning_with_the_fix() {
-        assert_eq!(firewall(&[]), None);
-        let warning = firewall(&[
-            "Windows Firewall rule \"butterpollo.exe\" blocks incoming connections to the host"
-                .into(),
-        ])
+        assert_eq!(firewall(&[], false), None);
+        let (_, warning) = firewall(
+            &[
+                "Windows Firewall rule \"butterpollo.exe\" blocks incoming connections to the host"
+                    .into(),
+            ],
+            false,
+        )
         .unwrap();
         assert!(warning.starts_with(
             "Windows Firewall rule \"butterpollo.exe\" blocks incoming connections to the host."
@@ -839,10 +915,13 @@ mod tests {
             warning.contains("Inbound Rules"),
             !cfg!(any(target_os = "linux", target_os = "macos"))
         );
-        let none = firewall(&[
-            "no Windows Firewall rule allows incoming connections to the host on this network"
-                .into(),
-        ])
+        let (_, none) = firewall(
+            &[
+                "No Windows Firewall rule allows incoming connections to the host on this network"
+                    .into(),
+            ],
+            false,
+        )
         .unwrap();
         assert!(
             none.starts_with("No Windows Firewall rule allows"),
