@@ -48,12 +48,14 @@ final class Supervisor: NSObject, NSApplicationDelegate {
     var crashes = CrashHistory()
     var stopping = false
     let menu = Menu()
+    let facts = Facts()
     var buffer = Data()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         menu.send = { [weak self] action in
             try? self?.channel?.write(contentsOf: Data((action + "\n").utf8))
         }
+        facts.send = menu.send
         start()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -112,6 +114,7 @@ final class Supervisor: NSObject, NSApplicationDelegate {
             return
         }
         try? input.close()
+        facts.tell(all: true)
     }
     func finished(_ process: Process) {
         channel?.readabilityHandler = nil
@@ -121,10 +124,15 @@ final class Supervisor: NSObject, NSApplicationDelegate {
         if process.terminationReason == .exit {
             if process.terminationStatus == 0 { NSApp.terminate(nil); return }
             if process.terminationStatus == 75 {
-                // Reload the launcher too. The new bundle may have replaced us.
-                let argv = [strdup(executable.path), strdup("--background"), nil]
-                execv(executable.path, argv)
-                fail(Failure("Could not restart Rubylight."))
+                // Start the launcher again too. The new bundle may have replaced us.
+                flock(lock, LOCK_UN)
+                relaunch(bundle.bundleURL) { error in
+                    guard let error else { exit(0) }
+                    NSLog("Rubylight could not start again: %@", error.localizedDescription)
+                    guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { exit(0) }
+                    self.start()
+                }
+                return
             }
         }
         retryAfterFailure()

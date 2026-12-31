@@ -726,6 +726,10 @@ const MODIFIER_ALT: u8 = 0x04;
 pub(super) fn is_modifier(key: u32) -> bool {
     matches!(key as u16, 0x10..=0x12 | 0xa0..=0xa5 | 0x5b | 0x5c)
 }
+/// Caps Lock, Num Lock and Scroll Lock: a held one switches once, so it is never repeated.
+pub(super) fn is_lock(key: u32) -> bool {
+    matches!(key as u16, 0x14 | 0x90 | 0x91)
+}
 fn modifier_held(
     keys: &BTreeSet<u32>,
     held: &BTreeMap<(bool, u32), usize>,
