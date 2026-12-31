@@ -327,3 +327,33 @@ async fn a_device_attaches_before_the_launch_under_the_control_streams_rules() {
             .assert_error(400, "invalid_request");
     }
 }
+
+#[tokio::test]
+async fn a_device_that_joins_another_players_game_brings_nothing_before_that_players_yes() {
+    let s = Setup::new();
+    s.host().usb.set_vhci(Arc::new(Installed));
+    set(&s, "usb_forwarding", "enabled");
+    allow_usb(&s, 0, true);
+    let other = other_device(&s.f, ALL, false);
+    allow_usb(&s, 1, true);
+    s.run_game();
+    let ask = serde_json::json!({"start": "b1", "message": flash_drive(1)});
+
+    set(&s, "guest_join", "ask");
+    attach(&s, &other, ask.clone())
+        .await
+        .assert_error(409, "host_in_use");
+    assert!(s.host().usb.list().is_empty());
+    // It may still ask for news, and the player whose game runs brings their devices.
+    let news = attach(&s, &other, serde_json::json!({"start": "b1"})).await;
+    assert_eq!(news.status, StatusCode::OK, "{}", news.text());
+    let own = attach(&s, &s.connection, ask.clone()).await;
+    assert_eq!(own.status, StatusCode::OK, "{}", own.text());
+    assert_eq!(s.host().usb.list().len(), 1);
+
+    // Nobody has to be asked on this PC.
+    set(&s, "guest_join", "off");
+    let free = attach(&s, &other, ask).await;
+    assert_eq!(free.status, StatusCode::OK, "{}", free.text());
+    assert_eq!(s.host().usb.list().len(), 2);
+}

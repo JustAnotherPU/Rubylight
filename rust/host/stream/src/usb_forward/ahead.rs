@@ -15,6 +15,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// How long a request before the launch waits to hear whether the PC is locked: longer than a
+/// stream's control loop may, as the game would start without the device.
+const LOCK_WAIT: Duration = Duration::from_secs(2);
+
 /// The starts announced by each client, by its id: the last one only.
 #[derive(Default)]
 pub(super) struct Table {
@@ -107,8 +111,12 @@ impl UsbForwarding {
                 self.give_back(&client.uuid, &earlier);
             }
         }
-        if let Some((version, rules, message)) = message {
-            self.on_message(&session, client, version, rules, message);
+        let mut asked = None;
+        if let Some(message) = message {
+            if let (version, rules, UsbMessage::AttachRequest { request_id, .. }) = &message {
+                asked = Some((*version, *rules, *request_id));
+            }
+            self.message(&session, client, message, LOCK_WAIT);
         }
         // The stream may have come, or another start, while the message was looked at.
         let mut registry = self.registry();
@@ -130,6 +138,11 @@ impl UsbForwarding {
             }
             None => {
                 drop(registry);
+                // Its stream may be the one that ended meanwhile: nobody else gives this one back.
+                if let Some((version, rules, request_id)) = asked {
+                    let back = UsbMessage::Detach { request_id };
+                    self.on_message(&session, client, version, rules, back);
+                }
                 self.give_back(&client.uuid, start);
                 Vec::new()
             }

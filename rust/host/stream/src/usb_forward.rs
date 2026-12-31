@@ -494,6 +494,17 @@ impl UsbForwarding {
         rules: Rules,
         message: UsbMessage,
     ) {
+        self.message(session, client, (version, rules, message), LOCK_WAIT);
+    }
+
+    /// [`Self::on_message`] for a caller that can wait `lock_wait` to hear whether the PC is locked.
+    fn message(
+        &self,
+        session: &str,
+        client: &Client,
+        (version, rules, message): (u8, Rules, UsbMessage),
+        lock_wait: Duration,
+    ) {
         match message {
             UsbMessage::AttachRequest {
                 request_id,
@@ -515,7 +526,7 @@ impl UsbForwarding {
                 } else {
                     None
                 };
-                let locked = refusal.is_none() && self.screen.locked(self.vhci(), LOCK_WAIT);
+                let locked = refusal.is_none() && self.screen.locked(self.vhci(), lock_wait);
                 let mut registry = self.registry();
                 registry.versions.insert(session.to_owned(), version);
                 if registry

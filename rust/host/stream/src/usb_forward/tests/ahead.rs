@@ -184,3 +184,42 @@ fn a_locked_pc_takes_it_once_somebody_signs_in() {
     };
     token(&messages);
 }
+
+/// A stream's control loop goes on after a moment; the game would start without the device.
+#[test]
+fn a_busy_pc_gets_time_to_say_that_it_is_not_locked() {
+    let slow = || {
+        let (vhci, _) = FakeVhci::new(true);
+        let nap = || std::thread::sleep(Duration::from_millis(200));
+        *vhci.while_asked.lock().unwrap() = Some(Box::new(nap));
+        forwarding(vhci)
+    };
+    let (stream, now) = (slow(), Instant::now());
+    let ask = (2, rules(4), request(1, BUSID));
+    stream.message(SESSION, &client(true), ask, Duration::from_millis(10));
+    assert!(matches!(
+        stream.take(SESSION, now)[..],
+        [UsbMessage::Status {
+            state: UsbState::Waiting,
+            ..
+        }]
+    ));
+    token(&ahead(&slow(), START, 1, rules(4), now));
+}
+
+#[test]
+fn a_late_device_goes_back_when_its_stream_ends_at_that_moment() {
+    let (vhci, _) = FakeVhci::new(true);
+    let forwarding = forwarding(vhci.clone());
+    let now = Instant::now();
+    let uuid = client(true).uuid;
+    drop(forwarding.launching(&uuid, Some(START)).unwrap());
+    forwarding.join(&uuid, SESSION, Some(START));
+    let ending = forwarding.clone();
+    *vhci.while_asked.lock().unwrap() = Some(Box::new(move || drop(ending.end_session(SESSION))));
+    assert!(ahead(&forwarding, START, 1, rules(4), now).is_empty());
+    assert!(
+        forwarding.list().is_empty(),
+        "nobody is left to give it back"
+    );
+}

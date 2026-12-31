@@ -25,15 +25,26 @@ pub(super) async fn attach(
     let host = h.clone();
     // The driver and the lock screen are asked, which may block.
     let answer = tokio::task::spawn_blocking(move || {
-        let permitted = !guest(&host, &client) && client.allows_usb();
+        let guest = guest(&host, &client);
+        // Its launch may join another player's game: that player is asked first. Once the stream
+        // runs, the host knows whether this one is a guest.
+        let attaches = matches!(asked.message, Some((_, UsbMessage::AttachRequest { .. })));
+        if attaches && !guest && host.device_guests.requires_guest_gate(&host, &client) {
+            return Err(Failure::new(
+                ErrorCode::HostInUse,
+                "Another device plays on this PC. USB devices come once your stream runs.",
+            ));
+        }
+        let permitted = !guest && client.allows_usb();
         let message = asked
             .message
             .map(|(version, message)| (version, Rules::now(&host, permitted), message));
-        host.usb
-            .ahead(&client, &asked.start, message, Instant::now())
+        Ok(host
+            .usb
+            .ahead(&client, &asked.start, message, Instant::now()))
     })
     .await
-    .map_err(|error| Failure::internal("bring a USB device", error))?;
+    .map_err(|error| Failure::internal("bring a USB device", error))??;
     if h.usb.needs_sweeper() {
         tokio::spawn(async move {
             while h.usb.sweep_ahead(Instant::now()) {
