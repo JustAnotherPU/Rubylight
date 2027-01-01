@@ -290,10 +290,10 @@ fn put_back(state: &mut State) {
     let result = (|| {
         // What the user changed meanwhile stays, unless displays of theirs are off.
         if disabled_original_displays(&before.nodes, &applied) || unchanged(&applied)? {
-            let hyprland = rubylight_linux_desktop::desktop_names()
-                .iter()
-                .any(|name| name == "hyprland");
-            restore(hyprland, || before.restore_excluding(&retained))?;
+            restore(
+                || before.restore_excluding(&retained),
+                crate::compositor::reload,
+            )?;
         }
         crate::display_recovery::layout(None)
     })();
@@ -301,14 +301,15 @@ fn put_back(state: &mut State) {
         tracing::warn!(error = %format!("{error:#}"), "the display layout from before the stream could not be restored; the next start tries again");
     }
 }
-/// Hyprland can miss a change while it draws nothing, and the user's own displays must not stay off
-/// for it. The others have had their say: a stopping host has no time to ask them `again`.
-fn restore(again: bool, put: impl Fn() -> Result<()>) -> Result<()> {
+/// Hyprland makes no change while it draws nothing, and once the stream's display is gone there may
+/// be none left to draw on: the user's own would stay off. Then it has to `reload`, which makes the
+/// change at once. Other desktops can't, and a stopping host has no time to ask them again.
+fn restore(put: impl Fn() -> Result<()>, reload: impl Fn() -> Option<Result<()>>) -> Result<()> {
     put().or_else(|error| {
-        if !again {
+        let Some(reloaded) = reload() else {
             return Err(error);
-        }
-        tracing::warn!(error = %format!("{error:#}"), "the display layout from before the stream could not be restored; trying once more");
+        };
+        tracing::warn!(error = %format!("{error:#}"), ?reloaded, "the display layout from before the stream could not be restored; had Hyprland read its configuration again, trying once more");
         put()
     })
 }
@@ -450,8 +451,14 @@ fn a_restore_hyprland_missed_is_made_again() {
             Ok(())
         }
     };
-    for (again, times, made) in [(true, 0, 1), (true, 1, 2), (true, 2, 2), (false, 1, 1)] {
-        assert_eq!(restore(again, missed(times)).is_ok(), times < made);
-        assert_eq!(calls.get(), made);
+    let reloads = std::cell::Cell::new(0);
+    for (hyprland, times, made) in [(true, 0, 1), (true, 1, 2), (true, 2, 2), (false, 1, 1)] {
+        reloads.set(0);
+        let reload = || {
+            reloads.set(reloads.get() + 1);
+            hyprland.then(|| Ok(()))
+        };
+        assert_eq!(restore(missed(times), reload).is_ok(), times < made);
+        assert_eq!((calls.get(), reloads.get()), (made, times.min(1)));
     }
 }
