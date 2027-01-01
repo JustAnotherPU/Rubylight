@@ -137,9 +137,10 @@ impl Compositor {
                         self.frames.recv_timeout(Duration::from_secs(2)).unwrap();
                         self.send(object, 0, &[]);
                         std::thread::sleep(Duration::from_millis(10));
-                        let on = self.told.contains(&(HEAD, true));
-                        let shown = on.then(|| output("HEADLESS-2", self.x));
-                        self.outputs.publish(shown.into_iter().collect());
+                        if let Some((_, on)) = self.told.iter().find(|(head, _)| *head == HEAD) {
+                            let shown = on.then(|| output("HEADLESS-2", self.x));
+                            self.outputs.publish(shown.into_iter().collect());
+                        }
                         continue;
                     }
                     assert_eq!(self.told, [(HEAD, true), (HEAD + 1, true)]);
@@ -326,19 +327,40 @@ fn a_mirror_goes_off_and_on_with_the_display_it_shows() {
             told.recv_timeout(SETTLE).unwrap(),
             [(HEAD, false), (HEAD + 1, false)]
         );
-        if says == Says::Hyprland {
-            // Nothing mirrors a display that is off.
-            let hyprland = Hyprland {
-                mirrors: &|| Ok(vec![]),
-                ..hyprland
-            };
-            apply_on(&link, Some(hyprland), &|_| Ok(vec![change(true)])).unwrap();
+        let next = || told.recv_timeout(SETTLE).unwrap();
+        if says == Says::Still {
+            assert_eq!(next(), [(HEAD, true), (HEAD + 1, true)]);
+            assert!(link.shared.state.lock().unwrap().mirrors.is_empty());
+            continue;
         }
-        assert_eq!(
-            told.recv_timeout(SETTLE).unwrap(),
-            [(HEAD, true), (HEAD + 1, true)]
-        );
+        // Nothing mirrors a display that is off.
+        let none = Hyprland {
+            mirrors: &|| Ok(vec![]),
+            ..hyprland
+        };
+        // The mirror only once there is something to mirror.
+        apply_on(&link, Some(none), &|_| Ok(vec![change(true)])).unwrap();
+        assert_eq!(next(), [(HEAD, true)]);
+        assert_eq!(next(), [(HEAD + 1, true)]);
         assert!(link.shared.state.lock().unwrap().mirrors.is_empty());
+
+        // Hyprland read its configuration again: the display is on, and its mirror is one of its
+        // own until the next frame. The layout from before has it off.
+        let again = |hyprland| {
+            link.shared.state.lock().unwrap().mirrors = vec![pair()];
+            outputs.publish(vec![output("HEADLESS-2", 0), output("DP-1", 1280)]);
+            let off = Change {
+                enabled: Some(false),
+                ..Change::of("DP-1")
+            };
+            apply_on(&link, Some(hyprland), &|_| Ok(vec![off.clone()])).unwrap();
+            assert!(link.shared.state.lock().unwrap().mirrors.is_empty());
+        };
+        again(none);
+        assert_eq!(next(), [(HEAD + 1, true)]);
+        // Or it mirrors already.
+        again(hyprland);
+        assert!(told.try_recv().is_err());
     }
 }
 #[test]

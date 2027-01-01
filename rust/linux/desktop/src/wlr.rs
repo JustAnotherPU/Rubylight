@@ -550,35 +550,72 @@ fn to_come(mut heads: Vec<Head>, queued: &[Change]) -> Vec<Head> {
     name_primary(&mut heads);
     heads
 }
-/// The displays that mirror one that `changes` switch off or on: they go with it. Left alone, a
-/// mirror becomes a display of its own as soon as the other one is off. The first go off, the
-/// second come back.
-fn mirrors(
-    state: &mut State,
-    hyprland: Hyprland<'_>,
-    changes: &[Change],
-) -> (Vec<Change>, Vec<Change>) {
-    let goes = |name: &str, on| {
+/// Switches off what mirrors a display that `changes` switch off: left alone, a mirror becomes a
+/// display of its own then. They are kept in mind for `mirrors_back`.
+fn mirrors_off(state: &mut State, hyprland: Hyprland<'_>, changes: &mut Vec<Change>) {
+    let off = |name: &str| {
         let mut all = changes.iter();
-        all.any(|change| change.name == name && change.enabled == Some(on))
+        all.any(|change| change.name == name && change.enabled == Some(false))
     };
-    let to = |name: &str, on| Change {
-        enabled: Some(on),
-        ..Change::of(name)
-    };
-    let back = state.mirrors.extract_if(.., |(_, shown)| goes(shown, true));
-    let back = back.map(|(mirror, _)| to(&mirror, true)).collect();
-    if changes.iter().all(|change| change.enabled != Some(false)) {
-        return (vec![], back);
+    if changes.iter().all(|change| !off(&change.name)) {
+        return;
     }
     let mut all = (hyprland.mirrors)().unwrap_or_else(|error| {
         tracing::warn!(error = %format!("{error:#}"), "Hyprland did not say which displays mirror others; they may stay on");
         vec![]
     });
-    all.retain(|(_, shown)| goes(shown, false));
-    let off = all.iter().map(|(mirror, _)| to(mirror, false)).collect();
+    all.retain(|(_, shown)| off(shown));
+    changes.extend(all.iter().map(|(mirror, _)| Change {
+        enabled: Some(false),
+        ..Change::of(mirror)
+    }));
+    state.mirrors.retain(|known| !all.contains(known));
     state.mirrors.append(&mut all);
-    (off, back)
+}
+/// Switches the mirrors on again whose display is on. In one change with that display, Hyprland may
+/// do the mirror first, find nothing to mirror, and make it a display of its own.
+fn mirrors_back(link: &Link, hyprland: Hyprland<'_>) -> Result<()> {
+    let shared = &link.shared;
+    if shared.wait(Duration::ZERO, |_| true).mirrors.is_empty() {
+        return Ok(());
+    }
+    let (mut state, outputs) = shared.listed(hyprland.outputs);
+    let shown = |(_, shown): &(String, String)| outputs.iter().any(|now| now.name == *shown);
+    if !state.mirrors.iter().any(shown) {
+        return Ok(());
+    }
+    // Hyprland may have done it itself, when it read its configuration again.
+    let there = (hyprland.mirrors)().unwrap_or_default();
+    state.mirrors.retain(|known| !there.contains(known));
+    let due = |name: &str| {
+        let mut all = state.mirrors.iter();
+        all.any(|pair| pair.0 == name && shown(pair))
+    };
+    let back: Vec<_> = state
+        .heads
+        .iter()
+        .filter(|known| due(&known.head.name))
+        .collect();
+    if back.is_empty() {
+        return Ok(());
+    }
+    let manager = state.manager.as_ref().context("the compositor left")?;
+    let (done, outcome) = mpsc::channel();
+    let configuration = manager.create_configuration(state.serial, &link.queue, done);
+    for known in back {
+        configure(link, &state, &configuration, known, true, None)?;
+    }
+    configuration.apply();
+    link.connection.flush()?;
+    state.mirrors.retain(|pair| !shown(pair));
+    drop(state);
+    // A mirror has no output that could tell more.
+    let answer = answer(&outcome, Some(hyprland)).context("mirrors were not switched on again")?;
+    ensure!(
+        answer == Outcome::Taken,
+        "Hyprland refused to switch mirrors on again"
+    );
+    Ok(())
 }
 /// Hyprland makes a change it has not answered with its next frame, whenever that is. After a launch
 /// that failed over it, the PC's own displays would go off: those it would switch off get their
@@ -670,20 +707,29 @@ fn apply_on(
                 later.retain(|later| changes.iter().all(|change| change.name != later.name));
                 changes.append(&mut later);
             }
+            if let (Some(hyprland), Some(outputs)) = (hyprland, &outputs) {
+                // `mirrors_back` sees to these, even if one is a display of its own for a moment.
+                let on = |name: &str| {
+                    let change = changes.iter().find(|change| change.name == name);
+                    let stays = outputs.iter().any(|output| output.name == name);
+                    change.and_then(|change| change.enabled).unwrap_or(stays)
+                };
+                let back = state.mirrors.iter().filter(|(_, shown)| on(shown));
+                let back: Vec<_> = back.map(|(mirror, _)| mirror.clone()).collect();
+                changes.retain(|change| !back.contains(&change.name));
+                if changes.is_empty() {
+                    drop(state);
+                    return mirrors_back(link, hyprland);
+                }
+                mirrors_off(&mut state, hyprland, &mut changes);
+            }
             if changes.is_empty() {
                 return Ok(());
-            }
-            let mut back = vec![];
-            if let Some(hyprland) = hyprland {
-                let (mut off, on) = mirrors(&mut state, hyprland, &changes);
-                changes.append(&mut off);
-                back = on;
             }
             let manager = state.manager.as_ref().context("the compositor left")?;
             let configuration = manager.create_configuration(state.serial, &link.queue, done);
             for known in &state.heads {
-                let mut all = changes.iter().chain(&back);
-                let change = all.find(|change| change.name == known.head.name);
+                let change = changes.iter().find(|change| change.name == known.head.name);
                 let on = match change.and_then(|change| change.enabled) {
                     Some(on) => on,
                     None if outputs.is_none() => known.head.enabled,
@@ -711,7 +757,8 @@ fn apply_on(
         match answer {
             Outcome::Taken => {
                 if let (Some(hyprland), Some(outputs)) = (hyprland, outputs) {
-                    return arrive(hyprland.outputs, &changes, outputs);
+                    arrive(hyprland.outputs, &changes, outputs)?;
+                    return mirrors_back(link, hyprland);
                 }
                 // The change is reported as events of its own; what follows reads them.
                 drop(link.shared.wait(SETTLE, |state| {
