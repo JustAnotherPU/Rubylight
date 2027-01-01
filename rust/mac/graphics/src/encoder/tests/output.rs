@@ -378,7 +378,8 @@ fn low_latency_control_is_kept_to_what_it_can_carry() {
     assert_eq!(control(1920, 1080, 120), Control::Streaming);
     assert_eq!(control(2560, 1440, 60), Control::Bounded);
     assert_eq!(control(2560, 1440, 120), Control::Streaming);
-    assert_eq!(control(3840, 2160, 60), Control::Streaming);
+    assert_eq!(control(3840, 2160, 60), Control::Bounded);
+    assert_eq!(control(3840, 2160, 120), Control::Streaming);
 }
 
 #[test]

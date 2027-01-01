@@ -332,6 +332,9 @@ struct Asked {
     submitted: Instant,
     presentation: Instant,
     cap: Option<u64>,
+    /// The time of one picture, and its share of the bitrate in bytes.
+    period: Duration,
+    share: u64,
 }
 
 impl Asked {
@@ -420,11 +423,21 @@ fn run(plan: Plan, mut session: Session, shared: &Arc<Shared>) -> Result<()> {
                 loans.retain(|entry| entry.strong_count() != 0);
                 loans.push(Arc::downgrade(loan));
             }
+            let mut job = job;
+            if plan.control == Control::Bounded
+                && let Some(cap) = job.cap.filter(|&cap| cap > 0)
+            {
+                // What the pace sends in the time of two pictures. The host's own bound comes from the
+                // repair data alone: at 4K a page that moves on after a rest cost up to 1.7 MB.
+                job.cut = if job.cut > 0 { job.cut.min(cap) } else { cap };
+            }
             let asked = Asked {
                 metadata: job.metadata,
                 submitted: job.submitted,
                 presentation: job.image.captured,
                 cap: job.cap,
+                period: Duration::from_secs_f64(1. / plan.fps()),
+                share: (f64::from(job.kbps) * 125. / plan.fps()) as u64,
             };
             // Release the job before submission. Only a native input still
             // refers to the captured surface. The backlog limit allows up to
@@ -484,6 +497,14 @@ fn run(plan: Plan, mut session: Session, shared: &Arc<Shared>) -> Result<()> {
     Ok(())
 }
 
+/// The most bytes an inter picture should take: what the pace sends of it before the next one is due,
+/// once it is encoded. `cap` is what the pace sends in the time of two. Never less than a little over
+/// its share, or the stream would stay below its bitrate.
+fn room(cap: u64, share: u64, encoding: Duration, period: Duration) -> u64 {
+    let left = 1. - (encoding.as_secs_f64() / period.as_secs_f64()).min(1.);
+    ((cap as f64 / 2. * left) as u64).max(share * 23 / 20)
+}
+
 /// The bitrate for one keyframe of the streaming control. It cuts a keyframe to about half.
 fn keyframe_kbps(kbps: u32, cap: Option<u64>, fps: f64) -> u32 {
     let Some(cap) = cap.filter(|&cap| cap > 0) else {
@@ -509,6 +530,7 @@ fn bounded(
     let mut before = None;
     loop {
         session.set_floor(floor)?;
+        let began = Instant::now();
         let (send, answers) = mpsc::channel();
         session.encode(
             &input.picture,
@@ -536,7 +558,10 @@ fn bounded(
             shared.reencoded.fetch_add(1, Ordering::Relaxed);
             continue;
         }
-        limit.sent(made.keyframe, floor, bytes, asked.cap);
+        let room = asked
+            .cap
+            .map(|cap| room(cap, asked.share, began.elapsed(), asked.period));
+        limit.sent(made.keyframe, floor, bytes, room);
         return Ok(Some(asked.output(made, attempt > 0, shared)));
     }
 }
