@@ -30,9 +30,11 @@ struct KnownMode {
     mode: Mode,
     preferred: bool,
 }
-/// The events of one change arrive together. After this long without another they are all here,
-/// even when no `Done` follows: Hyprland sends none after it changed a display's mode or position.
+/// Hyprland sends no `Done` after it changed a display's mode or position. The events of one change
+/// arrive together: after this long without another they are all here.
 const QUIET: Duration = Duration::from_millis(30);
+/// The same where a `Done` is due, in case it never comes.
+const OVERDUE: Duration = Duration::from_millis(300);
 /// How long a layout may keep changing before a caller gives up on it.
 const SETTLE: Duration = Duration::from_millis(500);
 
@@ -46,6 +48,8 @@ struct State {
     published: Vec<Head>,
     /// When the last event came that no `Done` has followed yet.
     pending: Option<Instant>,
+    /// How many changes a `Done` has closed.
+    answers: u32,
     closed: bool,
 }
 impl State {
@@ -73,27 +77,55 @@ impl State {
         self.pending = None;
         self.published = self.read();
     }
+    /// Whether the layout that `changes` led to is here. A compositor may take another value than
+    /// the one asked for; what it closed with a `Done` since (`answered`) is its answer.
+    fn shows(&self, changes: &[Change], answered: bool, hyprland: bool) -> bool {
+        self.pending.is_none()
+            && changes.iter().all(|change| {
+                let mut heads = self.published.iter();
+                let Some(head) = heads.find(|head| head.name == change.name) else {
+                    return true;
+                };
+                // Hyprland reports no mode that the display does not list.
+                let told = |mode: &Mode| !hyprland || listed(&head.modes, *mode).is_some();
+                let reported = Change {
+                    enabled: change.enabled,
+                    mode: change.mode.filter(told),
+                    position: change.position,
+                    scale: change.scale,
+                    transform: change.transform,
+                    ..Change::of(&change.name)
+                };
+                change.enabled.is_none_or(|on| on == head.enabled)
+                    && (answered || reported.met_by(head))
+            })
+    }
+}
+/// The display's own mode that is the wanted one.
+fn listed(modes: &[Mode], wanted: Mode) -> Option<Mode> {
+    nearest(modes, wanted).filter(|mode| mode.refresh_mhz.abs_diff(wanted.refresh_mhz) <= 5)
 }
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
+    hyprland: bool,
 }
 impl Shared {
     /// Waits until `met`, the compositor leaves or `timeout` is over. Events that stay without a
     /// `Done` are published once it is quiet.
     fn wait(&self, timeout: Duration, met: impl Fn(&State) -> bool) -> MutexGuard<'_, State> {
         let end = Instant::now() + timeout;
+        let quiet = if self.hyprland { QUIET } else { OVERDUE };
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
             let now = Instant::now();
-            let quiet = state.pending.map(|last| last + QUIET);
-            if quiet.is_some_and(|quiet| quiet <= now) {
+            if state.pending.is_some_and(|last| last + quiet <= now) {
                 state.publish();
             }
             if state.closed || now >= end || met(&state) {
                 return state;
             }
-            let next = state.pending.map_or(end, |last| end.min(last + QUIET));
+            let next = state.pending.map_or(end, |last| end.min(last + quiet));
             state = self
                 .changed
                 .wait_timeout(state, next.saturating_duration_since(now))
@@ -112,10 +144,14 @@ impl Watcher {
         change(&mut self.0.state.lock().unwrap_or_else(PoisonError::into_inner))
     }
     fn update(&self, change: impl FnOnce(&mut State)) {
-        self.with(|state| {
-            state.pending = Some(Instant::now());
+        let first = self.with(|state| {
             change(state);
+            state.pending.replace(Instant::now()).is_none()
         });
+        // Whoever waits has to look again once it is quiet.
+        if first {
+            self.0.changed.notify_all();
+        }
     }
     fn head(&self, proxy: &ZwlrOutputHeadV1, change: impl FnOnce(&mut KnownHead)) {
         self.update(|state| {
@@ -170,11 +206,15 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Watcher {
             zwlr_output_manager_v1::Event::Done { serial } => {
                 this.with(|state| {
                     state.serial = serial;
+                    state.answers += u32::from(state.pending.is_some());
                     state.publish();
                 });
                 this.0.changed.notify_all();
             }
-            zwlr_output_manager_v1::Event::Finished => this.with(|state| state.closed = true),
+            zwlr_output_manager_v1::Event::Finished => {
+                this.with(|state| state.closed = true);
+                this.0.changed.notify_all();
+            }
             _ => {}
         }
     }
@@ -313,15 +353,17 @@ fn link() -> Result<Arc<Link>> {
     )
 }
 fn open_link() -> Result<Arc<Link>> {
-    discover(crate::connect()?)
+    let hyprland = crate::desktop_names().iter().any(|name| name == "hyprland");
+    discover(crate::connect()?, hyprland)
 }
-fn discover(connection: Connection) -> Result<Arc<Link>> {
+fn discover(connection: Connection, hyprland: bool) -> Result<Arc<Link>> {
     let mut events = connection.new_event_queue();
     let queue = events.handle();
     connection.display().get_registry(&queue, ());
     let shared = Arc::new(Shared {
         state: Mutex::default(),
         changed: Condvar::new(),
+        hyprland,
     });
     let mut watcher = Watcher(shared.clone());
     // Globals, then the heads with their modes.
@@ -357,7 +399,7 @@ fn apply_on(link: &Link, plan: &crate::heads::Plan<'_>) -> Result<()> {
     // A display that comes or goes meanwhile outdates the configuration.
     for _ in 0..4 {
         let (done, outcome) = mpsc::channel();
-        let (serial, changes) = {
+        let (serial, answers, changes) = {
             // Events before Done belong to the next serial. Never submit
             // their head objects under the previous serial. A compositor that
             // sends its Done late cancels the configuration.
@@ -376,7 +418,7 @@ fn apply_on(link: &Link, plan: &crate::heads::Plan<'_>) -> Result<()> {
                 configure(link, &state, &configuration, known, change)?;
             }
             configuration.apply();
-            (state.serial, changes)
+            (state.serial, state.answers, changes)
         };
         link.connection.flush()?;
         match outcome
@@ -384,14 +426,11 @@ fn apply_on(link: &Link, plan: &crate::heads::Plan<'_>) -> Result<()> {
             .context("the compositor did not answer a display change")?
         {
             Outcome::Taken => {
-                // The change is reported as events of its own; what follows reads them.
+                // The change is reported as events of its own, on Hyprland only after this answer;
+                // what follows reads them.
+                let hyprland = link.shared.hyprland;
                 drop(link.shared.wait(SETTLE, |state| {
-                    changes.iter().all(|change| {
-                        let mut heads = state.published.iter();
-                        heads
-                            .find(|head| head.name == change.name)
-                            .is_none_or(|head| change.enabled.is_none_or(|on| on == head.enabled))
-                    })
+                    state.shows(&changes, state.answers != answers, hyprland)
                 }));
                 return Ok(());
             }
@@ -427,10 +466,8 @@ fn configure(
             .iter()
             .filter_map(|mode| state.modes.iter().find(|known| known.proxy == *mode))
             .collect();
-        let listed: Vec<Mode> = own.iter().map(|mode| mode.mode).collect();
-        let near = nearest(&listed, wanted)
-            .filter(|mode| mode.refresh_mhz.abs_diff(wanted.refresh_mhz) <= 5);
-        match near.and_then(|near| own.iter().find(|mode| mode.mode == near)) {
+        let modes: Vec<Mode> = own.iter().map(|mode| mode.mode).collect();
+        match listed(&modes, wanted).and_then(|near| own.iter().find(|mode| mode.mode == near)) {
             Some(mode) => head.set_mode(&mode.proxy),
             None => head.set_custom_mode(
                 wanted.width as i32,

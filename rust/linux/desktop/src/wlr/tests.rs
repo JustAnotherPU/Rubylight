@@ -16,7 +16,7 @@ fn silent_registry_does_not_block_the_next_reader() {
     let result = SLOT.get(
         until(),
         |_| true,
-        move || discover(Connection::from_socket(client)?),
+        move || discover(Connection::from_socket(client)?, false),
     );
     assert!(result.is_err());
     // The real Wayland registry request is on the wire. Leave it unanswered.
@@ -40,14 +40,14 @@ fn text(text: &str) -> Vec<u8> {
     all.resize(all.len() + 4 - text.len() % 4, 0);
     all
 }
-/// What the compositor says after it took a layout.
+/// How the compositor tells of a layout it took.
 #[derive(Clone, Copy, PartialEq)]
 enum Says {
-    /// Everything, closed by `Done`, as the protocol has it.
+    /// The answer, then everything, closed by `Done`, as the protocol has it.
     Done,
-    /// The change alone, as Hyprland does.
-    Change,
-    /// One change after the other.
+    /// A `Done` of nothing and the answer, then the change alone, as Hyprland 0.55 does.
+    Hyprland,
+    /// One change after the other, without an end.
     NoEnd,
 }
 struct Compositor {
@@ -56,6 +56,7 @@ struct Compositor {
     configuration: u32,
     serial: i32,
     x: i32,
+    on: bool,
 }
 impl Compositor {
     fn send(&mut self, object: u32, event: u32, body: &[u8]) {
@@ -69,8 +70,10 @@ impl Compositor {
         self.send(self.manager, 1, &words(&[self.serial]));
     }
     fn place(&mut self) {
-        self.send(HEAD, 4, &words(&[1]));
-        self.send(HEAD, 6, &words(&[self.x, 0]));
+        self.send(HEAD, 4, &words(&[self.on.into()]));
+        if self.on {
+            self.send(HEAD, 6, &words(&[self.x, 0]));
+        }
     }
     fn run(mut self, says: Says) {
         let mut head = [0; 8];
@@ -98,16 +101,25 @@ impl Compositor {
                     self.done();
                 }
                 (object, 0) if object == self.manager => {
-                    assert_eq!(arg(4), self.serial as u32);
+                    if says != Says::Hyprland {
+                        assert_eq!(arg(4), self.serial as u32);
+                    }
                     self.configuration = arg(0);
+                    self.on = true;
                 }
+                // disable_head
+                (object, 1) if object == self.configuration => self.on = false,
                 (object, 2) if object == self.configuration => {
                     self.x += 100;
-                    self.place();
+                    if says == Says::Hyprland {
+                        self.done();
+                    }
                     self.send(object, 0, &[]);
+                    std::thread::sleep(Duration::from_millis(10));
+                    self.place();
                     match says {
                         Says::Done => self.done(),
-                        Says::Change => {}
+                        Says::Hyprland => {}
                         Says::NoEnd => {
                             for _ in 0..400 {
                                 std::thread::sleep(Duration::from_millis(5));
@@ -130,10 +142,12 @@ fn desktop(says: Says) -> Arc<Link> {
             configuration: 0,
             serial: 0,
             x: 0,
+            on: true,
         }
         .run(says)
     });
-    discover(Connection::from_socket(client).unwrap()).unwrap()
+    let connection = Connection::from_socket(client).unwrap();
+    discover(connection, says == Says::Hyprland).unwrap()
 }
 fn to(x: i32) -> impl Fn(&[Head]) -> Result<Vec<Change>> {
     move |heads| {
@@ -146,13 +160,60 @@ fn to(x: i32) -> impl Fn(&[Head]) -> Result<Vec<Change>> {
 }
 
 #[test]
-fn a_layout_follows_another_with_and_without_done() {
-    for says in [Says::Done, Says::Change] {
+fn a_layout_is_known_when_its_change_returns() {
+    for says in [Says::Done, Says::Hyprland] {
         let link = desktop(says);
         for x in [100, 200, 300] {
             apply_on(&link, &to(x)).unwrap();
+            assert_eq!(link.shared.settled().published[0].position, (x, 0));
         }
-        assert_eq!(link.shared.settled().published[0].position, (300, 0));
+    }
+}
+#[test]
+fn a_display_that_went_off_ends_the_wait() {
+    for says in [Says::Done, Says::Hyprland] {
+        let link = desktop(says);
+        for on in [false, true] {
+            let start = Instant::now();
+            let change = Change {
+                enabled: Some(on),
+                ..Change::of("HEADLESS-2")
+            };
+            apply_on(&link, &|_| Ok(vec![change.clone()])).unwrap();
+            assert!(start.elapsed() < SETTLE, "{:?}", start.elapsed());
+            assert_eq!(link.shared.settled().published[0].enabled, on);
+        }
+    }
+}
+/// Another value than the one asked for, and a mode that Hyprland never reports, cost no wait.
+#[test]
+fn what_is_not_reported_is_not_waited_for() {
+    let wanted = Mode {
+        width: 1280,
+        height: 800,
+        refresh_mhz: 90_000,
+    };
+    for (says, change) in [
+        (
+            Says::Done,
+            Change {
+                scale: Some(1.3),
+                ..Change::of("HEADLESS-2")
+            },
+        ),
+        (
+            Says::Hyprland,
+            Change {
+                mode: Some(wanted),
+                primary: Some(true),
+                ..Change::of("HEADLESS-2")
+            },
+        ),
+    ] {
+        let link = desktop(says);
+        let start = Instant::now();
+        apply_on(&link, &|_| Ok(vec![change.clone()])).unwrap();
+        assert!(start.elapsed() < SETTLE, "{:?}", start.elapsed());
     }
 }
 #[test]
