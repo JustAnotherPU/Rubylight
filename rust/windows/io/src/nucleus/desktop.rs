@@ -20,9 +20,9 @@ use windows::core::BOOL;
 const WINDOW_LIMIT: usize = 4096;
 /// `MK_LBUTTON`: the left button is down.
 const LEFT_BUTTON: usize = 0x0001;
-/// How long a pass waits for a game window to take its frame's removal,
+/// How long a pass waits for a game window to take a change of its style,
 /// which waits on the game's message loop: a hung game never runs it.
-const UNFRAME_WAIT: Duration = Duration::from_millis(250);
+const CHANGE_WAIT: Duration = Duration::from_millis(250);
 /// How long `Win32::button` waits for the UI Automation worker before treating
 /// the target window as momentarily unresponsive and retrying on the next pass.
 const UIA_WAIT: Duration = Duration::from_secs(2);
@@ -32,8 +32,9 @@ const UIA_WAIT: Duration = Duration::from_secs(2);
 #[derive(Default)]
 pub struct Win32 {
     unthrottled: BTreeMap<u32, (OwnedHandle, PROCESS_POWER_THROTTLING_STATE)>,
-    /// Whether a frame's removal still waits on its window ([`take_frame`]).
-    unframing: Arc<AtomicBool>,
+    /// Whether a style's change still waits on its window ([`take_frame`],
+    /// [`take_from_sight`]).
+    changing: Arc<AtomicBool>,
     /// Cached UI Automation host on a dedicated COM thread so `button` does not
     /// recreate `CUIAutomation` every tick while keeping `Win32: Send`.
     automation: Option<AutomationClient>,
@@ -43,6 +44,47 @@ pub struct Win32 {
     /// Cached `csrss.exe` PIDs so `message_boxes` does not enumerate all OS processes
     /// twice every 250 ms (`csrss.exe` lives for the entire Windows session).
     csrss_pids: Option<Vec<u32>>,
+}
+
+impl Win32 {
+    /// Make `change`, `what` in an error, to a window's style.
+    fn change(
+        &self,
+        name: &str,
+        what: &str,
+        change: impl FnOnce() -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        // The change waits on the game's message loop, so it is made on a
+        // thread of its own: a game that hangs then holds that thread, never
+        // the pass, and no other change starts until it is taken.
+        ensure!(
+            !self.changing.swap(true, Ordering::AcqRel),
+            "an earlier window has not yet taken its change"
+        );
+        struct Done(Arc<AtomicBool>);
+        impl Drop for Done {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::Release);
+            }
+        }
+        let done = Done(self.changing.clone());
+        let (result_tx, result_rx) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                let _done = done;
+                // As the host's own threads: on the user's desktop.
+                crate::input::follow_input_desktop();
+                let _ = result_tx.send(change());
+            })?;
+        match result_rx.recv_timeout(CHANGE_WAIT) {
+            Ok(result) => result,
+            Err(_) => bail!(
+                "the window did not take {what} within {} ms",
+                CHANGE_WAIT.as_millis()
+            ),
+        }
+    }
 }
 
 impl Drop for Win32 {
@@ -120,6 +162,54 @@ fn take_frame(window: u64) -> Result<()> {
     Ok(())
 }
 
+/// What lets a window be see-through, and the mouse through it.
+const SEE_THROUGH: u32 = WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0;
+
+/// Whether a window is wholly see-through, as [`take_from_sight`] leaves it.
+fn unseen(window: HWND) -> bool {
+    let (mut alpha, mut flags) = (u8::MAX, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+    // SAFETY: the out-pointers are live locals; a closed window makes the calls fail.
+    unsafe {
+        GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & SEE_THROUGH == SEE_THROUGH
+            && GetLayeredWindowAttributes(window, None, Some(&mut alpha), Some(&mut flags)).is_ok()
+            && flags.contains(LWA_ALPHA)
+            && alpha == 0
+    }
+}
+
+/// Make a window wholly see-through, then place it below every other one:
+/// Windows still draws it there, and nobody at the PC sees or clicks it.
+fn take_from_sight(window: u64, to: Rect) -> Result<()> {
+    let window = hwnd(window);
+    // SAFETY: the handle is a plain value from EnumWindows; a window that closed since makes the
+    // calls fail.
+    unsafe {
+        if !unseen(window) {
+            let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+            SetWindowLongPtrW(window, GWL_EXSTYLE, style | SEE_THROUGH as isize);
+            let hidden = SetLayeredWindowAttributes(window, COLORREF(0), 0, LWA_ALPHA);
+            if hidden.is_err() || !unseen(window) {
+                SetWindowLongPtrW(window, GWL_EXSTYLE, style);
+                hidden?;
+                bail!("the window did not become see-through");
+            }
+        }
+        if IsZoomed(window).as_bool() || IsIconic(window).as_bool() {
+            let _ = ShowWindowAsync(window, SW_SHOWNOACTIVATE);
+        }
+        SetWindowPos(
+            window,
+            Some(HWND_BOTTOM),
+            to.x,
+            to.y,
+            to.width,
+            to.height,
+            SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS,
+        )?;
+    }
+    Ok(())
+}
+
 /// Every top-level window, or only those of `processes` when given.
 fn top_level(processes: Option<&BTreeSet<u32>>) -> Result<Vec<Window>> {
     struct Scan<'a> {
@@ -163,6 +253,7 @@ fn top_level(processes: Option<&BTreeSet<u32>>) -> Result<Vec<Window>> {
                 owned: !GetWindow(window, GW_OWNER).unwrap_or_default().is_invalid(),
                 tool: ex & WS_EX_TOOLWINDOW.0 != 0,
                 framed: framed(style),
+                unseen: unseen(window),
             });
             true.into()
         }
@@ -601,6 +692,14 @@ impl Desktop for Win32 {
         }
         Ok(())
     }
+    fn hide(&mut self, window: u64, to: Rect) -> Result<()> {
+        // SAFETY: the handle is a plain value from EnumWindows; a closed window is not hung.
+        let hung = unsafe { IsHungAppWindow(hwnd(window)) }.as_bool();
+        ensure!(!hung, "the window is not responding");
+        self.change("nucleus-hide", "being hidden", move || {
+            take_from_sight(window, to)
+        })
+    }
     fn unframe(&mut self, window: u64) -> Result<()> {
         let handle = hwnd(window);
         // SAFETY: the handle is a plain value from EnumWindows; a window that closed since makes
@@ -616,36 +715,9 @@ impl Desktop for Win32 {
         if !framed(style) {
             return Ok(());
         }
-        // The change waits on the game's message loop, so it is made on a
-        // thread of its own: a game that hangs then holds that thread, never
-        // the pass, and no other change starts until it is taken.
-        ensure!(
-            !self.unframing.swap(true, Ordering::AcqRel),
-            "an earlier window has not yet taken its frame's removal"
-        );
-        struct Done(Arc<AtomicBool>);
-        impl Drop for Done {
-            fn drop(&mut self) {
-                self.0.store(false, Ordering::Release);
-            }
-        }
-        let done = Done(self.unframing.clone());
-        let (result_tx, result_rx) = std::sync::mpsc::sync_channel(1);
-        std::thread::Builder::new()
-            .name("nucleus-unframe".into())
-            .spawn(move || {
-                let _done = done;
-                // As the host's own threads: on the user's desktop.
-                crate::input::follow_input_desktop();
-                let _ = result_tx.send(take_frame(window));
-            })?;
-        match result_rx.recv_timeout(UNFRAME_WAIT) {
-            Ok(result) => result,
-            Err(_) => bail!(
-                "the window did not take its frame's removal within {} ms",
-                UNFRAME_WAIT.as_millis()
-            ),
-        }
+        self.change("nucleus-unframe", "its frame's removal", move || {
+            take_frame(window)
+        })
     }
     fn unthrottle(&mut self, processes: &BTreeSet<u32>) {
         self.unthrottled.retain(|pid, (process, previous)| {

@@ -173,6 +173,64 @@ fn a_covered_window_is_raised_for_the_click_and_put_back() {
     }
 }
 
+/// #516: Windows draws an older game's window only on a monitor, where the
+/// person at the PC must neither see nor click it.
+#[test]
+fn a_hidden_window_is_see_through_and_below_the_others() {
+    // SAFETY: the class and text are NUL-terminated literals.
+    let window = unsafe {
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            windows::core::w!("Static"),
+            windows::core::w!("Rubylight hidden test"),
+            WS_POPUP | WS_VISIBLE,
+            -32000,
+            -32000,
+            300,
+            200,
+            None,
+            None,
+            None,
+            None,
+        )
+    }
+    .unwrap();
+    let id = window.0 as usize as u64;
+    let listed = || {
+        top_level(Some(&BTreeSet::from([std::process::id()])))
+            .unwrap()
+            .into_iter()
+            .find(|w| w.id == id)
+            .unwrap()
+    };
+    assert!(!listed().unseen);
+    let to = Rect {
+        x: 0,
+        y: 0,
+        width: 320,
+        height: 180,
+    };
+    // Again changes nothing, as after a game that moved itself.
+    for _ in 0..2 {
+        take_from_sight(id, to).unwrap();
+        let now = listed();
+        assert_eq!((now.unseen, now.visible, now.rect), (true, true, to));
+        // SAFETY: a plain point and the handle of a window this thread made.
+        unsafe {
+            assert_ne!(WindowFromPoint(POINT { x: 100, y: 100 }), window);
+            assert_ne!(GetForegroundWindow(), window);
+        }
+    }
+    // See-through for the mouse alone is in sight.
+    // SAFETY: a window this thread made.
+    unsafe {
+        SetLayeredWindowAttributes(window, COLORREF(0), 1, LWA_ALPHA).unwrap();
+        assert!(!listed().unseen);
+        DestroyWindow(window).unwrap();
+    }
+    assert!(take_from_sight(id, to).is_err());
+}
+
 /// #56: a game window's title bar and sizing border are listed and
 /// taken away; its other styles stay.
 #[test]
@@ -226,7 +284,7 @@ fn a_windows_frame_is_listed_and_taken_away() {
     assert!(error.contains("has not yet taken"), "{error}");
     // Once its messages run, the window takes the change.
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while desktop.unframing.load(Ordering::Acquire) || listed().framed {
+    while desktop.changing.load(Ordering::Acquire) || listed().framed {
         assert!(std::time::Instant::now() < deadline, "the frame stayed");
         let mut message = MSG::default();
         // SAFETY: `message` is a live local; only this thread's messages are run.

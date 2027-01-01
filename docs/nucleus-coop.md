@@ -48,6 +48,22 @@ a device takes a seat (a background stream or a co-op slot), the PC shows a
 notice, "\<device> started playing \<app>.", once per seat: a reconnect to the
 same seat shows nothing. The sections below describe each step in detail.
 
+### Playing at the PC itself
+
+The PC's own player joins like everyone else. Every player's game window waits
+out of sight, so there is no game on the PC's screen to play until a stream
+shows it there:
+
+1. Connect a controller to the PC. Keyboard and mouse don't reach a co-op game.
+2. Open Nightjar on the PC, add or open this PC in it, and start the same
+   **(Co-op)** entry. It takes a free slot.
+3. Nightjar fills the screen and holds the PC's mouse and keyboard while it
+   streams. **Ctrl+Alt+Shift+Q** leaves the stream and gives the PC back; the
+   game goes on, and your slot is kept for two minutes. To use the mouse
+   without leaving, press **Ctrl+Alt+Shift+Z**.
+
+Both are Nightjar's default [stream hotkeys](../client/docs/controls.md#stream-hotkeys).
+
 ## Split screen on one device
 
 To share one TV, start one stream and let Nucleus Co-op split the display.
@@ -529,6 +545,12 @@ why it can't run from it are under **Advanced → Troubleshoot → Co-op helper*
   do when they lose the focus), is restored for the whole stream, every 2
   seconds after the first 5. One that only keeps a place or size of its own
   away from the monitors is left there.
+  Windows draws the window of many older games (most with Direct3D 9) only
+  while it is on a monitor. When such a window gives its stream no new pictures
+  for 2 seconds (10 if its picture had moved before), the host puts it on a
+  monitor for the rest of the session, wholly see-through, below every other
+  window and out of the mouse's reach, so nobody at the PC sees or clicks it.
+  There it is no larger than that monitor: a larger stream shows it scaled up.
 - **Sound.** Each stream carries its own instance's sound. Separate sound per
   player needs Windows build 20348 or later. On older builds the host says so.
   The instances play on a virtual playback device from their start, off the
