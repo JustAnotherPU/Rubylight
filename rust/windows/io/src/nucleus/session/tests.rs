@@ -169,8 +169,8 @@ impl Desktop for Screen {
     fn place(&mut self, window: u64, to: Rect) -> Result<()> {
         self.0.lock().unwrap().place(window, to)
     }
-    fn hide(&mut self, window: u64, to: Rect) -> Result<()> {
-        self.0.lock().unwrap().hide(window, to)
+    fn layer(&mut self, window: u64) -> Result<()> {
+        self.0.lock().unwrap().layer(window)
     }
     fn unframe(&mut self, window: u64) -> Result<()> {
         self.0.lock().unwrap().unframe(window)

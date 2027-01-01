@@ -1,7 +1,6 @@
 //! Which window of a Nucleus instance a stream captures, and where it waits
 //! while it streams: beside the PC's desktop, where the local mouse cannot
-//! reach it and no monitor shows it, or unseen on a monitor when Windows
-//! has no new pictures of it there.
+//! reach it and no monitor shows it.
 use std::collections::BTreeSet;
 
 /// A rectangle in desktop coordinates.
@@ -46,8 +45,9 @@ pub struct Window {
     /// It has a title bar or a sizing border, which a stream of it would
     /// show around the game's picture.
     pub framed: bool,
-    /// Wholly see-through, for the eye and for the mouse.
-    pub unseen: bool,
+    /// Windows keeps its picture apart from the desktop's (`WS_EX_LAYERED`),
+    /// so it draws it where no monitor is, too.
+    pub layered: bool,
 }
 
 /// The instance's game window: the largest visible, unowned, non-tool
@@ -92,35 +92,6 @@ pub fn parking(desktop: Rect, slot: usize, size: (u32, u32)) -> Result<Rect, Str
     })
 }
 
-/// Where a window that Windows draws only on a monitor waits, unseen, while
-/// it streams at `size`: in the corner of the monitor that holds the most of
-/// it, the primary one (at 0,0) among equals. Smaller in the same shape where
-/// none holds it whole, since Windows never updates the part beyond the edge.
-pub fn unseen(monitors: &[Rect], size: (u32, u32)) -> Option<Rect> {
-    let (width, height) = (i64::from(size.0), i64::from(size.1));
-    monitors
-        .iter()
-        .filter(|m| m.width > 0 && m.height > 0 && width > 0 && height > 0)
-        .map(|m| {
-            let (most_wide, most_high) = (i64::from(m.width), i64::from(m.height));
-            let (width, height) = if width <= most_wide && height <= most_high {
-                (width, height)
-            } else if width * most_high >= height * most_wide {
-                (most_wide, (height * most_wide / width).max(1))
-            } else {
-                ((width * most_high / height).max(1), most_high)
-            };
-            // Both within the monitor's own size.
-            Rect {
-                x: m.x,
-                y: m.y,
-                width: width as i32,
-                height: height as i32,
-            }
-        })
-        .max_by_key(|place| (place.area(), (place.x, place.y) == (0, 0)))
-}
-
 /// Whether a window must be moved back to its parking place: it moved or
 /// was resized (games re-centre themselves), or it reached a monitor.
 pub fn strayed(window: Rect, parked: Rect, monitors: &[Rect]) -> bool {
@@ -152,7 +123,7 @@ mod tests {
             owned: false,
             tool: false,
             framed: false,
-            unseen: false,
+            layered: false,
         }
     }
 
@@ -221,42 +192,6 @@ mod tests {
         assert!(parking(DESKTOP, 0, (u32::MAX, 1080)).is_err());
         // Fits an i32, but not with the gap added.
         assert!(parking(DESKTOP, 1, (i32::MAX as u32, 1080)).is_err());
-    }
-
-    #[test]
-    fn an_unseen_window_lies_wholly_on_one_monitor() {
-        let monitor = |x, y, width, height| Rect {
-            x,
-            y,
-            width,
-            height,
-        };
-        let (left, primary) = (monitor(-1920, 0, 1920, 1080), monitor(0, 0, 1920, 1080));
-        assert_eq!(
-            unseen(&[left, primary], (1280, 720)),
-            Some(monitor(0, 0, 1280, 720))
-        );
-        // Only the other monitor holds it whole.
-        let large = monitor(-2560, 0, 2560, 1440);
-        assert_eq!(
-            unseen(&[primary, large], (2560, 1440)),
-            Some(monitor(-2560, 0, 2560, 1440))
-        );
-        // Wider or higher than any: the same shape, smaller.
-        assert_eq!(
-            unseen(&[primary], (2400, 1080)),
-            Some(monitor(0, 0, 1920, 864))
-        );
-        assert_eq!(
-            unseen(&[primary], (1080, 2400)),
-            Some(monitor(0, 0, 486, 1080))
-        );
-        assert_eq!(
-            unseen(&[primary], (u32::MAX, u32::MAX)),
-            Some(monitor(0, 0, 1080, 1080))
-        );
-        assert_eq!(unseen(&[primary], (0, 1080)), None);
-        assert_eq!(unseen(&[], (1920, 1080)), None);
     }
 
     #[test]

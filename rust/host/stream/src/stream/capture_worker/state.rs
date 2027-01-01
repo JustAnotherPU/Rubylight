@@ -517,6 +517,7 @@ impl CursorPolicyTracker {
 /// Notices a game window whose capture gets no new pictures of it.
 #[derive(Default)]
 pub(super) struct StillWindow {
+    window: String,
     pictures: u32,
     told: Option<Instant>,
 }
@@ -527,7 +528,14 @@ impl StillWindow {
     /// One that did move may only be loading.
     const STOPPED_FOR: Duration = Duration::from_secs(10);
 
-    pub(super) fn picture(&mut self) {
+    /// A picture of `window` came; another window than before starts anew.
+    pub(super) fn picture(&mut self, window: &str) {
+        if self.window != window {
+            *self = Self {
+                window: window.to_owned(),
+                ..Default::default()
+            };
+        }
         self.pictures = self.pictures.saturating_add(1);
     }
 
@@ -551,16 +559,19 @@ mod tests {
     fn a_still_window_is_told_once_and_a_loading_game_later() {
         let at = |ms| Duration::from_millis(ms);
         let (start, mut still) = (Instant::now(), StillWindow::default());
-        still.picture();
+        still.picture("launcher");
         assert!(!still.due(start, start + at(1999)));
         assert!(still.due(start, start + at(2000)));
         assert!(!still.due(start, start + at(9000)), "told already");
         // It moves now, then loads for a while.
-        (0..StillWindow::MOVED).for_each(|_| still.picture());
+        (0..StillWindow::MOVED).for_each(|_| still.picture("launcher"));
         let last = start + at(20_000);
         assert!(!still.due(last, last + at(9999)));
         assert!(still.due(last, last + at(10_000)));
         assert!(!still.due(last, last + at(11_000)));
+        // What the launcher gave says nothing about the game's window.
+        still.picture("game");
+        assert!(still.due(start + at(40_000), start + at(42_000)));
     }
 
     #[test]

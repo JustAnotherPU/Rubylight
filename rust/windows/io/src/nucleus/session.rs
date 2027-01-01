@@ -508,8 +508,8 @@ impl Running {
         Ok(())
     }
 
-    /// Slot `slot`'s stream gets no new pictures of its window: from the next
-    /// pass on it waits where Windows draws it ([`Keeper::still`]).
+    /// Slot `slot`'s stream gets no new pictures of its window, which changes
+    /// from the next pass on ([`Keeper::still`]).
     pub fn still(&self, slot: usize) {
         self.shared.still.lock().unwrap().insert(slot);
     }

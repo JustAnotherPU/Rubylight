@@ -14,11 +14,12 @@ pub(crate) struct Fake {
     pub paths: BTreeMap<u32, String>,
     pub windows: Vec<Window>,
     pub placed: Vec<(u64, Rect)>,
-    pub hidden: Vec<(u64, Rect)>,
-    /// Windows refuses to hide a window.
-    pub in_sight: bool,
     /// The windows whose frames were taken away, in order.
     pub unframed: Vec<u64>,
+    /// The windows made layered, in order.
+    pub layered: Vec<u64>,
+    /// Windows that don't take a change, as those of a game that hangs.
+    pub hung: BTreeSet<u64>,
     /// Frames come back as soon as they are taken away, as a game that
     /// sets its own window style does.
     pub keep_frames: bool,
@@ -72,24 +73,20 @@ impl Desktop for Fake {
         }
         Ok(())
     }
-    fn hide(&mut self, window: u64, to: Rect) -> Result<()> {
-        anyhow::ensure!(!self.in_sight, "access denied");
-        self.hidden.push((window, to));
-        if self.obey
-            && let Some(w) = self.windows.iter_mut().find(|w| w.id == window)
-        {
-            (w.rect, w.unseen) = (to, true);
-            w.visible |= w.minimized;
-            w.minimized = false;
-        }
-        Ok(())
-    }
     fn unframe(&mut self, window: u64) -> Result<()> {
         self.unframed.push(window);
         if !self.keep_frames
             && let Some(w) = self.windows.iter_mut().find(|w| w.id == window)
         {
             w.framed = false;
+        }
+        Ok(())
+    }
+    fn layer(&mut self, window: u64) -> Result<()> {
+        anyhow::ensure!(!self.hung.contains(&window), "not responding");
+        self.layered.push(window);
+        if let Some(w) = self.windows.iter_mut().find(|w| w.id == window) {
+            w.layered = true;
         }
         Ok(())
     }
@@ -206,7 +203,7 @@ pub(crate) fn window(id: u64, pid: u32, rect: Rect) -> Window {
         owned: false,
         tool: false,
         framed: false,
-        unseen: false,
+        layered: false,
     }
 }
 pub(crate) const ON_SCREEN: Rect = Rect {
@@ -604,100 +601,75 @@ fn a_framed_window_loses_its_frame_then_takes_its_place() {
     assert_eq!(desktop.unframed.len(), TRIES as usize);
 }
 
-/// #516: Windows draws an older game's window only on a monitor, so its
-/// stream stayed black beside the desktop.
+/// #516: Windows doesn't draw an older game's window beside the desktop
+/// unless it is layered, so its stream stayed black.
 #[test]
-fn a_window_windows_draws_only_on_a_monitor_waits_there_unseen() {
+fn a_window_without_new_pictures_is_made_layered_where_it_stands() {
     let job = BTreeSet::from([20]);
-    let parked = window::parking(SCREEN, 0, SIZES[0]).unwrap();
-    let place = window::unseen(&[SCREEN], SIZES[0]).unwrap();
     let mut keeper = keeper(1);
     let mut desktop = Fake {
         obey: true,
         ..one_game()
     };
-    // Said before the window shows, or of a slot there isn't: nothing yet.
+    // Said before the window shows, or of a slot there isn't: nothing.
     keeper.still(0);
     keeper.still(7);
+    // A stream larger than the monitor is parked at its size all the same.
+    let wide = [(3840, 1440)];
+    let parked = window::parking(SCREEN, 0, wide[0]).unwrap();
     for _ in 0..3 {
-        keeper.pass(&mut desktop, &job, &SIZES).unwrap();
+        keeper.pass(&mut desktop, &job, &wide).unwrap();
     }
-    assert_eq!(desktop.placed, [(2, parked)]);
-    assert!(desktop.hidden.is_empty());
-
+    assert!(desktop.layered.is_empty());
     keeper.still(0);
     for _ in 0..3 {
-        let pass = keeper.pass(&mut desktop, &job, &SIZES).unwrap();
-        assert_eq!(pass.windows, [Some(2)]);
+        keeper.pass(&mut desktop, &job, &wide).unwrap();
     }
-    assert_eq!(desktop.hidden, [(2, place)]);
-    assert_eq!(desktop.placed.len(), 1, "not moved by the parking too");
-    // Its stream changed its size.
-    keeper.pass(&mut desktop, &job, &[(1280, 720)]).unwrap();
-    assert_eq!(desktop.windows[0].rect.width, 1280);
-    // The game showed itself, or minimised itself: hidden at once.
-    desktop.windows[0].unseen = false;
-    keeper.pass(&mut desktop, &job, &[(1280, 720)]).unwrap();
-    assert!(desktop.windows[0].unseen);
-    (desktop.windows[0].visible, desktop.windows[0].minimized) = (false, true);
-    keeper.pass(&mut desktop, &job, &[(1280, 720)]).unwrap();
-    assert!(desktop.windows[0].visible);
-    // So does the window the game replaces it with.
+    assert_eq!(desktop.layered, [2], "once");
+    assert_eq!(desktop.windows[0].rect, parked);
+    assert_eq!(desktop.placed.len(), 1, "never moved for it");
+    // A game that sets its own style loses it: again, for as long as it does.
+    for _ in 0..2 * TRIES {
+        desktop.windows[0].layered = false;
+        keeper.pass(&mut desktop, &job, &wide).unwrap();
+        assert!(desktop.windows[0].layered);
+    }
+    // The window it replaces that one with may be drawn anyway.
     desktop.windows = vec![window(3, 20, ON_SCREEN)];
-    keeper.pass(&mut desktop, &job, &SIZES).unwrap();
-    assert_eq!(desktop.hidden.last(), Some(&(3, place)));
-    assert_eq!(desktop.placed.len(), 1);
+    keeper.pass(&mut desktop, &job, &wide).unwrap();
+    assert!(!desktop.windows[0].layered);
+    keeper.still(0);
+    keeper.pass(&mut desktop, &job, &wide).unwrap();
+    assert!(desktop.windows[0].layered);
 }
 
+/// A game that hangs as its window should change costs the other player
+/// nothing, and itself nothing for good.
 #[test]
-fn a_window_that_cannot_be_hidden_goes_back_beside_the_desktop() {
-    let job = BTreeSet::from([20]);
-    let parked = window::parking(SCREEN, 0, SIZES[0]).unwrap();
-    let mut keeper = keeper(1);
+fn a_hung_game_keeps_no_other_window_from_being_layered() {
+    let mut keeper = keeper(2);
     let mut desktop = Fake {
         obey: true,
-        ..one_game()
+        hung: BTreeSet::from([2]),
+        ..fake(
+            vec![
+                process(20, 10, 110, "Game.exe"),
+                process(30, 10, 120, "Game.exe"),
+            ],
+            vec![window(2, 20, ON_SCREEN), window(3, 30, ON_SCREEN)],
+        )
     };
-    keeper.pass(&mut desktop, &job, &SIZES).unwrap();
-    // The game draws itself opaque on the monitor after every pass.
-    keeper.still(0);
-    for _ in 0..TRIES {
-        keeper.pass(&mut desktop, &job, &SIZES).unwrap();
-        desktop.windows[0].unseen = false;
-    }
-    assert_eq!(desktop.hidden.len(), TRIES as usize);
-    keeper.pass(&mut desktop, &job, &SIZES).unwrap();
-    assert_eq!(desktop.windows[0].rect, parked);
-    // For good: its stream says the same again.
-    keeper.still(0);
-    keeper.pass(&mut desktop, &job, &SIZES).unwrap();
-    assert_eq!(desktop.hidden.len(), TRIES as usize);
-
-    // One that Windows won't hide never waits on the monitor meanwhile.
-    let mut keeper = self::keeper(1);
-    desktop.in_sight = true;
+    let job = BTreeSet::from([20, 30]);
     keeper.pass(&mut desktop, &job, &SIZES).unwrap();
     keeper.still(0);
-    for _ in 0..TRIES {
-        desktop.windows[0].rect = ON_SCREEN;
-        keeper.pass(&mut desktop, &job, &SIZES).unwrap();
-        assert_eq!(desktop.windows[0].rect, parked);
-    }
-    desktop.in_sight = false;
-
-    // One that stays unseen but keeps its own size streams there.
-    let mut keeper = self::keeper(1);
-    desktop.hidden.clear();
-    desktop.placed.clear();
-    keeper.pass(&mut desktop, &job, &SIZES).unwrap();
-    keeper.still(0);
+    keeper.still(1);
     for _ in 0..2 * TRIES {
         keeper.pass(&mut desktop, &job, &SIZES).unwrap();
-        desktop.windows[0].rect = ON_SCREEN;
     }
-    assert_eq!(desktop.hidden.len(), TRIES as usize);
-    assert!(desktop.placed.is_empty(), "{:?}", desktop.placed);
-    assert!(desktop.windows[0].unseen);
+    assert_eq!(desktop.layered, [3]);
+    desktop.hung.clear();
+    keeper.pass(&mut desktop, &job, &SIZES).unwrap();
+    assert_eq!(desktop.layered, [3, 2]);
 }
 
 #[test]

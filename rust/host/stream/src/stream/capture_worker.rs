@@ -974,7 +974,7 @@ impl Media {
                     match captured {
                         Ok(Some(image)) => {
                             last_frame = Instant::now();
-                            still.picture();
+                            still.picture(&target.0);
                             stall.on_frame();
                             capture_warnings.clear("capture_recovery");
                             let (captured, focus, desktop_updated) =

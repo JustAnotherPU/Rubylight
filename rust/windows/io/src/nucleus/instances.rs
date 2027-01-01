@@ -1,7 +1,6 @@
 //! A session's game instances: which processes Nucleus started for which
 //! player, each instance's game window, and keeping those windows parked
-//! beside the PC's desktop at their stream's size, or unseen on a monitor
-//! when Windows has no new pictures of one there.
+//! beside the PC's desktop at their stream's size.
 use anyhow::Result;
 use butterpollo_session::audio_scope::Identity;
 use butterpollo_session::nucleus::window::{self, Rect, Window};
@@ -20,13 +19,11 @@ pub trait Desktop: Send {
     fn virtual_screen(&mut self) -> Rect;
     /// Move and size a window without activating it.
     fn place(&mut self, window: u64, to: Rect) -> Result<()>;
-    /// Make a window wholly see-through for the eye and for the mouse, then
-    /// move and size it below every other window without activating it. A
-    /// window that can't be made see-through stays where it is.
-    fn hide(&mut self, window: u64, to: Rect) -> Result<()>;
     /// Take away a window's title bar and sizing border, so its stream
     /// shows only the game.
     fn unframe(&mut self, window: u64) -> Result<()>;
+    /// Have Windows draw a window where no monitor is, too; it looks the same.
+    fn layer(&mut self, window: u64) -> Result<()>;
     /// Keep Windows from throttling these background processes; the ones
     /// no longer listed get their settings back.
     fn unthrottle(&mut self, processes: &BTreeSet<u32>);
@@ -190,62 +187,8 @@ struct Slot {
     tries: u32,
     stuck: bool,
     gone: bool,
-    /// Its window waits unseen on a monitor: None until its stream got no
-    /// pictures of it parked ([`Keeper::still`]), false once the game did not
-    /// let it.
-    unseen: Option<bool>,
-}
-
-impl Slot {
-    /// Keep its `window` unseen at `place`, on one of the PC's `monitors`.
-    /// False when it must go beside the desktop instead: never left in sight.
-    fn keep_unseen(
-        &mut self,
-        index: usize,
-        desktop: &mut dyn Desktop,
-        window: &Window,
-        place: Rect,
-        monitors: &[Rect],
-    ) -> bool {
-        let settled = window.unseen && !window.minimized;
-        if settled && !window.framed && window.rect == place {
-            self.tries = 0;
-            return true;
-        }
-        if settled && self.stuck {
-            return true;
-        }
-        self.stuck = false;
-        self.tries = self.tries.saturating_add(1);
-        if self.tries > TRIES {
-            if settled {
-                self.stuck = true;
-                tracing::warn!(slot = index, rect = ?window.rect, framed = window.framed, "The co-op instance window keeps its own place, size or frame while it waits unseen; left there");
-                return true;
-            }
-            self.unseen = Some(false);
-            self.tries = 0;
-            tracing::warn!(slot = index, rect = ?window.rect, "The co-op instance window could not be kept unseen on a monitor; its stream gets no new pictures of it");
-            return false;
-        }
-        if self.tries == 1 {
-            tracing::info!(
-                slot = index,
-                ?place,
-                "Windows draws no new pictures of the co-op instance window beside the PC's desktop; it waits unseen on a monitor"
-            );
-        }
-        if window.framed
-            && let Err(error) = desktop.unframe(window.id)
-        {
-            tracing::debug!(%error, slot = index, "The co-op instance window's frame could not be taken away");
-        }
-        let Err(error) = desktop.hide(window.id, place) else {
-            return true;
-        };
-        tracing::debug!(%error, slot = index, "The co-op instance window could not be hidden");
-        settled || !window::on_monitor(window.rect, monitors)
-    }
+    /// Its stream got no new pictures of this window ([`Keeper::still`]).
+    still: bool,
 }
 
 /// What one pass found.
@@ -294,24 +237,26 @@ impl Keeper {
                     tries: 0,
                     stuck: false,
                     gone: false,
-                    unseen: None,
+                    still: false,
                 })
                 .collect(),
         }
     }
 
-    /// The stream of slot `slot` gets no new pictures of its window. Windows
-    /// draws a window beside the desktop only when its game presents with the
-    /// flip model; an older game's (most of Direct3D 9's) it draws only on a
-    /// monitor. So from the next pass on the window waits there, unseen.
+    /// The stream of slot `slot` gets no new pictures of its window. Beside
+    /// the desktop, Windows draws a window only when its game presents with
+    /// the flip model; an older game's (most of Direct3D 9's) it draws there
+    /// only once the window is layered (#516). So from the next pass on it is,
+    /// where it stands and at its size. A game that merely loads loses nothing.
     pub fn still(&mut self, slot: usize) {
-        let Some(slot) = self.slots.get_mut(slot) else {
-            return;
-        };
-        if slot.window.is_some() && slot.unseen.is_none() {
-            slot.unseen = Some(true);
-            slot.tries = 0;
-            slot.stuck = false;
+        if let Some(slot) = self.slots.get_mut(slot)
+            && let Some(window) = slot.window
+            && !std::mem::replace(&mut slot.still, true)
+        {
+            tracing::info!(
+                window,
+                "The stream gets no new pictures of the co-op instance window; it is made layered, so that Windows draws it beside the PC's desktop"
+            );
         }
     }
 
@@ -487,6 +432,7 @@ impl Keeper {
                     tracing::info!(slot = index, window = ?picked, "Co-op instance window");
                     slot.tries = 0;
                     slot.stuck = false;
+                    slot.still = false;
                 }
                 slot.window = picked;
             }
@@ -499,15 +445,15 @@ impl Keeper {
             else {
                 continue;
             };
+            if slot.still
+                && !window.layered
+                && let Err(error) = desktop.layer(window.id)
+            {
+                tracing::debug!(%error, slot = index, "The co-op instance window could not be made layered");
+            }
             let Some(&(width, height)) = sizes.get(index).or(sizes.first()) else {
                 continue;
             };
-            if slot.unseen == Some(true)
-                && let Some(place) = window::unseen(&monitors, (width, height))
-                && slot.keep_unseen(index, desktop, window, place, &monitors)
-            {
-                continue;
-            }
             // Spaced for the widest stream so windows of different sizes
             // never overlap.
             let widest = sizes.iter().map(|s| s.0).max().unwrap_or(width);

@@ -173,17 +173,16 @@ fn a_covered_window_is_raised_for_the_click_and_put_back() {
     }
 }
 
-/// #516: Windows draws an older game's window only on a monitor, where the
-/// person at the PC must neither see nor click it.
+/// #516: a layered window looks the same and stays where it is.
 #[test]
-fn a_hidden_window_is_see_through_and_below_the_others() {
+fn a_window_is_made_layered_and_opaque() {
     // SAFETY: the class and text are NUL-terminated literals.
     let window = unsafe {
         CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             windows::core::w!("Static"),
-            windows::core::w!("Rubylight hidden test"),
-            WS_POPUP | WS_VISIBLE,
+            windows::core::w!("Rubylight layered test"),
+            WS_POPUP,
             -32000,
             -32000,
             300,
@@ -203,32 +202,27 @@ fn a_hidden_window_is_see_through_and_below_the_others() {
             .find(|w| w.id == id)
             .unwrap()
     };
-    assert!(!listed().unseen);
-    let to = Rect {
-        x: 0,
-        y: 0,
-        width: 320,
-        height: 180,
-    };
-    // Again changes nothing, as after a game that moved itself.
+    let before = listed();
+    assert!(!before.layered);
+    // Again changes nothing.
     for _ in 0..2 {
-        take_from_sight(id, to).unwrap();
-        let now = listed();
-        assert_eq!((now.unseen, now.visible, now.rect), (true, true, to));
-        // SAFETY: a plain point and the handle of a window this thread made.
-        unsafe {
-            assert_ne!(WindowFromPoint(POINT { x: 100, y: 100 }), window);
-            assert_ne!(GetForegroundWindow(), window);
-        }
+        make_layered(id).unwrap();
+        assert_eq!(
+            listed(),
+            Window {
+                layered: true,
+                ..before.clone()
+            }
+        );
     }
-    // See-through for the mouse alone is in sight.
-    // SAFETY: a window this thread made.
+    let (mut alpha, mut flags) = (0, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+    // SAFETY: a window this thread made; the out-pointers are live locals.
     unsafe {
-        SetLayeredWindowAttributes(window, COLORREF(0), 1, LWA_ALPHA).unwrap();
-        assert!(!listed().unseen);
+        GetLayeredWindowAttributes(window, None, Some(&mut alpha), Some(&mut flags)).unwrap();
         DestroyWindow(window).unwrap();
     }
-    assert!(take_from_sight(id, to).is_err());
+    assert_eq!((alpha, flags), (u8::MAX, LWA_ALPHA));
+    assert!(make_layered(id).is_err());
 }
 
 /// #56: a game window's title bar and sizing border are listed and
@@ -282,9 +276,12 @@ fn a_windows_frame_is_listed_and_taken_away() {
     assert!(before.elapsed() < Duration::from_secs(2));
     let error = desktop.unframe(id).unwrap_err().to_string();
     assert!(error.contains("has not yet taken"), "{error}");
+    // Another game's window doesn't wait for it.
+    let error = desktop.unframe(1).unwrap_err().to_string();
+    assert!(error.contains("closed"), "{error}");
     // Once its messages run, the window takes the change.
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while desktop.changing.load(Ordering::Acquire) || listed().framed {
+    while desktop.changing.lock().unwrap().contains(&id) || listed().framed {
         assert!(std::time::Instant::now() < deadline, "the frame stayed");
         let mut message = MSG::default();
         // SAFETY: `message` is a live local; only this thread's messages are run.
