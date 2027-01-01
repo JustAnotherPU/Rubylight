@@ -1,5 +1,5 @@
 {
-  "checked": "2027-01-01T01:09:42Z",
+  "checked": "2027-01-01T03:17:15Z",
   "rubylight": [
     {
       "tag": "v8.3.1",
@@ -68,6 +68,10 @@
         {
           "name": "rubylight-vdisplay-dkms_1.0.0-3_all.deb",
           "size": 59910
+        },
+        {
+          "name": "VALIDATION.json",
+          "size": 27007
         }
       ]
     },
@@ -436,6 +440,10 @@
           "size": 52949488
         },
         {
+          "name": "nightjar-desktop-8.3.1-macos-universal.dmg",
+          "size": 84009548
+        },
+        {
           "name": "nightjar-desktop-8.3.1-windows-arm64-setup.exe",
           "size": 33808904
         },
@@ -460,12 +468,20 @@
           "size": 36916576
         },
         {
+          "name": "nightjar-ios-8.3.1-arm64.ipa",
+          "size": 37005211
+        },
+        {
           "name": "nightjar-network-sdk-sources.tar.gz",
           "size": 10251716
         },
         {
           "name": "nightjar-source.json",
           "size": 1738
+        },
+        {
+          "name": "nightjar-tvos-8.3.1-arm64.ipa",
+          "size": 37324250
         },
         {
           "name": "nightjar.apk",
