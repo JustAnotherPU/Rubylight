@@ -216,6 +216,14 @@ host keeps which way each game gets in `Rubylight-injection-2.json` in
 Nucleus Co-op's folder; if that file can't be read, the launch says so: delete
 it to start over.
 
+When a game is gone before its session is, Nucleus Co-op 2.4.2 looks for it by
+the handler's window title (`Hook.ForceFocusWindowName`) and ends what it finds
+with the session. Without a title, it takes every program of the user without
+a titled window for the game, Explorer and background programs among them. The
+host's handler names a title no window has. A hub handler without a title
+isn't changed: add the line with the game's title to it if a game that ends
+early closes other programs too.
+
 - **The app names the game's .exe, or is a Steam link.** For
   `steam://rungameid/<id>` the host starts the .exe Steam would, with that
   launch option's arguments (Portal is `hl2.exe -game portal`), found from
