@@ -242,7 +242,7 @@ fn hyprland_draws_and_its_outputs_tell_the_layout() {
         };
         apply_on(&link, Some(hyprland), &plan).unwrap();
         assert!(start.elapsed() < SETTLE, "{:?}", start.elapsed());
-        assert_eq!(told.recv().unwrap(), [(HEAD, true)]);
+        assert_eq!(told.recv_timeout(SETTLE).unwrap(), [(HEAD, true)]);
         assert_eq!(outputs.lock().outputs, [output("HEADLESS-2", x)]);
     }
 }
@@ -322,7 +322,10 @@ fn a_mirror_goes_off_and_on_with_the_display_it_shows() {
         };
         let off = apply_on(&link, Some(hyprland), &|_| Ok(vec![change(false)]));
         assert_eq!(off.is_ok(), says == Says::Hyprland);
-        assert_eq!(told.recv().unwrap(), [(HEAD, false), (HEAD + 1, false)]);
+        assert_eq!(
+            told.recv_timeout(SETTLE).unwrap(),
+            [(HEAD, false), (HEAD + 1, false)]
+        );
         if says == Says::Hyprland {
             // Nothing mirrors a display that is off.
             let hyprland = Hyprland {
@@ -331,7 +334,10 @@ fn a_mirror_goes_off_and_on_with_the_display_it_shows() {
             };
             apply_on(&link, Some(hyprland), &|_| Ok(vec![change(true)])).unwrap();
         }
-        assert_eq!(told.recv().unwrap(), [(HEAD, true), (HEAD + 1, true)]);
+        assert_eq!(
+            told.recv_timeout(SETTLE).unwrap(),
+            [(HEAD, true), (HEAD + 1, true)]
+        );
         assert!(link.shared.state.lock().unwrap().mirrors.is_empty());
     }
 }
