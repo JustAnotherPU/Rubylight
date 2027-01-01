@@ -1,7 +1,7 @@
 //! What the Accessibility API says about the focused element, and the text around its cursor.
 use super::{
     Read, Window,
-    program::{self, Asked},
+    program::{self, Asked, Process},
 };
 use anyhow::Result;
 use butterpollo_input_policy::text_input::{
@@ -16,13 +16,7 @@ use objc2_core_graphics::{
     CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowLayer,
     kCGWindowOwnerPID,
 };
-use std::{
-    ffi::c_void,
-    path::Path,
-    ptr::NonNull,
-    sync::{Mutex, PoisonError},
-    time::Instant,
-};
+use std::{ffi::c_void, path::Path, ptr::NonNull, time::Instant};
 
 /// How long a program has to answer before it counts as busy, in seconds.
 const TIMEOUT: f32 = 0.3;
@@ -208,19 +202,29 @@ fn around((start, selected): (usize, usize), length: usize, max: usize) -> (usiz
 }
 
 /// The programs that were asked to describe their pages, by all watchers.
-static ASKED: Mutex<Asked> = Mutex::new(Asked::new());
+static ASKED: Asked = Asked::new();
+
+/// The program that has this process id now, or `None` if nobody may say, as for another user's.
+fn running(pid: i32) -> Option<Process> {
+    let record = crate::process::record(u32::try_from(pid).ok()?)?;
+    Some(Process {
+        pid,
+        unique: record.unique,
+        version: record.version,
+    })
+}
 
 /// What the application in front is, read once each time another one comes there.
 struct Front {
-    pid: i32,
+    process: Process,
     bundle: Option<String>,
     /// It describes its pages only once asked ([`Reader::ask_pages`]).
     browser: bool,
 }
 
 impl Front {
-    fn new(pid: i32) -> Self {
-        let application = u32::try_from(pid)
+    fn new(process: Process) -> Self {
+        let application = u32::try_from(process.pid)
             .ok()
             .and_then(crate::process::image_path)
             .and_then(|path| program::application(Path::new(&path)));
@@ -228,7 +232,7 @@ impl Front {
         let browser = bundle.as_deref().is_some_and(program::firefox)
             || application.as_deref().is_some_and(program::chromium);
         Self {
-            pid,
+            process,
             bundle,
             browser,
         }
@@ -249,16 +253,15 @@ pub(super) struct Reader {
     attributes: CFRetained<CFArray<CFString>>,
     front: Option<Front>,
     /// The programs this watcher joined in [`ASKED`].
-    joined: Vec<i32>,
+    joined: Vec<Process>,
 }
 
 impl Drop for Reader {
     fn drop(&mut self) {
-        let mut asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner);
-        for pid in self.joined.drain(..) {
-            asked.leave(pid, || {
+        for process in self.joined.drain(..) {
+            ASKED.leave(process, running, || {
                 // SAFETY: a create function; the element is ours.
-                if let Some(program) = unsafe { owned(AXUIElementCreateApplication(pid)) } {
+                if let Some(program) = unsafe { owned(AXUIElementCreateApplication(process.pid)) } {
                     set_pages(&program, false);
                 }
             });
@@ -287,10 +290,10 @@ impl Reader {
     /// two seconds from then on. Only browsers and Electron programs that tell of no focus are
     /// asked: some programs move their windows differently afterwards. It is taken back once
     /// nobody watches.
-    fn ask_pages(&mut self, program: &CFType, pid: i32) {
-        let joins = !self.joined.contains(&pid);
+    fn ask_pages(&mut self, program: &CFType, process: Process) {
+        let joins = !self.joined.contains(&process);
         if joins {
-            self.joined.push(pid);
+            self.joined.push(process);
         }
         let is_on = || {
             copy(program, PAGES).is_ok_and(|value| {
@@ -299,28 +302,29 @@ impl Reader {
                     .is_some_and(CFBoolean::as_bool)
             })
         };
-        ASKED.lock().unwrap_or_else(PoisonError::into_inner).ask(
-            pid,
-            joins,
-            Instant::now(),
-            is_on,
-            || {
-                set_pages(program, true);
-            },
-        );
+        ASKED.ask(process, joins, Instant::now(), is_on, || {
+            set_pages(program, true);
+        });
+    }
+
+    /// Reads what the program in front is, if that is another one now.
+    fn comes_to_front(&mut self, pid: i32) {
+        let process = running(pid);
+        if self.front.as_ref().map(|front| front.process) != process {
+            self.front = process.map(Front::new);
+        }
     }
 
     /// The field with the focus in `program`, whether or not it is in front.
     fn focused_in(&mut self, program: &CFType, pid: i32, max_text: usize, touch: bool) -> Found {
-        if self.front.as_ref().is_none_or(|front| front.pid != pid) {
-            self.front = Some(Front::new(pid));
-        }
+        self.comes_to_front(pid);
         match copy(program, "AXFocusedUIElement") {
             Ok(element) => self.read(&element, pid, max_text, touch),
             Err(CANNOT_COMPLETE) => Found::Unchanged,
             Err(_) => {
-                if touch && self.front.as_ref().is_some_and(|front| front.browser) {
-                    self.ask_pages(program, pid);
+                let browser = self.front.as_ref().filter(|front| touch && front.browser);
+                if let Some(process) = browser.map(|front| front.process) {
+                    self.ask_pages(program, process);
                 }
                 Found::Focus(None, None)
             }
@@ -667,6 +671,41 @@ mod tests {
         assert!(!may_read(true, true, notes, false), "a password");
         assert!(!may_read(true, false, notes, true), "secure keyboard entry");
         assert!(!may_read(true, false, Some("com.apple.Terminal"), false));
+    }
+
+    #[test]
+    fn another_program_with_the_same_process_id_is_looked_at_afresh() {
+        let pid = std::process::id() as i32;
+        let now = running(pid).unwrap();
+        let notes = |process| {
+            Some(Front {
+                process,
+                bundle: Some("com.apple.Notes".into()),
+                browser: true,
+            })
+        };
+        let mut reader = Reader::new();
+        reader.front = notes(now);
+        reader.comes_to_front(pid);
+        assert!(reader.front.as_ref().unwrap().bundle.is_some(), "the same");
+        for before in [
+            Process {
+                unique: now.unique - 1,
+                ..now
+            },
+            Process {
+                version: now.version.wrapping_sub(1),
+                ..now
+            },
+        ] {
+            reader.front = notes(before);
+            reader.comes_to_front(pid);
+            let front = reader.front.as_ref().unwrap();
+            assert_eq!((front.process, front.bundle.as_deref()), (now, None));
+            assert!(!front.browser);
+        }
+        reader.comes_to_front(-1);
+        assert!(reader.front.is_none(), "nobody may say");
     }
 
     #[test]
