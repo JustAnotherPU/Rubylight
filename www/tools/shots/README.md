@@ -22,7 +22,7 @@ They show version 8.3.1 as it looked on 1 January 2027. To make them again for a
    $env:RUBYLIGHT_SETUP_DUMP_DIR = '<setup-en>'; $env:RUBYLIGHT_SETUP_DUMP_CANCEL = 'Abbrechen=Cancel'; python tools\dev.py cargo -- test --locked -p butterpollo-setup setup_dialog_dump
    ```
 
-3. Make everything, with `npm run dev` in another window. The first time it takes about half an hour, most of it for building.
+3. Make everything, with `npm run dev` in another window. It takes about six minutes, and the first time the two apps are built before it.
 
    ```sh
    export SITE=http://127.0.0.1:4321 PLAYWRIGHT=<folder of playwright-core> CHROME=<a Chrome or Chromium>

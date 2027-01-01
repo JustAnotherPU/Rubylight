@@ -15,7 +15,8 @@ node tools/shots/art.mjs "$out/android"
 REPO="$checkout" node tools/shots/console.mjs "$out/console"
 ONLY=seen-by-phone node scene/apps.mjs "$out/android" "$out/console"
 
-(cd "$checkout/client" && NIGHTJAR_PREVIEW_OUTPUT="$out/android" ./gradlew :app:testDebugUnitTest --rerun --tests '*.demo.DesignShotsTest' --tests '*.ui.OverlayShotsTest')
+(cd "$checkout" && NIGHTJAR_PREVIEW_OUTPUT="$out/android" python3 tools/build_lock.py --lane gradle -- \
+  ./client/gradlew -p client --no-daemon --max-workers=3 :app:testDebugUnitTest --rerun --tests '*.demo.DesignShotsTest' --tests '*.ui.OverlayShotsTest')
 (cd "$checkout" && NIGHTJAR_SHOTS="$out/desktop" python3 tools/dev.py cargo --client -- test --locked -p nightjar-desktop-ui --lib scene_screenshots -- --ignored)
 
 # Windows draws setup's windows, so they come from there. Without them the last ones stay.
