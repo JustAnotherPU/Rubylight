@@ -407,6 +407,7 @@ impl Drop for Ticket {
 fn run(plan: Plan, mut session: Session, shared: &Arc<Shared>) -> Result<()> {
     let mut converter = Converter::new(plan)?;
     let mut limit = Limit::new(plan.width, plan.height, plan.fps());
+    let mut unspent = Unspent::new(Instant::now());
     while let Some(job) = shared.next() {
         // Converted pictures and options are autoreleased in part.
         objc2::rc::autoreleasepool(|_| -> Result<()> {
@@ -424,11 +425,14 @@ fn run(plan: Plan, mut session: Session, shared: &Arc<Shared>) -> Result<()> {
                 loans.push(Arc::downgrade(loan));
             }
             let mut job = job;
+            let burst = unspent.earn(job.submitted, job.kbps);
             if plan.control == Control::Bounded
+                && burst
                 && let Some(cap) = job.cap.filter(|&cap| cap > 0)
             {
                 // What the pace sends in the time of two pictures. The host's own bound comes from the
                 // repair data alone: at 4K a page that moves on after a rest cost up to 1.7 MB.
+                // In steady motion that bound is enough, and a cut keeps its picture.
                 job.cut = if job.cut > 0 { job.cut.min(cap) } else { cap };
             }
             let asked = Asked {
@@ -484,6 +488,9 @@ fn run(plan: Plan, mut session: Session, shared: &Arc<Shared>) -> Result<()> {
                             shared,
                         )
                     });
+                    if let Ok(Some(made)) = &made {
+                        unspent.spend(made.bytes.len());
+                    }
                     let failed = made.is_err();
                     shared.end(made);
                     if failed {
@@ -495,6 +502,36 @@ fn run(plan: Plan, mut session: Session, shared: &Arc<Shared>) -> Result<()> {
         })?;
     }
     Ok(())
+}
+
+/// What the encoder left of its bitrate, in bytes, for a second at most. After a rest the rate
+/// control spends it at once, on the first pictures that move. In steady motion there is hardly any:
+/// with the tight limit there too, a game was up to 6 dB softer for a third of a second after a cut.
+struct Unspent {
+    bytes: f64,
+    at: Instant,
+}
+
+impl Unspent {
+    /// So many seconds of the bitrate are enough for pictures that hold up the next ones.
+    const BURST: f64 = 0.3;
+
+    fn new(at: Instant) -> Self {
+        Self { bytes: 0., at }
+    }
+
+    /// Up to the picture at `at`. Whether a burst may come.
+    fn earn(&mut self, at: Instant, kbps: u32) -> bool {
+        let second = f64::from(kbps) * 125.;
+        let gap = at.saturating_duration_since(self.at).as_secs_f64();
+        self.at = at;
+        self.bytes = (self.bytes + second * gap).min(second);
+        self.bytes >= second * Self::BURST
+    }
+
+    fn spend(&mut self, bytes: usize) {
+        self.bytes = (self.bytes - bytes as f64).max(0.);
+    }
 }
 
 /// The most bytes an inter picture should take: what the pace sends of it before the next one is due,
@@ -637,6 +674,34 @@ mod tests {
         drop(retained);
         assert!(gpu.surfaces.lend().is_some());
         drop(held);
+    }
+
+    #[test]
+    fn a_burst_may_come_after_a_rest_and_not_in_steady_motion() {
+        let (kbps, share) = (20_000, 20_000 * 125 / 60);
+        let mut at = Instant::now();
+        let mut unspent = Unspent::new(at);
+        let mut picture = |gap: u64, bytes: usize| {
+            at += Duration::from_millis(gap);
+            let burst = unspent.earn(at, kbps);
+            unspent.spend(bytes);
+            burst
+        };
+        // A cut among them may take twelve times its share.
+        for turn in 0..300 {
+            assert!(!picture(
+                17,
+                if turn % 180 == 179 { share * 12 } else { share }
+            ));
+        }
+        // A page at rest costs next to nothing.
+        assert!((0..30).any(|_| picture(50, 500)));
+        assert!(picture(400, share * 12));
+        // The pictures after it have spent it all.
+        for _ in 0..3 {
+            picture(17, share * 12);
+        }
+        assert!(!picture(17, share));
     }
 
     #[test]
