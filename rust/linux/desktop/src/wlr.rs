@@ -586,9 +586,7 @@ fn mirrors_back(link: &Link, hyprland: Hyprland<'_>) -> Result<()> {
     }
     // Hyprland may have done it itself, when it read its configuration again.
     let there = (hyprland.mirrors)().unwrap_or_default();
-    state
-        .mirrors
-        .retain(|known| !shown(known) || !there.contains(known));
+    state.mirrors.retain(|known| !there.contains(known));
     let due = |name: &str| {
         let mut all = state.mirrors.iter();
         all.any(|pair| pair.0 == name && shown(pair))

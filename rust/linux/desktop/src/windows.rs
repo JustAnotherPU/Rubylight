@@ -295,7 +295,7 @@ pub(crate) fn hyprland_draw() -> Result<()> {
     ensure!(reply.trim() == "ok", "{reply}");
     Ok(())
 }
-/// The displays that mirror another one, and that one.
+/// The displays that are on and mirror another one, and that one.
 pub(crate) fn hyprland_mirrors() -> Result<Vec<(String, String)>> {
     let path = hyprland_socket().context("Hyprland's socket is not known")?;
     let monitors: Value = serde_json::from_str(&hyprland(&path, "j/monitors all")?)?;
@@ -311,7 +311,11 @@ fn mirrors(monitors: &[Value]) -> Vec<(String, String)> {
         name(monitors.iter().find(|other| other["id"] == id)?)
     };
     let pair = |monitor| Some((name(monitor)?, shown(monitor)?));
-    monitors.iter().filter_map(pair).collect()
+    // One that is off may still tell what it mirrored.
+    let on = monitors
+        .iter()
+        .filter(|monitor| monitor["disabled"] != true);
+    on.filter_map(pair).collect()
 }
 fn hyprland(path: &Path, command: &str) -> Result<String> {
     let mut socket = crate::compositor_ipc(path, PATIENCE)?;
@@ -666,6 +670,7 @@ mod tests {
             {"id": 2, "name": "HDMI-A-1", "mirrorOf": "0", "disabled": false},
             {"id": 3, "name": "DP-2", "mirrorOf": "7"},
             {"id": 4, "name": "DP-3"},
+            {"id": 5, "name": "DP-4", "mirrorOf": "0", "disabled": true},
         ]);
         let pair = ("HDMI-A-1".to_owned(), "DP-1".to_owned());
         assert_eq!(mirrors(all.as_array().unwrap()), [pair]);
