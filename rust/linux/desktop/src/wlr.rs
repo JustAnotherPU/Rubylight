@@ -406,10 +406,47 @@ pub(crate) fn available() -> bool {
     link().is_ok()
 }
 pub(crate) fn heads() -> Result<Vec<Head>> {
-    Ok(link()?.shared.settled().published.clone())
+    let link = link()?;
+    let heads = link.shared.settled().published.clone();
+    if link.shared.hyprland {
+        return Ok(in_their_modes(
+            &heads,
+            &crate::outputs().unwrap_or_default(),
+        ));
+    }
+    Ok(heads)
 }
 pub(crate) fn apply(plan: &crate::heads::Plan<'_>) -> Result<()> {
-    apply_on(&*link()?, plan)
+    let link = link()?;
+    if link.shared.hyprland {
+        let outputs = crate::outputs().unwrap_or_default();
+        return apply_on(&link, &|heads| plan(&in_their_modes(heads, &outputs)));
+    }
+    apply_on(&link, plan)
+}
+/// Hyprland does not tell of a mode that a display does not list, as most of a virtual display are:
+/// the display keeps the one before here. Its output has the real one.
+fn in_their_modes(heads: &[Head], outputs: &[crate::Output]) -> Vec<Head> {
+    let mut heads = heads.to_vec();
+    for head in heads.iter_mut().filter(|head| head.enabled) {
+        let output = outputs.iter().find(|output| output.name == head.name);
+        let Some(output) = output.filter(|output| output.mode.0 > 0 && output.refresh_mhz > 0)
+        else {
+            continue;
+        };
+        let real = Change {
+            mode: Some(Mode {
+                width: output.mode.0,
+                height: output.mode.1,
+                refresh_mhz: output.refresh_mhz,
+            }),
+            ..Change::of(&head.name)
+        };
+        if !real.met_by(head) {
+            head.mode = real.mode;
+        }
+    }
+    heads
 }
 fn apply_on(link: &Link, plan: &crate::heads::Plan<'_>) -> Result<()> {
     // A display that comes or goes meanwhile outdates the configuration.

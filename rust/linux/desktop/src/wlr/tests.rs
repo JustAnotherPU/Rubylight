@@ -211,6 +211,56 @@ fn another_value_than_the_one_asked_for_ends_the_wait() {
         }
     }
 }
+/// A launch sets the stream's mode a second time after the layout. Hyprland answers the same mode
+/// with nothing, so it has to be seen that it is in force.
+#[test]
+fn a_mode_hyprland_does_not_tell_of_is_read_from_the_output() {
+    let mode = |width, height, refresh_mhz| Mode {
+        width,
+        height,
+        refresh_mhz,
+    };
+    let head = |name: &str, enabled| Head {
+        name: name.into(),
+        enabled,
+        mode: enabled.then(|| mode(1920, 1080, 60_000)),
+        ..Default::default()
+    };
+    let output = |name: &str, (width, height), refresh_mhz| crate::Output {
+        name: name.into(),
+        description: String::new(),
+        make: String::new(),
+        model: String::new(),
+        rect: Default::default(),
+        mode: (width, height),
+        refresh_mhz,
+        transform: 0,
+        scale: 1,
+        primary: false,
+        global: 1,
+    };
+    let heads = [
+        head("HEADLESS-2", true),
+        head("DP-1", true),
+        head("DP-2", true),
+        head("DP-3", false),
+    ];
+    let outputs = [
+        output("HEADLESS-2", (1280, 800), 90_000),
+        // The listed mode, a rounding apart.
+        output("DP-1", (1920, 1080), 60_002),
+        output("DP-2", (2560, 1440), 0),
+        output("DP-3", (1280, 800), 90_000),
+    ];
+    let real = in_their_modes(&heads, &outputs);
+    assert_eq!(real[0].mode, Some(mode(1280, 800, 90_000)));
+    assert_eq!(real[1..], heads[1..]);
+    let again = Change {
+        mode: real[0].mode,
+        ..Change::of("HEADLESS-2")
+    };
+    assert!(again.met_by(&real[0]) && !again.met_by(&heads[0]));
+}
 #[test]
 fn a_layout_that_never_rests_is_given_up() {
     let link = desktop(Says::NoEnd);
