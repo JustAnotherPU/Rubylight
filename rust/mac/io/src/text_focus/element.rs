@@ -214,7 +214,8 @@ static ASKED: Mutex<Asked> = Mutex::new(Asked::new());
 struct Front {
     pid: i32,
     bundle: Option<String>,
-    chromium: bool,
+    /// It describes its pages only once asked ([`Reader::ask_pages`]).
+    browser: bool,
 }
 
 impl Front {
@@ -223,10 +224,13 @@ impl Front {
             .ok()
             .and_then(crate::process::image_path)
             .and_then(|path| program::application(Path::new(&path)));
+        let bundle = application.as_deref().and_then(bundle_id);
+        let browser = bundle.as_deref().is_some_and(program::firefox)
+            || application.as_deref().is_some_and(program::chromium);
         Self {
             pid,
-            bundle: application.as_deref().and_then(bundle_id),
-            chromium: application.as_deref().is_some_and(program::chromium),
+            bundle,
+            browser,
         }
     }
 }
@@ -280,7 +284,7 @@ impl Reader {
     }
 
     /// Browsers describe their pages only once an assistive program asks, and Chrome takes about
-    /// two seconds from then on. Only Chromium and Electron programs that tell of no focus are
+    /// two seconds from then on. Only browsers and Electron programs that tell of no focus are
     /// asked: some programs move their windows differently afterwards. It is taken back once
     /// nobody watches.
     fn ask_pages(&mut self, program: &CFType, pid: i32) {
@@ -315,7 +319,7 @@ impl Reader {
             Ok(element) => self.read(&element, pid, max_text, touch),
             Err(CANNOT_COMPLETE) => Found::Unchanged,
             Err(_) => {
-                if touch && self.front.as_ref().is_some_and(|front| front.chromium) {
+                if touch && self.front.as_ref().is_some_and(|front| front.browser) {
                     self.ask_pages(program, pid);
                 }
                 Found::Focus(None, None)

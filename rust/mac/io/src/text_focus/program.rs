@@ -56,6 +56,12 @@ pub(super) fn chromium(application: &Path) -> bool {
     })
 }
 
+/// Whether the bundle id is Firefox's, in any of its editions. It describes its pages for the same
+/// request as Chromium.
+pub(super) fn firefox(bundle: &str) -> bool {
+    bundle.starts_with("org.mozilla.firefox") || bundle == "org.mozilla.nightly"
+}
+
 /// A program is asked again after this long. Chrome waits two seconds after each request.
 const AGAIN: Duration = Duration::from_secs(5);
 
@@ -143,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn only_chromium_and_electron_programs_are_asked_for_pages() {
+    fn only_browsers_and_electron_programs_are_asked_for_pages() {
         let root = tempfile::tempdir().unwrap();
         for (name, framework, asked) in [
             ("Chrome", Some("Google Chrome Framework.framework"), true),
@@ -167,6 +173,10 @@ mod tests {
             assert_eq!(application(&program).as_deref(), Some(app.as_path()));
             assert_eq!(chromium(&app), asked, "{name}");
         }
+        for edition in ["firefox", "firefoxdeveloperedition", "nightly"] {
+            assert!(firefox(&format!("org.mozilla.{edition}")), "{edition}");
+        }
+        assert!(!firefox("org.mozilla.thunderbird") && !firefox("com.apple.Safari"));
         assert_eq!(application(Path::new("/usr/bin/true")), None);
     }
 
