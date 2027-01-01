@@ -24,6 +24,8 @@ struct KnownHead {
     head: Head,
     modes: Vec<ZwlrOutputModeV1>,
     current: Option<ObjectId>,
+    /// The number of its last event.
+    told: u64,
 }
 struct KnownMode {
     proxy: ZwlrOutputModeV1,
@@ -37,6 +39,8 @@ const QUIET: Duration = Duration::from_millis(30);
 const OVERDUE: Duration = Duration::from_millis(300);
 /// How long a layout may keep changing before a caller gives up on it.
 const SETTLE: Duration = Duration::from_millis(500);
+/// A layout that turned out to be the one before gets no `Done`.
+const ANSWER: Duration = Duration::from_millis(100);
 
 /// What the compositor said last, complete as of `serial`.
 #[derive(Default)]
@@ -48,8 +52,9 @@ struct State {
     published: Vec<Head>,
     /// When the last event came that no `Done` has followed yet.
     pending: Option<Instant>,
-    /// How many changes a `Done` has closed.
-    answers: u32,
+    /// How many events there were, and the last one that a `Done` closed.
+    events: u64,
+    answered: u64,
     closed: bool,
 }
 impl State {
@@ -77,33 +82,39 @@ impl State {
         self.pending = None;
         self.published = self.read();
     }
-    /// Whether the layout that `changes` led to is here. A compositor may take another value than
-    /// the one asked for; what it closed with a `Done` since (`answered`) is its answer.
-    fn shows(&self, changes: &[Change], answered: bool, hyprland: bool) -> bool {
+    fn head(&self, name: &str) -> Option<&KnownHead> {
+        self.heads.iter().find(|known| known.head.name == name)
+    }
+    /// Whether the displays are on and off as `changes` have it.
+    fn switched(&self, changes: &[Change]) -> bool {
         self.pending.is_none()
+            && changes.iter().all(|change| {
+                let on = self.head(&change.name).map(|known| known.head.enabled);
+                change.enabled.is_none() || on.is_none() || on == change.enabled
+            })
+    }
+    /// Whether the layout that `changes` led to is here. A compositor may take another value than
+    /// the one asked for. Its answer is what came after the event `before`: on Hyprland all of the
+    /// display in one go, elsewhere what a `Done` closed.
+    fn shows(&self, changes: &[Change], before: u64, hyprland: bool) -> bool {
+        self.switched(changes)
             && changes.iter().all(|change| {
                 let mut heads = self.published.iter();
                 let Some(head) = heads.find(|head| head.name == change.name) else {
                     return true;
                 };
-                // Hyprland reports no mode that the display does not list.
-                let told = |mode: &Mode| !hyprland || listed(&head.modes, *mode).is_some();
-                let reported = Change {
+                let told = self.head(&change.name).map_or(0, |known| known.told);
+                let asked = Change {
                     enabled: change.enabled,
-                    mode: change.mode.filter(told),
+                    mode: change.mode,
                     position: change.position,
                     scale: change.scale,
                     transform: change.transform,
                     ..Change::of(&change.name)
                 };
-                change.enabled.is_none_or(|on| on == head.enabled)
-                    && (answered || reported.met_by(head))
+                (if hyprland { told } else { self.answered }) > before || asked.met_by(head)
             })
     }
-}
-/// The display's own mode that is the wanted one.
-fn listed(modes: &[Mode], wanted: Mode) -> Option<Mode> {
-    nearest(modes, wanted).filter(|mode| mode.refresh_mhz.abs_diff(wanted.refresh_mhz) <= 5)
 }
 struct Shared {
     state: Mutex<State>,
@@ -145,6 +156,7 @@ impl Watcher {
     }
     fn update(&self, change: impl FnOnce(&mut State)) {
         let first = self.with(|state| {
+            state.events += 1;
             change(state);
             state.pending.replace(Instant::now()).is_none()
         });
@@ -156,6 +168,7 @@ impl Watcher {
     fn head(&self, proxy: &ZwlrOutputHeadV1, change: impl FnOnce(&mut KnownHead)) {
         self.update(|state| {
             if let Some(known) = state.heads.iter_mut().find(|k| k.proxy == *proxy) {
+                known.told = state.events;
                 change(known);
             }
         });
@@ -201,12 +214,15 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Watcher {
                     },
                     modes: vec![],
                     current: None,
+                    told: state.events,
                 });
             }),
             zwlr_output_manager_v1::Event::Done { serial } => {
                 this.with(|state| {
                     state.serial = serial;
-                    state.answers += u32::from(state.pending.is_some());
+                    if state.pending.is_some() {
+                        state.answered = state.events;
+                    }
                     state.publish();
                 });
                 this.0.changed.notify_all();
@@ -399,7 +415,7 @@ fn apply_on(link: &Link, plan: &crate::heads::Plan<'_>) -> Result<()> {
     // A display that comes or goes meanwhile outdates the configuration.
     for _ in 0..4 {
         let (done, outcome) = mpsc::channel();
-        let (serial, answers, changes) = {
+        let (serial, before, changes) = {
             // Events before Done belong to the next serial. Never submit
             // their head objects under the previous serial. A compositor that
             // sends its Done late cancels the configuration.
@@ -418,7 +434,7 @@ fn apply_on(link: &Link, plan: &crate::heads::Plan<'_>) -> Result<()> {
                 configure(link, &state, &configuration, known, change)?;
             }
             configuration.apply();
-            (state.serial, state.answers, changes)
+            (state.serial, state.events, changes)
         };
         link.connection.flush()?;
         match outcome
@@ -429,9 +445,12 @@ fn apply_on(link: &Link, plan: &crate::heads::Plan<'_>) -> Result<()> {
                 // The change is reported as events of its own, on Hyprland only after this answer;
                 // what follows reads them.
                 let hyprland = link.shared.hyprland;
-                drop(link.shared.wait(SETTLE, |state| {
-                    state.shows(&changes, state.answers != answers, hyprland)
-                }));
+                drop(link.shared.wait(SETTLE, |state| state.switched(&changes)));
+                let rest = if hyprland { SETTLE } else { ANSWER };
+                drop(
+                    link.shared
+                        .wait(rest, |state| state.shows(&changes, before, hyprland)),
+                );
                 return Ok(());
             }
             Outcome::Refused => bail!("the compositor refused the display layout"),
@@ -466,8 +485,10 @@ fn configure(
             .iter()
             .filter_map(|mode| state.modes.iter().find(|known| known.proxy == *mode))
             .collect();
-        let modes: Vec<Mode> = own.iter().map(|mode| mode.mode).collect();
-        match listed(&modes, wanted).and_then(|near| own.iter().find(|mode| mode.mode == near)) {
+        let listed: Vec<Mode> = own.iter().map(|mode| mode.mode).collect();
+        let near = nearest(&listed, wanted)
+            .filter(|mode| mode.refresh_mhz.abs_diff(wanted.refresh_mhz) <= 5);
+        match near.and_then(|near| own.iter().find(|mode| mode.mode == near)) {
             Some(mode) => head.set_mode(&mode.proxy),
             None => head.set_custom_mode(
                 wanted.width as i32,

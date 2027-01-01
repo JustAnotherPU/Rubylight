@@ -185,35 +185,30 @@ fn a_display_that_went_off_ends_the_wait() {
         }
     }
 }
-/// Another value than the one asked for, and a mode that Hyprland never reports, cost no wait.
+/// A scale the display can't have and a mode that is never reported are answered with what is.
 #[test]
-fn what_is_not_reported_is_not_waited_for() {
-    let wanted = Mode {
-        width: 1280,
-        height: 800,
-        refresh_mhz: 90_000,
+fn another_value_than_the_one_asked_for_ends_the_wait() {
+    let scale = Change {
+        scale: Some(1.3),
+        ..Change::of("HEADLESS-2")
     };
-    for (says, change) in [
-        (
-            Says::Done,
-            Change {
-                scale: Some(1.3),
-                ..Change::of("HEADLESS-2")
-            },
-        ),
-        (
-            Says::Hyprland,
-            Change {
-                mode: Some(wanted),
-                primary: Some(true),
-                ..Change::of("HEADLESS-2")
-            },
-        ),
-    ] {
-        let link = desktop(says);
-        let start = Instant::now();
-        apply_on(&link, &|_| Ok(vec![change.clone()])).unwrap();
-        assert!(start.elapsed() < SETTLE, "{:?}", start.elapsed());
+    let mode = Change {
+        mode: Some(Mode {
+            width: 1280,
+            height: 800,
+            refresh_mhz: 90_000,
+        }),
+        primary: Some(true),
+        ..Change::of("HEADLESS-2")
+    };
+    for says in [Says::Done, Says::Hyprland] {
+        for change in [&scale, &mode] {
+            let link = desktop(says);
+            let start = Instant::now();
+            apply_on(&link, &|_| Ok(vec![change.clone()])).unwrap();
+            assert!(start.elapsed() < SETTLE, "{:?}", start.elapsed());
+            assert_eq!(link.shared.settled().published[0].position, (100, 0));
+        }
     }
 }
 #[test]
