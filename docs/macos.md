@@ -57,6 +57,8 @@ Only devices you pair can receive a stream. Choose **Review permissions** in the
 - **Accessibility** lets paired devices use your keyboard and mouse, including opening apps
   and changing files. Choose **Watch only** to keep picture and sound without granting control.
   With it Rubylight also sees which text field has the focus, so your device can open its keyboard.
+  If you turn on sending the text around the cursor, Rubylight never reads it in password fields,
+  in terminals, while a program uses secure keyboard entry, or while the Mac is locked.
   If both keyboard and mouse are off, Rubylight skips this step.
 
 The buttons open **System Settings → Privacy & Security**. Turn on Rubylight in the relevant list.
