@@ -1,6 +1,9 @@
 //! Displays through `wlr-output-management`: sway, Hyprland, niri, river, COSMIC and others.
-use crate::heads::{APPLY, Change, Head, Mode, name_primary, nearest};
-use anyhow::{Context, Result, bail};
+use crate::{
+    Output,
+    heads::{APPLY, Change, Head, Mode, from_output, name_primary, nearest},
+};
+use anyhow::{Context, Result, bail, ensure};
 use std::{
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc},
     time::{Duration, Instant},
@@ -24,23 +27,22 @@ struct KnownHead {
     head: Head,
     modes: Vec<ZwlrOutputModeV1>,
     current: Option<ObjectId>,
-    /// The number of its last event.
-    told: u64,
 }
 struct KnownMode {
     proxy: ZwlrOutputModeV1,
     mode: Mode,
     preferred: bool,
 }
-/// Hyprland sends no `Done` after it changed a display's mode or position. The events of one change
-/// arrive together: after this long without another they are all here.
-const QUIET: Duration = Duration::from_millis(30);
-/// The same where a `Done` is due, in case it never comes.
-const OVERDUE: Duration = Duration::from_millis(300);
-/// How long a layout may keep changing before a caller gives up on it.
+/// How long a layout may keep changing, and a change that was taken may be on its way.
 const SETTLE: Duration = Duration::from_millis(500);
-/// A layout that turned out to be the one before gets no `Done`.
-const ANSWER: Duration = Duration::from_millis(100);
+/// A `Done` that is missing for this long does not come any more.
+const OVERDUE: Duration = Duration::from_millis(300);
+/// The outputs of a changed layout arrive together: after this long without another, all are here.
+const QUIET: Duration = Duration::from_millis(30);
+/// Outputs that have not changed by then stay as they are.
+const SAME: Duration = Duration::from_millis(100);
+/// How often Hyprland is asked for a frame while it has not answered.
+const FRAME: Duration = Duration::from_millis(50);
 
 /// What the compositor said last, complete as of `serial`.
 #[derive(Default)]
@@ -52,9 +54,6 @@ struct State {
     published: Vec<Head>,
     /// When the last event came that no `Done` has followed yet.
     pending: Option<Instant>,
-    /// How many events there were, and the last one that a `Done` closed.
-    events: u64,
-    answered: u64,
     closed: bool,
 }
 impl State {
@@ -82,71 +81,38 @@ impl State {
         self.pending = None;
         self.published = self.read();
     }
-    fn head(&self, name: &str) -> Option<&KnownHead> {
-        self.heads.iter().find(|known| known.head.name == name)
-    }
-    /// Whether the displays are on and off as `changes` have it.
-    fn switched(&self, changes: &[Change]) -> bool {
-        self.pending.is_none()
-            && changes.iter().all(|change| {
-                let on = self.head(&change.name).map(|known| known.head.enabled);
-                change.enabled.is_none() || on.is_none() || on == change.enabled
-            })
-    }
-    /// Whether the layout that `changes` led to is here. A compositor may take another value than
-    /// the one asked for. Its answer is what came after the event `before`: on Hyprland all of the
-    /// display in one go, elsewhere what a `Done` closed.
-    fn shows(&self, changes: &[Change], before: u64, hyprland: bool) -> bool {
-        self.switched(changes)
-            && changes.iter().all(|change| {
-                let mut heads = self.published.iter();
-                let Some(head) = heads.find(|head| head.name == change.name) else {
-                    return true;
-                };
-                let told = self.head(&change.name).map_or(0, |known| known.told);
-                let asked = Change {
-                    enabled: change.enabled,
-                    mode: change.mode,
-                    position: change.position,
-                    scale: change.scale,
-                    transform: change.transform,
-                    ..Change::of(&change.name)
-                };
-                (if hyprland { told } else { self.answered }) > before || asked.met_by(head)
-            })
+    fn lists(&self, outputs: &[Output]) -> bool {
+        let listed = |name: &str| self.published.iter().any(|head| head.name == name);
+        outputs
+            .iter()
+            // Hyprland's stand-in while there is no display.
+            .all(|output| output.name == "FALLBACK" || listed(&output.name))
     }
 }
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
-    hyprland: bool,
 }
 impl Shared {
-    /// Waits until `met`, the compositor leaves or `timeout` is over. Events that stay without a
-    /// `Done` are published once it is quiet.
+    /// Waits until `met`, the compositor leaves or `timeout` is over.
     fn wait(&self, timeout: Duration, met: impl Fn(&State) -> bool) -> MutexGuard<'_, State> {
         let end = Instant::now() + timeout;
-        let quiet = if self.hyprland { QUIET } else { OVERDUE };
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
             let now = Instant::now();
-            if state.pending.is_some_and(|last| last + quiet <= now) {
+            if state.pending.is_some_and(|last| last + OVERDUE <= now) {
                 state.publish();
             }
             if state.closed || now >= end || met(&state) {
                 return state;
             }
-            let next = state.pending.map_or(end, |last| end.min(last + quiet));
+            let next = state.pending.map_or(end, |last| end.min(last + OVERDUE));
             state = self
                 .changed
                 .wait_timeout(state, next.saturating_duration_since(now))
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
-    }
-    /// The state without a change under way, if there is one in time.
-    fn settled(&self) -> MutexGuard<'_, State> {
-        self.wait(SETTLE, |state| state.pending.is_none())
     }
 }
 struct Watcher(Arc<Shared>);
@@ -155,20 +121,14 @@ impl Watcher {
         change(&mut self.0.state.lock().unwrap_or_else(PoisonError::into_inner))
     }
     fn update(&self, change: impl FnOnce(&mut State)) {
-        let first = self.with(|state| {
-            state.events += 1;
+        self.with(|state| {
+            state.pending = Some(Instant::now());
             change(state);
-            state.pending.replace(Instant::now()).is_none()
         });
-        // Whoever waits has to look again once it is quiet.
-        if first {
-            self.0.changed.notify_all();
-        }
     }
     fn head(&self, proxy: &ZwlrOutputHeadV1, change: impl FnOnce(&mut KnownHead)) {
         self.update(|state| {
             if let Some(known) = state.heads.iter_mut().find(|k| k.proxy == *proxy) {
-                known.told = state.events;
                 change(known);
             }
         });
@@ -214,23 +174,16 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Watcher {
                     },
                     modes: vec![],
                     current: None,
-                    told: state.events,
                 });
             }),
             zwlr_output_manager_v1::Event::Done { serial } => {
                 this.with(|state| {
                     state.serial = serial;
-                    if state.pending.is_some() {
-                        state.answered = state.events;
-                    }
                     state.publish();
                 });
                 this.0.changed.notify_all();
             }
-            zwlr_output_manager_v1::Event::Finished => {
-                this.with(|state| state.closed = true);
-                this.0.changed.notify_all();
-            }
+            zwlr_output_manager_v1::Event::Finished => this.with(|state| state.closed = true),
             _ => {}
         }
     }
@@ -369,17 +322,15 @@ fn link() -> Result<Arc<Link>> {
     )
 }
 fn open_link() -> Result<Arc<Link>> {
-    let hyprland = crate::desktop_names().iter().any(|name| name == "hyprland");
-    discover(crate::connect()?, hyprland)
+    discover(crate::connect()?)
 }
-fn discover(connection: Connection, hyprland: bool) -> Result<Arc<Link>> {
+fn discover(connection: Connection) -> Result<Arc<Link>> {
     let mut events = connection.new_event_queue();
     let queue = events.handle();
     connection.display().get_registry(&queue, ());
     let shared = Arc::new(Shared {
         state: Mutex::default(),
         changed: Condvar::new(),
-        hyprland,
     });
     let mut watcher = Watcher(shared.clone());
     // Globals, then the heads with their modes.
@@ -405,62 +356,196 @@ fn discover(connection: Connection, hyprland: bool) -> Result<Arc<Link>> {
 pub(crate) fn available() -> bool {
     link().is_ok()
 }
+/// Hyprland tells `wlr-output-management` of a changed display late, with the values from before, or
+/// not at all, and ends none of it with a `Done`. Only its list of displays is right; their state
+/// is what the outputs have.
+#[derive(Clone, Copy)]
+struct Hyprland<'a> {
+    outputs: &'a crate::Shared,
+    /// Has it draw a frame.
+    draw: &'a dyn Fn() -> Result<()>,
+    /// How long it may take to answer.
+    patience: Duration,
+}
+fn hyprland() -> bool {
+    crate::desktop_names().iter().any(|name| name == "hyprland")
+}
 pub(crate) fn heads() -> Result<Vec<Head>> {
     let link = link()?;
-    let heads = link.shared.settled().published.clone();
-    if link.shared.hyprland {
-        return Ok(in_their_modes(
-            &heads,
-            &crate::outputs().unwrap_or_default(),
-        ));
+    if hyprland() {
+        let outputs = crate::outputs()?;
+        // A new display has its output first.
+        let state = link.shared.wait(SETTLE, |state| state.lists(&outputs));
+        return Ok(as_shown(&state.published, &outputs));
     }
-    Ok(heads)
+    let state = link.shared.state.lock();
+    Ok(state
+        .unwrap_or_else(PoisonError::into_inner)
+        .published
+        .clone())
 }
 pub(crate) fn apply(plan: &crate::heads::Plan<'_>) -> Result<()> {
     let link = link()?;
-    if link.shared.hyprland {
-        let outputs = crate::outputs().unwrap_or_default();
-        return apply_on(&link, &|heads| plan(&in_their_modes(heads, &outputs)));
+    if !hyprland() {
+        return apply_on(&link, None, plan);
     }
-    apply_on(&link, plan)
+    let hyprland = Hyprland {
+        outputs: &*crate::watch()?,
+        draw: &crate::windows::hyprland_draw,
+        patience: APPLY,
+    };
+    apply_on(&link, Some(hyprland), plan)
 }
-/// Hyprland does not tell of a mode that a display does not list, as most of a virtual display are:
-/// the display keeps the one before here. Its output has the real one.
-fn in_their_modes(heads: &[Head], outputs: &[crate::Output]) -> Vec<Head> {
-    let mut heads = heads.to_vec();
-    for head in heads.iter_mut().filter(|head| head.enabled) {
-        let output = outputs.iter().find(|output| output.name == head.name);
-        let Some(output) = output.filter(|output| output.mode.0 > 0 && output.refresh_mhz > 0)
-        else {
-            continue;
-        };
-        let real = Change {
-            mode: Some(Mode {
-                width: output.mode.0,
-                height: output.mode.1,
-                refresh_mhz: output.refresh_mhz,
-            }),
-            ..Change::of(&head.name)
-        };
-        if !real.met_by(head) {
-            head.mode = real.mode;
-        }
-    }
+/// `heads` in the state that `outputs` have. A display without an output is off.
+fn as_shown(heads: &[Head], outputs: &[Output]) -> Vec<Head> {
+    let mut heads: Vec<Head> = heads
+        .iter()
+        .map(|head| {
+            let Some(output) = outputs.iter().find(|output| output.name == head.name) else {
+                return Head {
+                    enabled: false,
+                    mode: None,
+                    primary: false,
+                    ..head.clone()
+                };
+            };
+            let now = from_output(output);
+            // The listed mode, which can be a rounding apart.
+            let listed = now.mode.and_then(|mode| listed(&head.modes, mode));
+            Head {
+                enabled: true,
+                mode: listed.or(now.mode),
+                position: now.position,
+                scale: now.scale,
+                transform: now.transform,
+                primary: false,
+                ..head.clone()
+            }
+        })
+        .collect();
+    name_primary(&mut heads);
     heads
 }
-fn apply_on(link: &Link, plan: &crate::heads::Plan<'_>) -> Result<()> {
+fn listed(modes: &[Mode], wanted: Mode) -> Option<Mode> {
+    nearest(modes, wanted).filter(|mode| mode.refresh_mhz.abs_diff(wanted.refresh_mhz) <= 5)
+}
+/// Whether `outputs` have all that `changes` ask for, a scale only if it `counts`.
+fn in_force(changes: &[Change], outputs: &[Output], counts: bool) -> bool {
+    changes.iter().all(|change| {
+        let Some(output) = outputs.iter().find(|output| output.name == change.name) else {
+            return change.enabled == Some(false);
+        };
+        let asked = Change {
+            scale: change.scale.filter(|_| counts),
+            // An output does not tell of these.
+            primary: None,
+            hdr: None,
+            native_sdr: false,
+            ..change.clone()
+        };
+        asked.met_by(&from_output(output))
+    })
+}
+/// Waits until the outputs, which were `seen` before, have what was asked for. Hyprland rounds a
+/// scale that does not fit the display; anything else that is missing is an error.
+fn arrive(outputs: &crate::Shared, changes: &[Change], mut seen: Vec<Output>) -> Result<()> {
+    let end = Instant::now() + SETTLE;
+    let mut rest = Instant::now() + SAME;
+    loop {
+        let now = outputs.wait_until(rest, |now| *now != seen || in_force(changes, now, true));
+        if let Some(now) = now {
+            if in_force(changes, &now, true) {
+                return Ok(());
+            }
+            seen = now;
+            rest = end.min(Instant::now() + QUIET);
+        } else if in_force(changes, &seen, false) {
+            tracing::info!(?changes, "Hyprland gave a display another scale");
+            return Ok(());
+        } else {
+            ensure!(
+                rest < end,
+                "Hyprland took a display change but did not carry it out"
+            );
+            rest = end;
+        }
+    }
+}
+/// Hyprland makes a change with the next frame it draws, and draws none while nothing moves.
+fn answer(outcome: &mpsc::Receiver<Outcome>, hyprland: Option<Hyprland<'_>>) -> Result<Outcome> {
+    let end = Instant::now() + hyprland.map_or(APPLY, |hyprland| hyprland.patience);
+    loop {
+        let drawn = hyprland.map_or(Ok(()), |hyprland| (hyprland.draw)());
+        let left = end.saturating_duration_since(Instant::now());
+        let wait = hyprland.map_or(left, |_| left.min(FRAME));
+        match outcome.recv_timeout(wait) {
+            Err(mpsc::RecvTimeoutError::Timeout) if wait < left => {}
+            answer => {
+                return answer.with_context(|| match drawn {
+                    Ok(()) => "the compositor did not answer a display change".to_owned(),
+                    Err(error) => format!(
+                        "the compositor did not answer a display change, nor draw: {error:#}"
+                    ),
+                });
+            }
+        }
+    }
+}
+/// Hyprland keeps a change it has not answered, and makes it with its next frame, whenever that is.
+/// After a launch that failed over it, the PC's own display would go off. Each display that was on
+/// `before` gets its state back. One that was to be switched on may still come.
+fn take_back(link: &Link, changes: &[Change], before: &[Head]) -> Result<()> {
+    let state = link.shared.state.lock();
+    let state = state.unwrap_or_else(PoisonError::into_inner);
+    let manager = state.manager.as_ref().context("the compositor left")?;
+    let (done, _) = mpsc::channel();
+    let configuration = manager.create_configuration(state.serial, &link.queue, done);
+    for known in &state.heads {
+        let name = &known.head.name;
+        let head = before.iter().find(|head| head.name == *name);
+        let Some(head) = head.filter(|head| head.enabled) else {
+            continue;
+        };
+        if changes.iter().any(|change| change.name == *name) {
+            let old = Change {
+                mode: head.mode,
+                position: Some(head.position),
+                scale: Some(head.scale),
+                transform: Some(head.transform),
+                ..Change::of(name)
+            };
+            configure(link, &state, &configuration, known, true, Some(&old))?;
+        }
+    }
+    configuration.apply();
+    drop(state);
+    Ok(link.connection.flush()?)
+}
+fn apply_on(
+    link: &Link,
+    hyprland: Option<Hyprland<'_>>,
+    plan: &crate::heads::Plan<'_>,
+) -> Result<()> {
     // A display that comes or goes meanwhile outdates the configuration.
     for _ in 0..4 {
         let (done, outcome) = mpsc::channel();
+        let outputs = hyprland.map(|hyprland| hyprland.outputs.lock().outputs.clone());
         let (serial, before, changes) = {
             // Events before Done belong to the next serial. Never submit
-            // their head objects under the previous serial. A compositor that
-            // sends its Done late cancels the configuration.
-            let state = link.shared.settled();
-            if state.closed || state.pending.is_some() {
+            // their head objects under the previous serial. Hyprland has no
+            // use for the serial, and sends no Done.
+            let state = link.shared.wait(SETTLE, |state| match &outputs {
+                Some(outputs) => state.lists(outputs),
+                None => state.pending.is_none(),
+            });
+            if state.closed || (outputs.is_none() && state.pending.is_some()) {
                 bail!("the displays kept changing while the layout was applied");
             }
-            let changes = plan(&state.published)?;
+            let before = match &outputs {
+                Some(outputs) => as_shown(&state.published, outputs),
+                None => state.published.clone(),
+            };
+            let changes = plan(&before)?;
             if changes.is_empty() {
                 return Ok(());
             }
@@ -468,26 +553,42 @@ fn apply_on(link: &Link, plan: &crate::heads::Plan<'_>) -> Result<()> {
             let configuration = manager.create_configuration(state.serial, &link.queue, done);
             for known in &state.heads {
                 let change = changes.iter().find(|c| c.name == known.head.name);
-                configure(link, &state, &configuration, known, change)?;
+                let on = match change.and_then(|change| change.enabled) {
+                    Some(on) => on,
+                    None if outputs.is_none() => known.head.enabled,
+                    // Hyprland leaves a display alone that is not mentioned. Whether it is on,
+                    // `known` may have wrong.
+                    None if change.is_none() => continue,
+                    // A change is left only for a display that is on.
+                    None => true,
+                };
+                configure(link, &state, &configuration, known, on, change)?;
             }
             configuration.apply();
-            (state.serial, state.events, changes)
+            (state.serial, before, changes)
         };
         link.connection.flush()?;
-        match outcome
-            .recv_timeout(APPLY)
-            .context("the compositor did not answer a display change")?
-        {
+        let outcome = answer(&outcome, hyprland).or_else(|error| {
+            if hyprland.is_some() {
+                take_back(link, &changes, &before)?;
+            }
+            Err(error)
+        })?;
+        match outcome {
             Outcome::Taken => {
-                // The change is reported as events of its own, on Hyprland only after this answer;
-                // what follows reads them.
-                let hyprland = link.shared.hyprland;
-                drop(link.shared.wait(SETTLE, |state| state.switched(&changes)));
-                let rest = if hyprland { SETTLE } else { ANSWER };
-                drop(
-                    link.shared
-                        .wait(rest, |state| state.shows(&changes, before, hyprland)),
-                );
+                if let (Some(hyprland), Some(outputs)) = (hyprland, outputs) {
+                    return arrive(hyprland.outputs, &changes, outputs);
+                }
+                // The change is reported as events of its own; what follows reads them.
+                drop(link.shared.wait(SETTLE, |state| {
+                    changes.iter().all(|change| {
+                        state
+                            .published
+                            .iter()
+                            .find(|head| head.name == change.name)
+                            .is_none_or(|head| change.enabled.is_none_or(|on| on == head.enabled))
+                    })
+                }));
                 return Ok(());
             }
             Outcome::Refused => bail!("the compositor refused the display layout"),
@@ -503,12 +604,10 @@ fn configure(
     state: &State,
     configuration: &ZwlrOutputConfigurationV1,
     known: &KnownHead,
+    on: bool,
     change: Option<&Change>,
 ) -> Result<()> {
-    if !change
-        .and_then(|change| change.enabled)
-        .unwrap_or(known.head.enabled)
-    {
+    if !on {
         configuration.disable_head(&known.proxy);
         return Ok(());
     }
@@ -522,9 +621,8 @@ fn configure(
             .iter()
             .filter_map(|mode| state.modes.iter().find(|known| known.proxy == *mode))
             .collect();
-        let listed: Vec<Mode> = own.iter().map(|mode| mode.mode).collect();
-        let near = nearest(&listed, wanted)
-            .filter(|mode| mode.refresh_mhz.abs_diff(wanted.refresh_mhz) <= 5);
+        let modes: Vec<Mode> = own.iter().map(|mode| mode.mode).collect();
+        let near = listed(&modes, wanted);
         match near.and_then(|near| own.iter().find(|mode| mode.mode == near)) {
             Some(mode) => head.set_mode(&mode.proxy),
             None => head.set_custom_mode(

@@ -290,13 +290,20 @@ fn put_back(state: &mut State) {
     let result = (|| {
         // What the user changed meanwhile stays, unless displays of theirs are off.
         if disabled_original_displays(&before.nodes, &applied) || unchanged(&applied)? {
-            before.restore_excluding(&retained)?;
+            twice(|| before.restore_excluding(&retained))?;
         }
         crate::display_recovery::layout(None)
     })();
     if let Err(error) = result {
         tracing::warn!(error = %format!("{error:#}"), "the display layout from before the stream could not be restored; the next start tries again");
     }
+}
+/// The user's own displays must not stay off because the desktop missed one change.
+fn twice(restore: impl Fn() -> Result<()>) -> Result<()> {
+    restore().or_else(|error| {
+        tracing::warn!(error = %format!("{error:#}"), "the display layout from before the stream could not be restored; trying once more");
+        restore()
+    })
 }
 /// Switches on a selected, connected display that is off, for as long as it is streamed.
 pub struct Activation {
@@ -422,4 +429,22 @@ pub fn display_resized() -> Result<()> {
         }
         Ok(())
     })
+}
+
+#[test]
+fn a_restore_the_desktop_missed_is_made_again() {
+    let calls = std::cell::Cell::new(0);
+    let missed = |times| {
+        calls.set(0);
+        let calls = &calls;
+        move || {
+            calls.set(calls.get() + 1);
+            anyhow::ensure!(calls.get() > times, "no answer");
+            Ok(())
+        }
+    };
+    for (times, made) in [(0, 1), (1, 2), (2, 2)] {
+        assert_eq!(twice(missed(times)).is_ok(), times < 2);
+        assert_eq!(calls.get(), made);
+    }
 }

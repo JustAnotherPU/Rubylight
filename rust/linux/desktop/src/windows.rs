@@ -287,6 +287,14 @@ pub fn hyprland_focus(ask: impl Fn(&str) -> Result<()>, what: &str, which: &str)
             .map_err(|lua| anyhow::anyhow!("{own:#}; {lua:#}"))
     })
 }
+/// Has Hyprland draw a frame on every display, where nothing changes: it takes away the oldest 0 of
+/// its notifications and then draws. Without the number it would take them all.
+pub(crate) fn hyprland_draw() -> Result<()> {
+    let path = hyprland_socket().context("Hyprland's socket is not known")?;
+    let reply = hyprland(&path, "dismissnotify 0")?;
+    ensure!(reply.trim() == "ok", "{reply}");
+    Ok(())
+}
 fn hyprland(path: &Path, command: &str) -> Result<String> {
     let mut socket = crate::compositor_ipc(path, PATIENCE)?;
     socket.write_all(command.as_bytes())?;
