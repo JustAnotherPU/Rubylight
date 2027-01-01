@@ -528,19 +528,25 @@ impl StillWindow {
     /// One that did move may only be loading.
     const STOPPED_FOR: Duration = Duration::from_secs(10);
 
-    /// A picture of `window` came; another window than before starts anew.
-    pub(super) fn picture(&mut self, window: &str) {
+    /// Another window than before starts anew.
+    fn follow(&mut self, window: &str) {
         if self.window != window {
             *self = Self {
                 window: window.to_owned(),
                 ..Default::default()
             };
         }
+    }
+
+    /// A picture of `window` came.
+    pub(super) fn picture(&mut self, window: &str) {
+        self.follow(window);
         self.pictures = self.pictures.saturating_add(1);
     }
 
-    /// Whether to tell now, once for each time the pictures stop.
-    pub(super) fn due(&mut self, last_frame: Instant, now: Instant) -> bool {
+    /// Whether to tell now, once for each time the pictures of `window` stop.
+    pub(super) fn due(&mut self, window: &str, last_frame: Instant, now: Instant) -> bool {
+        self.follow(window);
         let wait = if self.pictures < Self::MOVED {
             Self::NEVER_MOVED_FOR
         } else {
@@ -560,18 +566,21 @@ mod tests {
         let at = |ms| Duration::from_millis(ms);
         let (start, mut still) = (Instant::now(), StillWindow::default());
         still.picture("launcher");
-        assert!(!still.due(start, start + at(1999)));
-        assert!(still.due(start, start + at(2000)));
-        assert!(!still.due(start, start + at(9000)), "told already");
+        assert!(!still.due("launcher", start, start + at(1999)));
+        assert!(still.due("launcher", start, start + at(2000)));
+        assert!(
+            !still.due("launcher", start, start + at(9000)),
+            "told already"
+        );
         // It moves now, then loads for a while.
         (0..StillWindow::MOVED).for_each(|_| still.picture("launcher"));
         let last = start + at(20_000);
-        assert!(!still.due(last, last + at(9999)));
-        assert!(still.due(last, last + at(10_000)));
-        assert!(!still.due(last, last + at(11_000)));
-        // What the launcher gave says nothing about the game's window.
-        still.picture("game");
-        assert!(still.due(start + at(40_000), start + at(42_000)));
+        assert!(!still.due("launcher", last, last + at(9999)));
+        assert!(still.due("launcher", last, last + at(10_000)));
+        assert!(!still.due("launcher", last, last + at(11_000)));
+        // What the launcher gave says nothing about the game's window, which may give nothing.
+        assert!(still.due("game", last, last + at(12_000)));
+        assert!(!still.due("game", last, last + at(13_000)));
     }
 
     #[test]

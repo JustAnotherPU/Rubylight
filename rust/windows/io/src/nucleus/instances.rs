@@ -189,6 +189,8 @@ struct Slot {
     gone: bool,
     /// Its stream got no new pictures of this window ([`Keeper::still`]).
     still: bool,
+    /// In how many passes in a row this window was not layered after that.
+    bare: u32,
 }
 
 /// What one pass found.
@@ -238,6 +240,7 @@ impl Keeper {
                     stuck: false,
                     gone: false,
                     still: false,
+                    bare: 0,
                 })
                 .collect(),
         }
@@ -433,6 +436,7 @@ impl Keeper {
                     slot.tries = 0;
                     slot.stuck = false;
                     slot.still = false;
+                    slot.bare = 0;
                 }
                 slot.window = picked;
             }
@@ -445,11 +449,22 @@ impl Keeper {
             else {
                 continue;
             };
-            if slot.still
-                && !window.layered
-                && let Err(error) = desktop.layer(window.id)
-            {
-                tracing::debug!(%error, slot = index, "The co-op instance window could not be made layered");
+            if !slot.still || window.layered {
+                slot.bare = 0;
+            } else {
+                slot.bare = slot.bare.saturating_add(1);
+                if slot.bare == TRIES + 1 {
+                    tracing::warn!(
+                        slot = index,
+                        "The co-op instance window does not stay layered; made so every {BACKOFF} passes"
+                    );
+                }
+                // A change of its style interrupts the game each time.
+                if (slot.bare <= TRIES || (slot.bare - TRIES - 1).is_multiple_of(BACKOFF))
+                    && let Err(error) = desktop.layer(window.id)
+                {
+                    tracing::debug!(%error, slot = index, "The co-op instance window could not be made layered");
+                }
             }
             let Some(&(width, height)) = sizes.get(index).or(sizes.first()) else {
                 continue;
