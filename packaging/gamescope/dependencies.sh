@@ -47,6 +47,8 @@ case $ID in
         if [[ $ID == fedora ]]; then
             again dnf -y install "${deps[@]}" glslang vulkan-headers python3-mako python3-jinja2
         else
+            # Nothing comes from these two, and zypper fails when one of them is away.
+            zypper --non-interactive modifyrepo --disable repo-non-oss repo-openh264
             again zypper --non-interactive --gpg-auto-import-keys refresh
             again zypper --non-interactive install --no-recommends \
                 "${deps[@]/ninja-build/ninja}" glslang-devel vulkan-headers curl python3-Mako python3-Jinja2
