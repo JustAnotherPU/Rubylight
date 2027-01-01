@@ -186,13 +186,13 @@ impl Session {
                 tracing::debug!(%error, "the encoder takes no limit on reference pictures");
             }
         }
-        if plan.throughput()
-            && let Err(error) = self.set(
+        if plan.throughput() {
+            // Apple does not document it. Without it this control is too slow for the size, and
+            // `open` takes the ordinary one.
+            self.set(
                 &CFString::from_static_str("ThroughputMode"),
                 &CFNumber::new_i32(5),
-            )
-        {
-            tracing::warn!(%error, "the video encoder has no faster mode");
+            )?;
         }
         self.set_kbps(plan.kbps)
     }
