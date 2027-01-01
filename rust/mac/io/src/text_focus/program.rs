@@ -2,6 +2,7 @@
 //! browser, and how many watchers had it describe its pages.
 use std::{
     path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -65,67 +66,109 @@ pub(super) fn firefox(bundle: &str) -> bool {
 /// A program is asked again after this long. Chrome waits two seconds after each request.
 const AGAIN: Duration = Duration::from_secs(5);
 
+/// One program while it runs: a process id is given again, and a process may start another
+/// program in its own place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Process {
+    pub(super) pid: i32,
+    pub(super) unique: u64,
+    /// The kernel's version of the process id, new with each program.
+    pub(super) version: u32,
+}
+
 /// The programs asked to describe their pages. All watchers share one: a program has a single
-/// switch, and off is off for everybody.
-pub(super) struct Asked(Vec<Program>);
+/// switch, and off is off for everybody. A program may take its time to answer, so none is called
+/// under the lock. One asked just as the last watcher before leaves it is asked again after
+/// [`AGAIN`].
+pub(super) struct Asked(Mutex<Vec<Program>>);
 
 struct Program {
-    pid: i32,
+    process: Process,
     watchers: usize,
-    at: Option<Instant>,
+    at: Instant,
     /// Switched on here, not by somebody else such as a screen reader.
     ours: bool,
 }
 
 impl Asked {
     pub(super) const fn new() -> Self {
-        Self(Vec::new())
+        Self(Mutex::new(Vec::new()))
     }
 
-    /// A watcher found no focus in the program `pid`; `joins` the first time. Asked again after
+    fn programs(&self) -> MutexGuard<'_, Vec<Program>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A watcher found no focus in `process`; `joins` the first time. Asked again after
     /// [`AGAIN`], as a screen reader that stops takes the pages from everybody.
     pub(super) fn ask(
-        &mut self,
-        pid: i32,
+        &self,
+        process: Process,
         joins: bool,
         now: Instant,
         is_on: impl FnOnce() -> bool,
         switch_on: impl FnOnce(),
     ) {
-        let index = self.0.iter().position(|program| program.pid == pid);
-        let index = index.unwrap_or_else(|| {
-            self.0.push(Program {
-                pid,
-                watchers: 0,
-                at: None,
-                ours: false,
-            });
-            self.0.len() - 1
-        });
-        let program = &mut self.0[index];
-        program.watchers += usize::from(joins);
-        if program
-            .at
-            .is_some_and(|at| now.saturating_duration_since(at) < AGAIN)
-        {
+        if !self.is_due(process, joins, now) {
             return;
         }
-        program.at = Some(now);
-        if program.ours || !is_on() {
-            program.ours = true;
+        let on = is_on();
+        // Noted before the switch: this watcher has joined, so nobody takes it back meanwhile.
+        if self.is_ours(process, !on) {
             switch_on();
         }
     }
 
-    /// A watcher that joined ends. Only the last one takes back what was switched on here.
-    pub(super) fn leave(&mut self, pid: i32, switch_off: impl FnOnce()) {
-        let Some(index) = self.0.iter().position(|program| program.pid == pid) else {
-            return;
+    fn is_due(&self, process: Process, joins: bool, now: Instant) -> bool {
+        let mut programs = self.programs();
+        let Some(program) = programs.iter_mut().find(|it| it.process == process) else {
+            programs.push(Program {
+                process,
+                watchers: 1,
+                at: now,
+                ours: false,
+            });
+            return true;
         };
-        self.0[index].watchers -= 1;
-        if self.0[index].watchers == 0 && self.0.swap_remove(index).ours {
+        program.watchers += usize::from(joins);
+        let due = now.saturating_duration_since(program.at) >= AGAIN;
+        if due {
+            program.at = now;
+        }
+        due
+    }
+
+    /// Whether the switch is this host's, from now on if it is `off`.
+    fn is_ours(&self, process: Process, off: bool) -> bool {
+        let mut programs = self.programs();
+        let program = programs.iter_mut().find(|it| it.process == process);
+        program.is_some_and(|program| {
+            program.ours |= off;
+            program.ours
+        })
+    }
+
+    /// A watcher that joined ends. Only the last one takes back what was switched on here, and
+    /// only from the program it was: `running` says which one has the process id by now.
+    pub(super) fn leave(
+        &self,
+        process: Process,
+        running: impl FnOnce(i32) -> Option<Process>,
+        switch_off: impl FnOnce(),
+    ) {
+        if self.was_last(process) && running(process.pid) == Some(process) {
             switch_off();
         }
+    }
+
+    /// Whether the last watcher left a program that was switched on here.
+    fn was_last(&self, process: Process) -> bool {
+        let mut programs = self.programs();
+        let Some(index) = programs.iter().position(|it| it.process == process) else {
+            return false;
+        };
+        programs[index].watchers -= 1;
+        programs[index].watchers == 0 && programs.swap_remove(index).ours
     }
 }
 
@@ -180,24 +223,30 @@ mod tests {
         assert_eq!(application(Path::new("/usr/bin/true")), None);
     }
 
+    const ONE: Process = Process {
+        pid: 1,
+        unique: 7,
+        version: 3,
+    };
+
     #[test]
     fn only_the_last_watcher_takes_the_pages_back() {
         let (on, now) = (Cell::new(false), Instant::now());
-        let mut asked = Asked::new();
-        asked.ask(1, true, now, || on.get(), || on.set(true));
-        asked.ask(1, true, now, || on.get(), || on.set(true));
-        asked.leave(1, || on.set(false));
+        let asked = Asked::new();
+        asked.ask(ONE, true, now, || on.get(), || on.set(true));
+        asked.ask(ONE, true, now, || on.get(), || on.set(true));
+        asked.leave(ONE, |_| Some(ONE), || on.set(false));
         assert!(on.get());
-        asked.leave(1, || on.set(false));
+        asked.leave(ONE, |_| Some(ONE), || on.set(false));
         assert!(!on.get());
     }
 
     #[test]
     fn a_program_that_tells_of_no_focus_again_is_asked_again_after_a_pause() {
         let (times, now) = (Cell::new(0), Instant::now());
-        let mut asked = Asked::new();
-        let mut ask = |joins, now| {
-            asked.ask(1, joins, now, || false, || times.set(times.get() + 1));
+        let asked = Asked::new();
+        let ask = |joins, now| {
+            asked.ask(ONE, joins, now, || false, || times.set(times.get() + 1));
         };
         ask(true, now);
         ask(false, now + AGAIN / 2);
@@ -208,9 +257,55 @@ mod tests {
 
     #[test]
     fn what_a_screen_reader_switched_on_stays_on() {
-        let mut asked = Asked::new();
+        let asked = Asked::new();
         let now = Instant::now();
-        asked.ask(1, true, now, || true, || panic!("it was on"));
-        asked.leave(1, || panic!("it is not ours"));
+        asked.ask(ONE, true, now, || true, || panic!("it was on"));
+        asked.leave(ONE, |_| Some(ONE), || panic!("it is not ours"));
+    }
+
+    #[test]
+    fn another_program_with_the_same_process_id_is_left_alone() {
+        let now = Instant::now();
+        for other in [
+            Process { unique: 8, ..ONE },
+            // It started another program in its place.
+            Process { version: 4, ..ONE },
+        ] {
+            let asked = Asked::new();
+            asked.ask(ONE, true, now, || false, || ());
+            let looked = Cell::new(false);
+            let on = || {
+                looked.set(true);
+                true
+            };
+            asked.ask(other, true, now, on, || panic!("a screen reader's"));
+            assert!(looked.get(), "asked for itself");
+            asked.leave(ONE, |_| Some(other), || panic!("another program"));
+            asked.leave(other, |_| Some(other), || panic!("a screen reader's"));
+        }
+        let asked = Asked::new();
+        asked.ask(ONE, true, now, || false, || ());
+        asked.leave(ONE, |_| None, || panic!("it ended"));
+    }
+
+    #[test]
+    fn no_program_is_called_while_others_wait() {
+        let asked = Asked::new();
+        let called = Cell::new(0);
+        let free = || {
+            called.set(called.get() + 1);
+            assert!(asked.0.try_lock().is_ok());
+        };
+        let is_on = || {
+            free();
+            false
+        };
+        asked.ask(ONE, true, Instant::now(), is_on, free);
+        let running = |_| {
+            free();
+            Some(ONE)
+        };
+        asked.leave(ONE, running, free);
+        assert_eq!(called.get(), 4);
     }
 }
