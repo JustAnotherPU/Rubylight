@@ -132,7 +132,13 @@ pub fn activate(pid: u32) -> bool {
                 .is_some_and(|r| r.iter().any(|r| r["success"] == true))
         })
     } else if let Some(path) = hyprland_socket() {
-        hyprland(&path, &format!("dispatch focuswindow pid:{pid}")).is_ok_and(|reply| reply == "ok")
+        let ask = |command: &str| {
+            let reply = hyprland(&path, command)?;
+            ensure!(reply.trim() == "ok", "{reply}");
+            Ok(())
+        };
+        let window = format!("pid:{pid}");
+        hyprland_focus(ask, "window", &window).is_ok()
     } else if !crate::is_wayland() {
         x11(|x| x.activate(pid)).unwrap_or(false)
     } else {
@@ -271,6 +277,15 @@ fn hyprland_socket() -> Option<PathBuf> {
             .join(instance)
             .join(".socket.sock"),
     )
+}
+/// Hyprland takes a command in the language of its configuration: its own, or Lua since 0.55. Each
+/// refuses the other's, so the second is asked when the first is refused. `what` is `monitor` or
+/// `window`.
+pub fn hyprland_focus(ask: impl Fn(&str) -> Result<()>, what: &str, which: &str) -> Result<()> {
+    ask(&format!("dispatch focus{what} {which}")).or_else(|own| {
+        ask(&format!("dispatch hl.dsp.focus({{ {what} = {which:?} }})"))
+            .map_err(|lua| anyhow::anyhow!("{own:#}; {lua:#}"))
+    })
 }
 fn hyprland(path: &Path, command: &str) -> Result<String> {
     let mut socket = crate::compositor_ipc(path, PATIENCE)?;
@@ -590,6 +605,34 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// The answers are Hyprland's own, from `dispatchRequest` in its HyprCtl.cpp.
+    #[test]
+    fn hyprland_gets_the_focus_in_the_language_of_its_configuration() {
+        let asked = std::cell::RefCell::new(vec![]);
+        let hyprland = |lua: bool, known: bool| {
+            let asked = &asked;
+            move |command: &str| {
+                asked.borrow_mut().push(command.to_owned());
+                ensure!(command.contains('(') == lua, "Invalid dispatcher");
+                ensure!(known, "monitor not found");
+                Ok(())
+            }
+        };
+        hyprland_focus(hyprland(false, true), "monitor", "HEADLESS-2").unwrap();
+        hyprland_focus(hyprland(true, true), "window", "pid:7").unwrap();
+        assert_eq!(
+            asked.take(),
+            [
+                "dispatch focusmonitor HEADLESS-2",
+                "dispatch focuswindow pid:7",
+                "dispatch hl.dsp.focus({ window = \"pid:7\" })",
+            ]
+        );
+        for lua in [false, true] {
+            let error = hyprland_focus(hyprland(lua, false), "monitor", "DP-9").unwrap_err();
+            assert!(error.to_string().contains("monitor not found"), "{error}");
+        }
+    }
     #[test]
     fn sway_keeps_hidden_windows_after_the_visible_ones() {
         let window = |pid: u32, focused: bool, visible: bool, fullscreen: u32| {

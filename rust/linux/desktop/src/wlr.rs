@@ -2,8 +2,8 @@
 use crate::heads::{APPLY, Change, Head, Mode, name_primary, nearest};
 use anyhow::{Context, Result, bail};
 use std::{
-    sync::{Arc, Condvar, Mutex, PoisonError, mpsc},
-    time::Duration,
+    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc},
+    time::{Duration, Instant},
 };
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum,
@@ -30,6 +30,12 @@ struct KnownMode {
     mode: Mode,
     preferred: bool,
 }
+/// The events of one change arrive together. After this long without another they are all here,
+/// even when no `Done` follows: Hyprland sends none after it changed a display's mode or position.
+const QUIET: Duration = Duration::from_millis(30);
+/// How long a layout may keep changing before a caller gives up on it.
+const SETTLE: Duration = Duration::from_millis(500);
+
 /// What the compositor said last, complete as of `serial`.
 #[derive(Default)]
 struct State {
@@ -38,7 +44,8 @@ struct State {
     modes: Vec<KnownMode>,
     serial: u32,
     published: Vec<Head>,
-    pending: bool,
+    /// When the last event came that no `Done` has followed yet.
+    pending: Option<Instant>,
     closed: bool,
 }
 impl State {
@@ -62,10 +69,42 @@ impl State {
         name_primary(&mut heads);
         heads
     }
+    fn publish(&mut self) {
+        self.pending = None;
+        self.published = self.read();
+    }
 }
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
+}
+impl Shared {
+    /// Waits until `met`, the compositor leaves or `timeout` is over. Events that stay without a
+    /// `Done` are published once it is quiet.
+    fn wait(&self, timeout: Duration, met: impl Fn(&State) -> bool) -> MutexGuard<'_, State> {
+        let end = Instant::now() + timeout;
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            let now = Instant::now();
+            let quiet = state.pending.map(|last| last + QUIET);
+            if quiet.is_some_and(|quiet| quiet <= now) {
+                state.publish();
+            }
+            if state.closed || now >= end || met(&state) {
+                return state;
+            }
+            let next = state.pending.map_or(end, |last| end.min(last + QUIET));
+            state = self
+                .changed
+                .wait_timeout(state, next.saturating_duration_since(now))
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+    /// The state without a change under way, if there is one in time.
+    fn settled(&self) -> MutexGuard<'_, State> {
+        self.wait(SETTLE, |state| state.pending.is_none())
+    }
 }
 struct Watcher(Arc<Shared>);
 impl Watcher {
@@ -74,7 +113,7 @@ impl Watcher {
     }
     fn update(&self, change: impl FnOnce(&mut State)) {
         self.with(|state| {
-            state.pending = true;
+            state.pending = Some(Instant::now());
             change(state);
         });
     }
@@ -130,9 +169,8 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Watcher {
             }),
             zwlr_output_manager_v1::Event::Done { serial } => {
                 this.with(|state| {
-                    state.pending = false;
                     state.serial = serial;
-                    state.published = state.read();
+                    state.publish();
                 });
                 this.0.changed.notify_all();
             }
@@ -262,7 +300,7 @@ static LINK: crate::discovery::Discovery<Link> = crate::discovery::Discovery::ne
 
 fn link() -> Result<Arc<Link>> {
     LINK.get(
-        std::time::Instant::now() + Duration::from_millis(250),
+        Instant::now() + Duration::from_millis(250),
         |link| {
             !link
                 .shared
@@ -310,31 +348,21 @@ pub(crate) fn available() -> bool {
     link().is_ok()
 }
 pub(crate) fn heads() -> Result<Vec<Head>> {
-    let link = link()?;
-    let state = link.shared.state.lock();
-    Ok(state
-        .unwrap_or_else(PoisonError::into_inner)
-        .published
-        .clone())
+    Ok(link()?.shared.settled().published.clone())
 }
 pub(crate) fn apply(plan: &crate::heads::Plan<'_>) -> Result<()> {
-    let link = link()?;
+    apply_on(&*link()?, plan)
+}
+fn apply_on(link: &Link, plan: &crate::heads::Plan<'_>) -> Result<()> {
     // A display that comes or goes meanwhile outdates the configuration.
     for _ in 0..4 {
         let (done, outcome) = mpsc::channel();
         let (serial, changes) = {
-            let state = link.shared.state.lock();
-            let state = state.unwrap_or_else(PoisonError::into_inner);
             // Events before Done belong to the next serial. Never submit
-            // their head objects under the previous serial.
-            let (state, _) = link
-                .shared
-                .changed
-                .wait_timeout_while(state, Duration::from_millis(500), |state| {
-                    !state.closed && state.pending
-                })
-                .unwrap_or_else(PoisonError::into_inner);
-            if state.closed || state.pending {
+            // their head objects under the previous serial. A compositor that
+            // sends its Done late cancels the configuration.
+            let state = link.shared.settled();
+            if state.closed || state.pending.is_some() {
                 bail!("the displays kept changing while the layout was applied");
             }
             let changes = plan(&state.published)?;
@@ -345,7 +373,7 @@ pub(crate) fn apply(plan: &crate::heads::Plan<'_>) -> Result<()> {
             let configuration = manager.create_configuration(state.serial, &link.queue, done);
             for known in &state.heads {
                 let change = changes.iter().find(|c| c.name == known.head.name);
-                configure(&link, &state, &configuration, known, change)?;
+                configure(link, &state, &configuration, known, change)?;
             }
             configuration.apply();
             (state.serial, changes)
@@ -357,39 +385,23 @@ pub(crate) fn apply(plan: &crate::heads::Plan<'_>) -> Result<()> {
         {
             Outcome::Taken => {
                 // The change is reported as events of its own; what follows reads them.
-                wait(&link, Duration::from_millis(500), |heads| {
+                drop(link.shared.wait(SETTLE, |state| {
                     changes.iter().all(|change| {
+                        let mut heads = state.published.iter();
                         heads
-                            .iter()
                             .find(|head| head.name == change.name)
                             .is_none_or(|head| change.enabled.is_none_or(|on| on == head.enabled))
                     })
-                });
+                }));
                 return Ok(());
             }
             Outcome::Refused => bail!("the compositor refused the display layout"),
             Outcome::Outdated => {
-                let state = link.shared.state.lock();
-                let state = state.unwrap_or_else(PoisonError::into_inner);
-                let _ = link.shared.changed.wait_timeout_while(
-                    state,
-                    Duration::from_millis(500),
-                    |state| state.serial == serial && !state.closed,
-                );
+                drop(link.shared.wait(SETTLE, |state| state.serial != serial));
             }
         }
     }
     bail!("the displays kept changing while the layout was applied")
-}
-fn wait(link: &Link, timeout: Duration, met: impl Fn(&[Head]) -> bool) {
-    let state = link.shared.state.lock();
-    let state = state.unwrap_or_else(PoisonError::into_inner);
-    let _ = link
-        .shared
-        .changed
-        .wait_timeout_while(state, timeout, |state| {
-            !state.closed && !met(&state.published)
-        });
 }
 fn configure(
     link: &Link,
@@ -442,28 +454,5 @@ fn configure(
     Ok(())
 }
 
-#[test]
-fn silent_registry_does_not_block_the_next_reader() {
-    use std::{io::Read, os::unix::net::UnixStream, time::Instant};
-    static SLOT: crate::discovery::Discovery<Link> = crate::discovery::Discovery::new();
-    let (client, mut compositor) = UnixStream::pair().unwrap();
-    compositor
-        .set_read_timeout(Some(Duration::from_secs(2)))
-        .unwrap();
-    let until = || Instant::now() + Duration::from_millis(30);
-    let result = SLOT.get(
-        until(),
-        |_| true,
-        move || discover(Connection::from_socket(client)?),
-    );
-    assert!(result.is_err());
-    // The real Wayland registry request is on the wire. Leave it unanswered.
-    compositor.read_exact(&mut [0; 8]).unwrap();
-    let start = Instant::now();
-    assert!(
-        SLOT.get(until(), |_| true, || panic!("duplicate registry"))
-            .is_err()
-    );
-    assert!(start.elapsed() < Duration::from_secs(1));
-    drop(compositor);
-}
+#[cfg(test)]
+mod tests;
