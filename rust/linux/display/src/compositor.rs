@@ -72,7 +72,7 @@ fn hyprland(command: &str) -> Result<()> {
 pub(crate) fn focus(output: &str) {
     let result = match kind() {
         Some(Kind::Sway) => sway(&format!("focus output \"{output}\"")),
-        Some(Kind::Hyprland) => hyprland(&format!("dispatch focusmonitor {output}")),
+        Some(Kind::Hyprland) => desktop::windows::hyprland_focus(hyprland, "monitor", output),
         None => return,
     };
     if let Err(error) = result {
