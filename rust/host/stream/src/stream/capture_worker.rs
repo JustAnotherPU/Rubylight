@@ -1036,7 +1036,7 @@ impl Media {
                             .ok()
                             .flatten()
                             .is_none();
-                            if !display && still.due(last_frame, now) {
+                            if !display && still.due(&target.0, last_frame, now) {
                                 worker_targets.still();
                             }
                             // The shell's own answer first, at most twice a second: enumerating

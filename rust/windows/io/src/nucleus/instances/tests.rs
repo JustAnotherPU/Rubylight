@@ -628,12 +628,18 @@ fn a_window_without_new_pictures_is_made_layered_where_it_stands() {
     assert_eq!(desktop.layered, [2], "once");
     assert_eq!(desktop.windows[0].rect, parked);
     assert_eq!(desktop.placed.len(), 1, "never moved for it");
-    // A game that sets its own style loses it: again, for as long as it does.
-    for _ in 0..2 * TRIES {
+    // A game that sets its own style loses it: again, but not at every pass for ever.
+    for _ in 0..TRIES + 2 * BACKOFF {
         desktop.windows[0].layered = false;
         keeper.pass(&mut desktop, &job, &wide).unwrap();
-        assert!(desktop.windows[0].layered);
     }
+    assert_eq!(desktop.layered.len() as u32, 1 + TRIES + 2);
+    // Once it keeps it, every loss counts anew.
+    desktop.windows[0].layered = true;
+    keeper.pass(&mut desktop, &job, &wide).unwrap();
+    desktop.windows[0].layered = false;
+    keeper.pass(&mut desktop, &job, &wide).unwrap();
+    assert!(desktop.windows[0].layered);
     // The window it replaces that one with may be drawn anyway.
     desktop.windows = vec![window(3, 20, ON_SCREEN)];
     keeper.pass(&mut desktop, &job, &wide).unwrap();
@@ -668,7 +674,9 @@ fn a_hung_game_keeps_no_other_window_from_being_layered() {
     }
     assert_eq!(desktop.layered, [3]);
     desktop.hung.clear();
-    keeper.pass(&mut desktop, &job, &SIZES).unwrap();
+    for _ in 0..BACKOFF {
+        keeper.pass(&mut desktop, &job, &SIZES).unwrap();
+    }
     assert_eq!(desktop.layered, [3, 2]);
 }
 
