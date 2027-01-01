@@ -290,7 +290,10 @@ fn put_back(state: &mut State) {
     let result = (|| {
         // What the user changed meanwhile stays, unless displays of theirs are off.
         if disabled_original_displays(&before.nodes, &applied) || unchanged(&applied)? {
-            twice(|| before.restore_excluding(&retained))?;
+            let hyprland = rubylight_linux_desktop::desktop_names()
+                .iter()
+                .any(|name| name == "hyprland");
+            restore(hyprland, || before.restore_excluding(&retained))?;
         }
         crate::display_recovery::layout(None)
     })();
@@ -298,11 +301,15 @@ fn put_back(state: &mut State) {
         tracing::warn!(error = %format!("{error:#}"), "the display layout from before the stream could not be restored; the next start tries again");
     }
 }
-/// The user's own displays must not stay off because the desktop missed one change.
-fn twice(restore: impl Fn() -> Result<()>) -> Result<()> {
-    restore().or_else(|error| {
+/// Hyprland can miss a change while it draws nothing, and the user's own displays must not stay off
+/// for it. The others have had their say: a stopping host has no time to ask them `again`.
+fn restore(again: bool, put: impl Fn() -> Result<()>) -> Result<()> {
+    put().or_else(|error| {
+        if !again {
+            return Err(error);
+        }
         tracing::warn!(error = %format!("{error:#}"), "the display layout from before the stream could not be restored; trying once more");
-        restore()
+        put()
     })
 }
 /// Switches on a selected, connected display that is off, for as long as it is streamed.
@@ -432,7 +439,7 @@ pub fn display_resized() -> Result<()> {
 }
 
 #[test]
-fn a_restore_the_desktop_missed_is_made_again() {
+fn a_restore_hyprland_missed_is_made_again() {
     let calls = std::cell::Cell::new(0);
     let missed = |times| {
         calls.set(0);
@@ -443,8 +450,8 @@ fn a_restore_the_desktop_missed_is_made_again() {
             Ok(())
         }
     };
-    for (times, made) in [(0, 1), (1, 2), (2, 2)] {
-        assert_eq!(twice(missed(times)).is_ok(), times < 2);
+    for (again, times, made) in [(true, 0, 1), (true, 1, 2), (true, 2, 2), (false, 1, 1)] {
+        assert_eq!(restore(again, missed(times)).is_ok(), times < made);
         assert_eq!(calls.get(), made);
     }
 }

@@ -295,6 +295,24 @@ pub(crate) fn hyprland_draw() -> Result<()> {
     ensure!(reply.trim() == "ok", "{reply}");
     Ok(())
 }
+/// The displays that mirror another one, and that one.
+pub(crate) fn hyprland_mirrors() -> Result<Vec<(String, String)>> {
+    let path = hyprland_socket().context("Hyprland's socket is not known")?;
+    let monitors: Value = serde_json::from_str(&hyprland(&path, "j/monitors all")?)?;
+    Ok(mirrors(
+        monitors.as_array().context("invalid list of displays")?,
+    ))
+}
+fn mirrors(monitors: &[Value]) -> Vec<(String, String)> {
+    let name = |monitor: &Value| Some(monitor["name"].as_str()?.to_owned());
+    let shown = |monitor: &Value| {
+        // The number of the other one, or "none".
+        let id: i64 = monitor["mirrorOf"].as_str()?.parse().ok()?;
+        name(monitors.iter().find(|other| other["id"] == id)?)
+    };
+    let pair = |monitor| Some((name(monitor)?, shown(monitor)?));
+    monitors.iter().filter_map(pair).collect()
+}
 fn hyprland(path: &Path, command: &str) -> Result<String> {
     let mut socket = crate::compositor_ipc(path, PATIENCE)?;
     socket.write_all(command.as_bytes())?;
@@ -640,6 +658,17 @@ mod tests {
             let error = hyprland_focus(hyprland(lua, false), "monitor", "DP-9").unwrap_err();
             assert!(error.to_string().contains("monitor not found"), "{error}");
         }
+    }
+    #[test]
+    fn hyprland_tells_which_display_mirrors_another() {
+        let all = json!([
+            {"id": 0, "name": "DP-1", "mirrorOf": "none", "disabled": false},
+            {"id": 2, "name": "HDMI-A-1", "mirrorOf": "0", "disabled": false},
+            {"id": 3, "name": "DP-2", "mirrorOf": "7"},
+            {"id": 4, "name": "DP-3"},
+        ]);
+        let pair = ("HDMI-A-1".to_owned(), "DP-1".to_owned());
+        assert_eq!(mirrors(all.as_array().unwrap()), [pair]);
     }
     #[test]
     fn sway_keeps_hidden_windows_after_the_visible_ones() {

@@ -53,6 +53,8 @@ enum Says {
     Hyprland,
     /// Nothing, as it draws no frame.
     Still,
+    /// That it leaves.
+    Leaves,
 }
 struct Compositor {
     socket: UnixStream,
@@ -64,8 +66,8 @@ struct Compositor {
     told: Vec<(u32, bool)>,
     outputs: Arc<crate::Shared>,
     frames: mpsc::Receiver<()>,
-    /// Each configuration that got no answer.
-    unanswered: mpsc::Sender<Vec<(u32, bool)>>,
+    /// Each configuration of a Hyprland.
+    asked: mpsc::Sender<Vec<(u32, bool)>>,
 }
 impl Compositor {
     fn send(&mut self, object: u32, event: u32, body: &[u8]) {
@@ -118,19 +120,26 @@ impl Compositor {
                 (object, 0) if object == self.configuration => self.told.push((arg(4), true)),
                 (object, 1) if object == self.configuration => self.told.push((arg(0), false)),
                 (object, 2) if object == self.configuration => {
+                    self.x += 100;
+                    if matches!(says, Says::Hyprland | Says::Still) {
+                        let _ = self.asked.send(self.told.clone());
+                    }
                     if says == Says::Still {
-                        let _ = self.unanswered.send(std::mem::take(&mut self.told));
                         continue;
                     }
-                    self.x += 100;
+                    if says == Says::Leaves {
+                        self.send(self.manager, 2, &[]);
+                        continue;
+                    }
                     if says == Says::Hyprland {
-                        assert_eq!(self.told, [(HEAD, true)]);
                         // The frames asked for before came too early.
                         while self.frames.try_recv().is_ok() {}
                         self.frames.recv_timeout(Duration::from_secs(2)).unwrap();
                         self.send(object, 0, &[]);
                         std::thread::sleep(Duration::from_millis(10));
-                        self.outputs.publish(vec![output("HEADLESS-2", self.x)]);
+                        let on = self.told.contains(&(HEAD, true));
+                        let shown = on.then(|| output("HEADLESS-2", self.x));
+                        self.outputs.publish(shown.into_iter().collect());
                         continue;
                     }
                     assert_eq!(self.told, [(HEAD, true), (HEAD + 1, true)]);
@@ -155,7 +164,7 @@ fn desktop(says: Says) -> (Arc<Link>, Arc<crate::Shared>, mpsc::Sender<()>, Told
     let outputs = Arc::new(crate::Shared::default());
     outputs.publish(vec![output("HEADLESS-2", 0)]);
     let (draw, frames) = mpsc::channel();
-    let (unanswered, told) = mpsc::channel();
+    let (asked, told) = mpsc::channel();
     let compositor = Compositor {
         socket,
         manager: 0,
@@ -165,7 +174,7 @@ fn desktop(says: Says) -> (Arc<Link>, Arc<crate::Shared>, mpsc::Sender<()>, Told
         told: vec![],
         outputs: outputs.clone(),
         frames,
-        unanswered,
+        asked,
     };
     std::thread::spawn(move || compositor.run(says));
     let link = discover(Connection::from_socket(client).unwrap()).unwrap();
@@ -218,10 +227,11 @@ fn a_layout_that_never_rests_is_given_up() {
 /// off: the configuration must not switch it on again.
 #[test]
 fn hyprland_draws_and_its_outputs_tell_the_layout() {
-    let (link, outputs, draw, _) = desktop(Says::Hyprland);
+    let (link, outputs, draw, told) = desktop(Says::Hyprland);
     let hyprland = Hyprland {
         outputs: &outputs,
         draw: &|| Ok(draw.send(())?),
+        mirrors: &|| Ok(vec![]),
         patience: APPLY,
     };
     for x in [100, 200, 300] {
@@ -232,6 +242,7 @@ fn hyprland_draws_and_its_outputs_tell_the_layout() {
         };
         apply_on(&link, Some(hyprland), &plan).unwrap();
         assert!(start.elapsed() < SETTLE, "{:?}", start.elapsed());
+        assert_eq!(told.recv().unwrap(), [(HEAD, true)]);
         assert_eq!(outputs.lock().outputs, [output("HEADLESS-2", x)]);
     }
 }
@@ -239,10 +250,15 @@ fn hyprland_draws_and_its_outputs_tell_the_layout() {
 #[test]
 fn a_change_without_an_answer_is_taken_back() {
     let (link, outputs, _draw, told) = desktop(Says::Still);
+    let drawn = std::cell::Cell::new(0);
     let hyprland = Hyprland {
         outputs: &outputs,
-        draw: &|| Ok(()),
-        patience: Duration::from_millis(60),
+        draw: &|| {
+            drawn.set(drawn.get() + 1);
+            Ok(())
+        },
+        mirrors: &|| Ok(vec![]),
+        patience: FRAME / 2,
     };
     let to = |name: &str, on| Change {
         enabled: Some(on),
@@ -254,6 +270,90 @@ fn a_change_without_an_answer_is_taken_back() {
     let next = || told.recv_timeout(Duration::from_secs(2)).unwrap();
     assert_eq!(next(), [(HEAD, false), (HEAD + 1, true)]);
     assert_eq!(next(), [(HEAD, true)]);
+    // For the change, and for what was taken back.
+    assert_eq!(drawn.get(), 2);
+}
+/// The layout from before the stream has to come once Hyprland draws, and a launch that failed must
+/// not move the PC's own display then.
+#[test]
+fn a_move_without_an_answer_is_still_to_come() {
+    let (link, outputs, _draw, told) = desktop(Says::Still);
+    let hyprland = Hyprland {
+        outputs: &outputs,
+        draw: &|| Ok(()),
+        mirrors: &|| Ok(vec![]),
+        patience: Duration::from_millis(10),
+    };
+    let to = |x| {
+        let wanted = Change {
+            position: Some((x, 0)),
+            ..Change::of("HEADLESS-2")
+        };
+        move |heads: &[Head]| {
+            let open = !wanted.met_by(&heads[0]);
+            Ok(open.then(|| wanted.clone()).into_iter().collect())
+        }
+    };
+    let asked = |x| {
+        apply_on(&link, Some(hyprland), &to(x)).unwrap_err();
+        assert_eq!(told.try_recv().unwrap(), [(HEAD, true)]);
+        assert!(told.try_recv().is_err(), "taken back");
+    };
+    asked(-1920);
+    // There still, but it would go.
+    asked(0);
+    // Asked for again, as it has not come.
+    asked(-1920);
+}
+#[test]
+fn a_mirror_goes_off_and_on_with_the_display_it_shows() {
+    let change = |on| Change {
+        enabled: Some(on),
+        ..Change::of("HEADLESS-2")
+    };
+    let pair = || ("DP-1".to_owned(), "HEADLESS-2".to_owned());
+    for says in [Says::Hyprland, Says::Still] {
+        let (link, outputs, draw, told) = desktop(says);
+        let hyprland = Hyprland {
+            outputs: &outputs,
+            draw: &|| Ok(draw.send(())?),
+            mirrors: &|| Ok(vec![pair()]),
+            patience: if says == Says::Still { FRAME } else { APPLY },
+        };
+        let off = apply_on(&link, Some(hyprland), &|_| Ok(vec![change(false)]));
+        assert_eq!(off.is_ok(), says == Says::Hyprland);
+        assert_eq!(told.recv().unwrap(), [(HEAD, false), (HEAD + 1, false)]);
+        if says == Says::Hyprland {
+            // Nothing mirrors a display that is off.
+            let hyprland = Hyprland {
+                mirrors: &|| Ok(vec![]),
+                ..hyprland
+            };
+            apply_on(&link, Some(hyprland), &|_| Ok(vec![change(true)])).unwrap();
+        }
+        assert_eq!(told.recv().unwrap(), [(HEAD, true), (HEAD + 1, true)]);
+        assert!(link.shared.state.lock().unwrap().mirrors.is_empty());
+    }
+}
+#[test]
+fn a_display_that_is_gone_is_not_waited_for() {
+    let (link, outputs, ..) = desktop(Says::Leaves);
+    let own = output("HEADLESS-2", 0);
+    outputs.publish(vec![own.clone(), output("HEADLESS-3", 1280)]);
+    let later = outputs.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(20));
+        later.publish(vec![own]);
+    });
+    let start = Instant::now();
+    assert_eq!(link.shared.listed(&outputs).1.len(), 1);
+    assert!(start.elapsed() < SETTLE / 2, "{:?}", start.elapsed());
+    // Nor is a compositor that left.
+    let other = link.clone();
+    std::thread::spawn(move || apply_on(&other, None, &to(100)));
+    let start = Instant::now();
+    assert!(link.shared.wait(SETTLE, |_| false).closed);
+    assert!(start.elapsed() < OVERDUE, "{:?}", start.elapsed());
 }
 #[test]
 fn a_display_is_what_its_output_has() {
@@ -302,6 +402,14 @@ fn a_change_is_done_once_the_outputs_have_it() {
         enabled: Some(false),
         ..Change::of("HEADLESS-2")
     };
+    let rate = |refresh_mhz| Change {
+        mode: Some(Mode {
+            width: 1280,
+            height: 800,
+            refresh_mhz,
+        }),
+        ..Change::of("HEADLESS-2")
+    };
     let ms = Duration::from_millis;
     let (before, after) = (output("HEADLESS-2", 0), output("HEADLESS-2", 100));
     for (change, then, least) in [
@@ -312,6 +420,8 @@ fn a_change_is_done_once_the_outputs_have_it() {
         // A rounded scale, and the same again.
         (scale(100, 1.3), Some(vec![after.clone()]), QUIET),
         (scale(0, 1.3), None, SAME),
+        // A rate less than 1 Hz away.
+        (rate(89_910), None, SAME),
     ] {
         let outputs = Arc::new(crate::Shared::default());
         outputs.publish(vec![before.clone()]);
@@ -332,8 +442,8 @@ fn a_change_is_done_once_the_outputs_have_it() {
         let took = start.elapsed();
         assert!((least..SETTLE).contains(&took), "{change:?}: {took:?}");
     }
-    // Another place, or a display that stays on, is no answer.
-    for change in [scale(100, 1.3), off] {
+    // Another place or rate, or a display that stays on, is no answer.
+    for change in [scale(100, 1.3), off, rate(89_000)] {
         let outputs = crate::Shared::default();
         outputs.publish(vec![before.clone()]);
         assert!(arrive(&outputs, &[change], vec![before.clone()]).is_err());

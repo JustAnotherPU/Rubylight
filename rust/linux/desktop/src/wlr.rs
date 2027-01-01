@@ -41,6 +41,9 @@ const OVERDUE: Duration = Duration::from_millis(300);
 const QUIET: Duration = Duration::from_millis(30);
 /// Outputs that have not changed by then stay as they are.
 const SAME: Duration = Duration::from_millis(100);
+/// The list of displays and the outputs come over two connections. This long one may be ahead before
+/// the outputs are read again.
+const AHEAD: Duration = Duration::from_millis(10);
 /// How often Hyprland is asked for a frame while it has not answered.
 const FRAME: Duration = Duration::from_millis(50);
 
@@ -54,6 +57,10 @@ struct State {
     published: Vec<Head>,
     /// When the last event came that no `Done` has followed yet.
     pending: Option<Instant>,
+    /// What Hyprland took without an answer, and will still do.
+    queued: Vec<Change>,
+    /// The displays that went off with the one they mirror, and that one.
+    mirrors: Vec<(String, String)>,
     closed: bool,
 }
 impl State {
@@ -183,7 +190,10 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Watcher {
                 });
                 this.0.changed.notify_all();
             }
-            zwlr_output_manager_v1::Event::Finished => this.with(|state| state.closed = true),
+            zwlr_output_manager_v1::Event::Finished => {
+                this.with(|state| state.closed = true);
+                this.0.changed.notify_all();
+            }
             _ => {}
         }
     }
@@ -282,7 +292,7 @@ enum Outcome {
 }
 impl Dispatch<ZwlrOutputConfigurationV1, mpsc::Sender<Outcome>> for Watcher {
     fn event(
-        _: &mut Self,
+        this: &mut Self,
         proxy: &ZwlrOutputConfigurationV1,
         event: zwlr_output_configuration_v1::Event,
         done: &mpsc::Sender<Outcome>,
@@ -295,7 +305,11 @@ impl Dispatch<ZwlrOutputConfigurationV1, mpsc::Sender<Outcome>> for Watcher {
             _ => Outcome::Refused,
         };
         proxy.destroy();
-        let _ = done.send(outcome);
+        this.with(|state| {
+            // Hyprland answers for all it has taken at once.
+            state.queued.clear();
+            let _ = done.send(outcome);
+        });
     }
 }
 delegate_noop!(Watcher: ignore ZwlrOutputConfigurationHeadV1);
@@ -364,8 +378,24 @@ struct Hyprland<'a> {
     outputs: &'a crate::Shared,
     /// Has it draw a frame.
     draw: &'a dyn Fn() -> Result<()>,
+    /// The displays that mirror another one, and that one. They have no output.
+    mirrors: &'a dyn Fn() -> Result<Vec<(String, String)>>,
     /// How long it may take to answer.
     patience: Duration,
+}
+impl Shared {
+    /// The state and the outputs, once every output is listed. A new display has its output first;
+    /// one that is gone may have it a moment longer.
+    fn listed(&self, outputs: &crate::Shared) -> (MutexGuard<'_, State>, Vec<Output>) {
+        let end = Instant::now() + SETTLE;
+        loop {
+            let now = outputs.lock().outputs.clone();
+            let state = self.wait(AHEAD, |state| state.lists(&now));
+            if state.closed || state.lists(&now) || Instant::now() >= end {
+                return (state, now);
+            }
+        }
+    }
 }
 fn hyprland() -> bool {
     crate::desktop_names().iter().any(|name| name == "hyprland")
@@ -373,9 +403,7 @@ fn hyprland() -> bool {
 pub(crate) fn heads() -> Result<Vec<Head>> {
     let link = link()?;
     if hyprland() {
-        let outputs = crate::outputs()?;
-        // A new display has its output first.
-        let state = link.shared.wait(SETTLE, |state| state.lists(&outputs));
+        let (state, outputs) = link.shared.listed(&*crate::watch()?);
         return Ok(as_shown(&state.published, &outputs));
     }
     let state = link.shared.state.lock();
@@ -392,6 +420,7 @@ pub(crate) fn apply(plan: &crate::heads::Plan<'_>) -> Result<()> {
     let hyprland = Hyprland {
         outputs: &*crate::watch()?,
         draw: &crate::windows::hyprland_draw,
+        mirrors: &crate::windows::hyprland_mirrors,
         patience: APPLY,
     };
     apply_on(&link, Some(hyprland), plan)
@@ -429,25 +458,35 @@ fn as_shown(heads: &[Head], outputs: &[Output]) -> Vec<Head> {
 fn listed(modes: &[Mode], wanted: Mode) -> Option<Mode> {
     nearest(modes, wanted).filter(|mode| mode.refresh_mhz.abs_diff(wanted.refresh_mhz) <= 5)
 }
-/// Whether `outputs` have all that `changes` ask for, a scale only if it `counts`.
-fn in_force(changes: &[Change], outputs: &[Output], counts: bool) -> bool {
+/// Whether `outputs` have all that `changes` ask for. If not `exact`, as far as Hyprland does it: it
+/// rounds a scale that does not fit the display, and up to 0.55 it does not switch between refresh
+/// rates less than 1 Hz apart.
+fn in_force(changes: &[Change], outputs: &[Output], exact: bool) -> bool {
     changes.iter().all(|change| {
         let Some(output) = outputs.iter().find(|output| output.name == change.name) else {
             return change.enabled == Some(false);
         };
+        let now = from_output(output);
+        let near = |wanted: &Mode| {
+            now.mode.is_some_and(|mode| {
+                (mode.width, mode.height) == (wanted.width, wanted.height)
+                    && mode.refresh_mhz.abs_diff(wanted.refresh_mhz) < 1000
+            })
+        };
         let asked = Change {
-            scale: change.scale.filter(|_| counts),
+            scale: change.scale.filter(|_| exact),
+            mode: change.mode.filter(|mode| exact || !near(mode)),
             // An output does not tell of these.
             primary: None,
             hdr: None,
             native_sdr: false,
             ..change.clone()
         };
-        asked.met_by(&from_output(output))
+        asked.met_by(&now)
     })
 }
-/// Waits until the outputs, which were `seen` before, have what was asked for. Hyprland rounds a
-/// scale that does not fit the display; anything else that is missing is an error.
+/// Waits until the outputs, which were `seen` before, have what was asked for, as far as
+/// Hyprland does it. Anything else that is missing is an error.
 fn arrive(outputs: &crate::Shared, changes: &[Change], mut seen: Vec<Output>) -> Result<()> {
     let end = Instant::now() + SETTLE;
     let mut rest = Instant::now() + SAME;
@@ -460,7 +499,10 @@ fn arrive(outputs: &crate::Shared, changes: &[Change], mut seen: Vec<Output>) ->
             seen = now;
             rest = end.min(Instant::now() + QUIET);
         } else if in_force(changes, &seen, false) {
-            tracing::info!(?changes, "Hyprland gave a display another scale");
+            tracing::info!(
+                ?changes,
+                "Hyprland gave a display another scale or refresh rate"
+            );
             return Ok(());
         } else {
             ensure!(
@@ -491,35 +533,106 @@ fn answer(outcome: &mpsc::Receiver<Outcome>, hyprland: Option<Hyprland<'_>>) -> 
         }
     }
 }
-/// Hyprland keeps a change it has not answered, and makes it with its next frame, whenever that is.
-/// After a launch that failed over it, the PC's own display would go off. Each display that was on
-/// `before` gets its state back. One that was to be switched on may still come.
-fn take_back(link: &Link, changes: &[Change], before: &[Head]) -> Result<()> {
-    let state = link.shared.state.lock();
-    let state = state.unwrap_or_else(PoisonError::into_inner);
+/// `heads` with what Hyprland will still do to them.
+fn to_come(mut heads: Vec<Head>, queued: &[Change]) -> Vec<Head> {
+    for change in queued {
+        if let Some(head) = heads.iter_mut().find(|head| head.name == change.name) {
+            head.enabled = change.enabled.unwrap_or(head.enabled);
+            head.mode = change.mode.or(head.mode);
+            head.position = change.position.unwrap_or(head.position);
+            head.scale = change.scale.unwrap_or(head.scale);
+            head.transform = change.transform.unwrap_or(head.transform);
+        }
+    }
+    for head in &mut heads {
+        head.primary = false;
+    }
+    name_primary(&mut heads);
+    heads
+}
+/// The displays that mirror one that `changes` switch off or on: they go with it. Left alone, a
+/// mirror becomes a display of its own as soon as the other one is off. The first go off, the
+/// second come back.
+fn mirrors(
+    state: &mut State,
+    hyprland: Hyprland<'_>,
+    changes: &[Change],
+) -> (Vec<Change>, Vec<Change>) {
+    let goes = |name: &str, on| {
+        let mut all = changes.iter();
+        all.any(|change| change.name == name && change.enabled == Some(on))
+    };
+    let to = |name: &str, on| Change {
+        enabled: Some(on),
+        ..Change::of(name)
+    };
+    let back = state.mirrors.extract_if(.., |(_, shown)| goes(shown, true));
+    let back = back.map(|(mirror, _)| to(&mirror, true)).collect();
+    if changes.iter().all(|change| change.enabled != Some(false)) {
+        return (vec![], back);
+    }
+    let mut all = (hyprland.mirrors)().unwrap_or_else(|error| {
+        tracing::warn!(error = %format!("{error:#}"), "Hyprland did not say which displays mirror others; they may stay on");
+        vec![]
+    });
+    all.retain(|(_, shown)| goes(shown, false));
+    let off = all.iter().map(|(mirror, _)| to(mirror, false)).collect();
+    state.mirrors.append(&mut all);
+    (off, back)
+}
+/// Hyprland makes a change it has not answered with its next frame, whenever that is. After a launch
+/// that failed over it, the PC's own displays would go off: those it would switch off get their
+/// state from `before` again. The rest may still come, as the layout from before a stream must.
+/// Says so if the answer has come after all.
+fn unanswered(
+    link: &Link,
+    hyprland: Hyprland<'_>,
+    outcome: &mpsc::Receiver<Outcome>,
+    changes: &[Change],
+    before: &[Head],
+) -> Result<Option<Outcome>> {
+    let mut state = link
+        .shared
+        .state
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Ok(late) = outcome.try_recv() {
+        return Ok(Some(late));
+    }
+    let off = |name: &str| {
+        let mut all = changes.iter();
+        all.any(|change| change.name == name && change.enabled == Some(false))
+    };
+    let stays = changes.iter().filter(|change| !off(&change.name)).cloned();
+    state.queued.extend(stays);
+    state.queued.retain(|change| !off(&change.name));
+    state.mirrors.retain(|(mirror, _)| !off(mirror));
+    if changes.iter().all(|change| !off(&change.name)) {
+        return Ok(None);
+    }
     let manager = state.manager.as_ref().context("the compositor left")?;
     let (done, _) = mpsc::channel();
     let configuration = manager.create_configuration(state.serial, &link.queue, done);
-    for known in &state.heads {
+    for known in state.heads.iter().filter(|known| off(&known.head.name)) {
         let name = &known.head.name;
-        let head = before.iter().find(|head| head.name == *name);
-        let Some(head) = head.filter(|head| head.enabled) else {
-            continue;
-        };
-        if changes.iter().any(|change| change.name == *name) {
-            let old = Change {
-                mode: head.mode,
-                position: Some(head.position),
-                scale: Some(head.scale),
-                transform: Some(head.transform),
-                ..Change::of(name)
-            };
-            configure(link, &state, &configuration, known, true, Some(&old))?;
-        }
+        let old = before
+            .iter()
+            .find(|head| head.name == *name && head.enabled);
+        // A mirror has no state of its own.
+        let old = old.map_or(Change::of(name), |head| Change {
+            mode: head.mode,
+            position: Some(head.position),
+            scale: Some(head.scale),
+            transform: Some(head.transform),
+            ..Change::of(name)
+        });
+        configure(link, &state, &configuration, known, true, Some(&old))?;
     }
     configuration.apply();
     drop(state);
-    Ok(link.connection.flush()?)
+    link.connection.flush()?;
+    (hyprland.draw)()?;
+    Ok(None)
 }
 fn apply_on(
     link: &Link,
@@ -529,15 +642,20 @@ fn apply_on(
     // A display that comes or goes meanwhile outdates the configuration.
     for _ in 0..4 {
         let (done, outcome) = mpsc::channel();
-        let outputs = hyprland.map(|hyprland| hyprland.outputs.lock().outputs.clone());
-        let (serial, before, changes) = {
+        let (serial, before, outputs, changes) = {
             // Events before Done belong to the next serial. Never submit
             // their head objects under the previous serial. Hyprland has no
             // use for the serial, and sends no Done.
-            let state = link.shared.wait(SETTLE, |state| match &outputs {
-                Some(outputs) => state.lists(outputs),
-                None => state.pending.is_none(),
-            });
+            let (mut state, outputs) = match hyprland {
+                Some(hyprland) => {
+                    let (state, outputs) = link.shared.listed(hyprland.outputs);
+                    (state, Some(outputs))
+                }
+                None => {
+                    let settled = |state: &State| state.pending.is_none();
+                    (link.shared.wait(SETTLE, settled), None)
+                }
+            };
             if state.closed || (outputs.is_none() && state.pending.is_some()) {
                 bail!("the displays kept changing while the layout was applied");
             }
@@ -545,14 +663,27 @@ fn apply_on(
                 Some(outputs) => as_shown(&state.published, outputs),
                 None => state.published.clone(),
             };
-            let changes = plan(&before)?;
+            let mut changes = plan(&before)?;
+            if !state.queued.is_empty() {
+                // In force now, but not for long.
+                let mut later = plan(&to_come(before.clone(), &state.queued))?;
+                later.retain(|later| changes.iter().all(|change| change.name != later.name));
+                changes.append(&mut later);
+            }
             if changes.is_empty() {
                 return Ok(());
+            }
+            let mut back = vec![];
+            if let Some(hyprland) = hyprland {
+                let (mut off, on) = mirrors(&mut state, hyprland, &changes);
+                changes.append(&mut off);
+                back = on;
             }
             let manager = state.manager.as_ref().context("the compositor left")?;
             let configuration = manager.create_configuration(state.serial, &link.queue, done);
             for known in &state.heads {
-                let change = changes.iter().find(|c| c.name == known.head.name);
+                let mut all = changes.iter().chain(&back);
+                let change = all.find(|change| change.name == known.head.name);
                 let on = match change.and_then(|change| change.enabled) {
                     Some(on) => on,
                     None if outputs.is_none() => known.head.enabled,
@@ -565,16 +696,19 @@ fn apply_on(
                 configure(link, &state, &configuration, known, on, change)?;
             }
             configuration.apply();
-            (state.serial, before, changes)
+            (state.serial, before, outputs, changes)
         };
         link.connection.flush()?;
-        let outcome = answer(&outcome, hyprland).or_else(|error| {
-            if hyprland.is_some() {
-                take_back(link, &changes, &before)?;
+        let answer = match (answer(&outcome, hyprland), hyprland) {
+            (Err(error), Some(hyprland)) => {
+                match unanswered(link, hyprland, &outcome, &changes, &before) {
+                    Ok(late) => late.ok_or(error)?,
+                    Err(left) => return Err(error.context(format!("{left:#}"))),
+                }
             }
-            Err(error)
-        })?;
-        match outcome {
+            (answer, _) => answer?,
+        };
+        match answer {
             Outcome::Taken => {
                 if let (Some(hyprland), Some(outputs)) = (hyprland, outputs) {
                     return arrive(hyprland.outputs, &changes, outputs);
